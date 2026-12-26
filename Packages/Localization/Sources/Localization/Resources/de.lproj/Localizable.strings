@@ -2507,10 +2507,10 @@
 "Read the ME region" = "ME-Region lesen";
 "Load the EFS layout table" = "EFS-Belegungstabelle laden";
 "Check the firmware version and the file system" = "Firmware-Version und Dateisystem prüfen";
-"Find the board's data outside the file system" = "Daten der Platine außerhalb des Dateisystems ermitteln";
+"Find the ME's working data outside the file system" = "Arbeitsdaten der ME außerhalb des Dateisystems ermitteln";
 "Prepare a clean MFS volume" = "Sauberes MFS-Volume vorbereiten";
 "Prepare a clean EFS volume" = "Sauberes EFS-Volume vorbereiten";
-"Check that only the board's data changes" = "Prüfen, ob sich nur die Daten der Platine ändern";
+"Check that only the ME's working data changes" = "Prüfen, ob sich nur die Arbeitsdaten der ME ändern";
 "Areas that change: %1$@." = "Geänderte Bereiche: %1$@.";
 "The firmware and the OEM settings are kept." = "Firmware und OEM-Einstellungen bleiben erhalten.";
 "The first boot closes End of Manufacturing. This cannot be undone." = "Der erste Start schließt End of Manufacturing. Das lässt sich nicht rückgängig machen.";

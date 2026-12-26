@@ -2507,10 +2507,10 @@
 "Read the ME region" = "Читання ME-регіону";
 "Load the EFS layout table" = "Завантаження таблиці розташування файлів EFS";
 "Check the firmware version and the file system" = "Перевірка версії прошивки та файлової системи";
-"Find the board's data outside the file system" = "Пошук даних плати поза файловою системою";
+"Find the ME's working data outside the file system" = "Пошук робочих даних ME поза файловою системою";
 "Prepare a clean MFS volume" = "Підготовка чистого тому MFS";
 "Prepare a clean EFS volume" = "Підготовка чистого тому EFS";
-"Check that only the board's data changes" = "Перевірка: зміняться лише дані плати";
+"Check that only the ME's working data changes" = "Перевірка: зміняться лише робочі дані ME";
 "Areas that change: %1$@." = "Зміняться області: %1$@.";
 "The firmware and the OEM settings are kept." = "Прошивка й налаштування OEM збережуться.";
 "The first boot closes End of Manufacturing. This cannot be undone." = "Під час першого ввімкнення закриється End of Manufacturing. Це незворотно.";

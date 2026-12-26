@@ -35,10 +35,10 @@ public enum MEACleaning {
             case .reading: return L("Read the ME region")
             case .layoutTable: return L("Load the EFS layout table")
             case .checking: return L("Check the firmware version and the file system")
-            case .erasing: return L("Find the board's data outside the file system")
+            case .erasing: return L("Find the ME's working data outside the file system")
             case .buildingMFS: return L("Prepare a clean MFS volume")
             case .buildingEFS: return L("Prepare a clean EFS volume")
-            case .comparing: return L("Check that only the board's data changes")
+            case .comparing: return L("Check that only the ME's working data changes")
             }
         }
     }
