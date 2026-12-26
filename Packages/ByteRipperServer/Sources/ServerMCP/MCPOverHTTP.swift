@@ -145,8 +145,10 @@ public actor MCPOverHTTP {
                                 client: HTTPClientPresence?) async {
         await GhidraHost.$caller.withValue(principal.name) {
             await GhidraHost.$publisher.withValue(.agent(of: principal.login, token: principal.name)) {
-                await GhidraHost.$callerGone.withValue(client.map { client in { client.isGone() } }) {
-                    await connection.receive(line)
+                await GhidraHost.$callerAdministers.withValue(principal.rights.contains(.admin)) {
+                    await GhidraHost.$callerGone.withValue(client.map { client in { client.isGone() } }) {
+                        await connection.receive(line)
+                    }
                 }
             }
         }

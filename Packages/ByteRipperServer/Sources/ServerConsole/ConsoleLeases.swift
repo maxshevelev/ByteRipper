@@ -15,17 +15,22 @@ public struct ConsoleLeases: Sendable {
     /// The module's lease closed by `by`: the holder's unpublished changes go,
     /// and it is told at its next call. Answers the closed lease.
     public let close: @Sendable (_ module: String, _ by: String) async throws -> Data
+    /// The module's kept project let go by `by`, an administrator: to the
+    /// Trash with its unpublished changes, the published revisions kept.
+    public let forget: @Sendable (_ module: String, _ by: String) async throws -> Data
     /// The holder every agent on the local MCP socket holds a lease as: a
     /// lease of that holder is shown with the connection that works on it.
     public let localHolder: String
 
     public init(list: @escaping @Sendable () async -> Data,
                 close: @escaping @Sendable (_ module: String, _ by: String) async throws -> Data,
+                forget: @escaping @Sendable (_ module: String, _ by: String) async throws -> Data,
                 localHolder: String,
                 sources: @escaping @Sendable () async -> [ConsoleModuleSource] = { [] }) {
         self.sources = sources
         self.list = list
         self.close = close
+        self.forget = forget
         self.localHolder = localHolder
     }
 }

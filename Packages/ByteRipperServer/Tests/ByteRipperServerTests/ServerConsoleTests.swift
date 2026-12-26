@@ -490,7 +490,7 @@ final class ServerConsoleTests: XCTestCase {
             ("GET", "accounts", 1), ("POST", "accounts", 1), ("POST", "accounts/x", 1), ("POST", "accounts/x/password", 1),
             ("GET", "documents", 2), ("GET", "activity", 2), ("GET", "events", 2), ("GET", "configuration", 1),
             ("GET", "status", 2), ("GET", "type-proposals", 2), ("GET", "issues", 3), ("GET", "tickets", 3),
-            ("POST", "leases/x/close", 1), ("POST", "issues/x/resolve", 1), ("POST", "issues/x/status", 1),
+            ("POST", "leases/x/close", 1), ("POST", "modules/x/forget", 1), ("POST", "issues/x/resolve", 1), ("POST", "issues/x/status", 1),
             ("POST", "tickets/x/force", 1), ("DELETE", "tickets/x", 1), ("POST", "type-proposals/x/decide", 1),
             ("POST", "uploads?name=x", 1), ("POST", "documents/x/describe", 1), ("DELETE", "documents/x", 1),
             ("PUT", "documents/order", 1),

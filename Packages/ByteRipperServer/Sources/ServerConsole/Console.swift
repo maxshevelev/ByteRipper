@@ -123,6 +123,17 @@ public struct Console: Sendable {
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: closed)
         }
 
+        // A kept project let go: `console.manage` too (TOOL_CONTRACTS §2.1).
+        add("POST", "/admin/api/modules/:module/forget") { request in
+            guard let leases else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            // A session is its account's own; a token may drive the console too.
+            let by = request.principal.map { who in
+                who.id == who.account ? "\(who.name) in the console" : who.login.map { "\($0) (token \(who.name))" } ?? "token \(who.name)"
+            } ?? "an administrator"
+            let gone = try await leases.forget(request.parameters["module"] ?? "", by)
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: gone)
+        }
+
         // The catalogue: every account of the console reads it; describing a
         // dump and linking a module is the right `catalog`'s (§20.1).
         let catalog = self.catalog

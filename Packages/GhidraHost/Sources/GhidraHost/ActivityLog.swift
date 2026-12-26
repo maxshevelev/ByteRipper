@@ -69,6 +69,8 @@ public final class ActivityLog: @unchecked Sendable {
         public static let leaseTake = "lease_take"
         public static let leaseRelease = "lease_release"
         public static let leaseClose = "lease_close"
+        /// A kept project let go: `reason` counts the changes that went with it.
+        public static let projectForget = "project_forget"
         /// A document uploaded and deleted through the console: `name` is the
         /// document's, `by` the token's, `reason` its id, file and bytes.
         public static let documentAdd = "document_add"

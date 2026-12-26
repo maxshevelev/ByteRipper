@@ -36,6 +36,12 @@ enum GhidraRoutes {
             let digest = try digest(module)
             let closed = try await answer { try await host.closeLease(digest, by: by) }
             return try JSONEncoder().encode(closed)
+        }, forget: { module, by in
+            let digest = try digest(module)
+            // The console's route has asked for `console.manage`.
+            return try await answer {
+                try await host.forget(digest, by: .init(holder: "the console", name: by, administers: true)).answer.encoded()
+            }
         }, localHolder: localHolder, sources: {
             await host.moduleSources().map {
                 ConsoleModuleSource(module: $0.module, name: $0.name, document: $0.document, holder: $0.holder)
@@ -390,8 +396,8 @@ enum GhidraRoutes {
         // `cas.write` too: the store's kept copy of the project goes with it.
         router.add("DELETE", "\(prefix)/modules/:module", access: .rights([.ghidraUse, .casWrite])) { request in
             let module = try digest(request.parameters["module"])
-            let forgotten = try await answer { try await host.forget(module, holder: holder(request)) }
-            return .json(forgotten.answer)
+            let forgotten = try await answer { try await host.forget(module, by: forgetCaller(request)) }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: forgotten.answer.encoded())
         }
 
         // The module taken into work by the token's holder (stage 2.4): only
@@ -548,6 +554,14 @@ enum GhidraRoutes {
     /// Who a request holds a module as: its token's name.
     static func holder(_ request: HTTPRequest) -> String {
         request.principal.map { Console.holder(token: $0.name) } ?? "an HTTP client"
+    }
+
+    /// Who a request lets a project go as: the token's own right decides
+    /// (`Design/TOOL_CONTRACTS.md` §2.1), not its account's role.
+    static func forgetCaller(_ request: HTTPRequest) -> GhidraHost.ForgetCaller {
+        let holder = holder(request)
+        return .init(holder: holder, name: request.principal?.login.map { "\($0) (\(holder))" } ?? holder,
+                     administers: request.principal?.rights.contains(.admin) == true)
     }
 
     /// Who a request publishes as, by its token alone (`Design/TOOL_CONTRACTS.md` P17).

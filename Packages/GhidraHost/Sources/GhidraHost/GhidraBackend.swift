@@ -362,7 +362,8 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func forgetModule(_ module: SHA256Digest) async throws -> Data {
-        try Self.encode(try await forget(module).answer)
+        let name = Self.publisher?.account.map { "\($0) (token \(callerHolder))" } ?? callerHolder
+        return try await forget(module, by: .init(holder: nil, name: name, administers: Self.callerAdministers)).answer.encoded()
     }
 
     /// Offered by this host's own holder — the server's local MCP.

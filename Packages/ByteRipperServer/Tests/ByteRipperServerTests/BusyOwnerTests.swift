@@ -100,7 +100,7 @@ final class BusyOwnerTests: XCTestCase {
             try store.putJournal(id: id, data: try JSONEncoder().encode(journal))
         }
         try await host.recoverPublishes()
-        _ = try await host.forget(module, holder: "one")
+        _ = try await host.forget(module, by: .init(holder: "one", name: "one", administers: true))
         XCTAssertEqual(try store.journals().map(\.id), ["2-other"])
         let unfinished = await host.unfinished
         XCTAssertEqual(Array(unfinished.keys), [other])
@@ -134,7 +134,7 @@ final class BusyOwnerTests: XCTestCase {
         owner.busy = true
         let discard = await refusal { _ = try await self.host.release(self.module, by: nil, holder: "one", discard: true) }
         XCTAssertEqual(discard?.status, 503)
-        let forget = await refusal { _ = try await self.host.forget(self.module, holder: "one") }
+        let forget = await refusal { _ = try await self.host.forget(self.module, by: .init(holder: "one", name: "one", administers: true)) }
         XCTAssertEqual(forget?.status, 503)
         let held = await host.workLease(module)
         XCTAssertEqual(held?.holder, "one")
@@ -194,7 +194,7 @@ final class BusyOwnerTests: XCTestCase {
     func testAForgetEndsAnOwnerThatExports() async throws {
         owner.busy = true
         await dryRunStarts(by: "two")
-        _ = try await host.forget(module, holder: "one")
+        _ = try await host.forget(module, by: .init(holder: "one", name: "one", administers: true))
         XCTAssertFalse(owner.process.isRunning)
         XCTAssertFalse(FileManager.default.fileExists(atPath: owner.folder.path))
     }
@@ -259,7 +259,7 @@ final class BusyOwnerTests: XCTestCase {
         await host.putsAway(module)
         for (name, call) in [
             ("discard", { _ = try await self.host.release(self.module, by: nil, holder: "one", discard: true) }),
-            ("forget", { _ = try await self.host.forget(self.module, holder: "one") }),
+            ("forget", { _ = try await self.host.forget(self.module, by: .init(holder: "one", name: "one", administers: true)) }),
             ("close", { _ = try await self.host.closeLease(self.module, by: "other") }),
             ("read", { _ = try await self.host.read(self.module, "/v1/functions", holder: "two") })
         ] as [(String, () async throws -> Void)] {

@@ -372,6 +372,9 @@ public actor GhidraHost {
         GhidraHost.signal($0, $1, of: $2)
     }
     func setSignalOwner(_ signal: @escaping @Sendable (Int32, OwnerRecord, GhidraProject) -> Bool) { signalOwner = signal }
+    /// Waited for by a forget after its last read; a test's take lands there.
+    private(set) var whileForgetReads: (@Sendable () async -> Void)?
+    func setWhileForgetReads(_ body: (@Sendable () async -> Void)?) { whileForgetReads = body }
     /// Set inside a client's publish, dry run or done, which has the time to
     /// wait for an owner that is busy (P16).
     @TaskLocal static var waitsForOwner = false
@@ -1243,71 +1246,6 @@ public actor GhidraHost {
         }
         await untilWorkEnded(module)
         try? FileManager.default.removeItem(at: project.ownerURL)
-    }
-
-    /// The module's kept project let go: its owner stopped, then the folder
-    /// `GhidraProjects/<sha>` moved to the Trash — recoverable, and nothing of
-    /// the analysis store touched. The revisions, their artifacts and the
-    /// shared review types stay; the module opens again from its bytes and is
-    /// analysed afresh. Answers where the folder went.
-    /// What `forget` moved to the Trash: the working folder, and the store's
-    /// copy of the project when the store kept one.
-    public struct Forgotten: Sendable {
-        public var folder: URL
-        public var storeCopy: URL?
-
-        /// The answer the tool and the route give.
-        public var answer: [String: String] {
-            var answer = ["trashed": folder.path]
-            if let storeCopy { answer["store_copy_trashed"] = storeCopy.path }
-            return answer
-        }
-    }
-
-    @discardableResult
-    public func forget(_ module: SHA256Digest, holder: String? = nil) async throws -> Forgotten {
-        try await untilMade(module)
-        // Another holder's module is not let go under it; the holder's own
-        // lease goes with the project.
-        if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
-            throw heldByAnother(held, module)
-        }
-        let project = self.project(module)
-        guard project.exists else {
-            throw GhidraHostError(.project, "no project for \(module.hex): nothing to forget", status: 404)
-        }
-        try refuseWhilePublishing(module)
-        try refuseWhenPuttingAway(module)
-        puttingAway[module] = .discarded
-        defer { puttingAway[module] = nil }
-        try await endOwner(module)
-        // In the module's turn: an earlier publish that is being finished may
-        // still write the store's copy.
-        return try await takingTurn(module) { try await forgetProject(project, holder: holder) }
-    }
-
-    private func forgetProject(_ project: GhidraProject, holder: String?) async throws -> Forgotten {
-        let module = project.module
-        let stored = try await storedPublishes(of: module)
-        dropKept(module)
-        // Taken while the owner stopped: that holder's work is not thrown away.
-        if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
-            throw heldByAnother(held, module)
-        }
-        leases[module] = nil
-        try dropLease(module, reason: "forgotten")
-        let trashed = try Platform.trash(project.folder)
-        // The store's copy goes with it, or the next open would bring the same
-        // program back: to the Trash too, as recoverable as the folder.
-        var storeCopy: URL?
-        if let kept = try await writer.readProject(module: module) {
-            let folder = kept.file.deletingLastPathComponent()
-            storeCopy = try Platform.trash(folder) ?? folder
-        }
-        // Last: a module made anew must not be packed as the project of a
-        // revision this one published.
-        try await dropPublishes(stored, of: module)
-        return Forgotten(folder: trashed ?? project.folder, storeCopy: storeCopy)
     }
 
     // MARK: - Owners

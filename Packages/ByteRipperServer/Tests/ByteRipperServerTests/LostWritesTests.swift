@@ -146,7 +146,7 @@ final class LostWritesTests: XCTestCase {
         try FileManager.default.createDirectory(at: other.folder, withIntermediateDirectories: true)
         try Data(#"{"losses":[{"id":"z","at":"t","count":1,"writes":[]}]}"#.utf8)
             .write(to: other.folder.appendingPathComponent("writes-losses"))
-        _ = try await host.forget(other.module, holder: "one")
+        _ = try await host.forget(other.module, by: .init(holder: "one", name: "one", administers: false))
         XCTAssertFalse(FileManager.default.fileExists(atPath: other.folder.path))
     }
 

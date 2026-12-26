@@ -1196,17 +1196,19 @@
       }
       // A newer click has taken over: drop this answer, it is stale.
       if (ticket !== summaryTicket) return;
-      openSummaryPopover(module.name, shown, published, rect);
+      openSummaryPopover(module, shown, published, rect);
     }
 
     let closeSummaryPopover = null;
-    function openSummaryPopover(name, text, published, rect) {
+    function openSummaryPopover(module, text, published, rect) {
       if (closeSummaryPopover) closeSummaryPopover();
       const el = h("dialog", { class: "summary-pop" },
         h("div", { class: "dialog-head" },
           h("div", { class: "dialog-icon" }, icon("info", 20)),
-          h("div", {}, h("h3", { text: name }))),
-        h("div", { class: "dialog-body" }, h("p", { text }), ...published.map((line) => h("p", { class: "muted", text: line }))));
+          h("div", {}, h("h3", { text: module.name }))),
+        h("div", { class: "dialog-body" }, h("p", { text }), ...published.map((line) => h("p", { class: "muted", text: line })),
+          can("console.manage") ? h("button", { class: "btn small", type: "button", title: "Let the module's working project go", onclick: () => { close(); forgetProject(module); } },
+            icon("trash", 13), "Let the project go…") : null));
       // Floating, as a popover rather than a modal dialog: no backdrop, so a
       // click outside it lands on the page and closes it.
       el.style.position = "fixed";
@@ -1572,6 +1574,10 @@
       case "lease_close":
         what = pill("warn", "Closed", "Closed by an administrator");
         detail = `by ${e.by || "an administrator"}; unpublished changes discarded`;
+        break;
+      case "project_forget":
+        what = pill("warn", "Let go", "The working project went to the Trash; the published revisions stay");
+        detail = `by ${e.by || "an administrator"}${e.reason ? `; ${e.reason}` : ""}`;
         break;
       case "document_add": what = pill("ok", "Uploaded", "A document uploaded"); detail = `by ${e.by} · ${e.reason}`; break;
       case "document_delete": what = pill("warn", "Deleted", "A document deleted"); detail = `by ${e.by} · ${e.reason}`; break;
@@ -2904,12 +2910,29 @@
   function closedLeaseTable(rows) {
     return h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {},
-        h("th", { text: "Module" }), h("th", { text: "Holder" }), h("th", { text: "Closed by" }), h("th", { text: "Closed" }))),
+        h("th", { text: "Module" }), h("th", { text: "Holder" }), h("th", { text: "Closed by" }), h("th", { text: "Closed" }), h("th", {}))),
       h("tbody", {}, rows.map((row) => h("tr", { class: "dim" },
         moduleCell(row),
         h("td", { text: row.closed.holder }),
         h("td", { text: row.closed.closed_by }),
-        h("td", { class: "muted", text: when(row.closed.at) }))))));
+        h("td", { class: "muted", text: when(row.closed.at) }),
+        h("td", { class: "actions" }, can("console.manage")
+          ? iconButton("trash", "Let the module's project go — its review would begin anew", () => forgetProject(row), "danger") : null))))));
+  }
+
+  // A module's kept project let go (TOOL_CONTRACTS §2.1). One in work is
+  // refused by the server: its lease is closed first, which tells the holder.
+  async function forgetProject(module) {
+    const name = module.name || module.module;
+    const sure = await confirmAction({
+      title: `Let the project of “${name}” go?`, label: "Let it go", iconName: "trash",
+      text: "The working project goes to the Trash with every unpublished change. The published revisions stay and can be read, but the next review "
+        + "begins from a new analysis: names, types and comments would have to be written again, all but the library functions'. "
+        + "To drop only the unpublished changes, close the module's lease instead: it goes back to its last published revision.",
+    });
+    if (!sure) return;
+    await act(() => call("POST", `/admin/api/modules/${module.module}/forget`), (gone) =>
+      `${name}: project let go, ${gone.unpublished_changes === null ? "the number of unpublished changes is not known" : `${gone.unpublished_changes} unpublished change(s) with it`}`);
   }
 
   async function closeLease(row) {

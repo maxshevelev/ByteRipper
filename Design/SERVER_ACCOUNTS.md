@@ -156,7 +156,7 @@ one before it.
 
 - A module in work is stopped by its holder or an administrator only.
 - The kept project of a published module is let go (`forget`) by an
-  administrator only: the rule is in `TOOL_CONTRACTS.md`, §2.1. *Not built.*
+  administrator only: the rule is in `TOOL_CONTRACTS.md`, §2.1.
 
 ### What an agent sees through the app
 

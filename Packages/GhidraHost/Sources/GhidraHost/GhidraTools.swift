@@ -157,9 +157,9 @@ public enum GhidraTools {
         name on an `EFI_GUID` datum are refused under any other name. `ghidra_publish` makes the review visible to the app — every \
         ByteRipper that reads this store — as a new revision; publish at coherent checkpoints, not after \
         every rename; a publish keeps the module in work. `ghidra_done` publishes and gives the module \
-        back; `ghidra_forget` lets a kept \
-        project go — its owner stopped and its folder moved to the Trash — for a program that cannot \
-        be put right, and touches nothing of the store. A tool that answers wrong, refuses what it \
+        back; `ghidra_forget` lets go the \
+        kept project of a module never published, for a program that cannot be put right; a \
+        published module's is an administrator's to let go. A tool that answers wrong, refuses what it \
         should take, or fails is reported with `ghidra_report_issue`, once per problem: the server keeps \
         it for the people who maintain the tools, `ghidra_issues` reads where it stands and their \
         answer, and `ghidra_issue_confirm` says whether the fix works. What a verifying agent finds wrong in a module's review goes on the review board: one \
@@ -2502,13 +2502,14 @@ public enum GhidraTools {
             name: "ghidra_forget",
             title: "Let a module's kept project go",
             description: """
-                Stops the module's owner and moves its kept Ghidra project to the Trash — the working \
-                folder (`trashed`) and the store's copy of the project, which would otherwise bring the \
-                same program back (`store_copy_trashed`, when the store kept one) — and answers where \
-                they went. The module's revisions, their artifacts and the shared review types stay, and \
-                the module opens again from its bytes and is analysed afresh. This is for a project whose program cannot be put right — an \
-                analysis gone wrong that a re-run should replace. Publish what is worth keeping first: \
-                the store is the only part that survives.
+                Lets go the kept Ghidra project of a module never published, held by you or by nobody: its \
+                owner stops, and the project goes to the Trash with every change in it. The module opens \
+                again from its bytes and is analysed afresh. For a program that cannot be put right.
+
+                A module with a published revision is refused (`administrator_only`): its names, types and \
+                comments would have to be written again, so ask an administrator, who does it in the \
+                server's console. To drop unpublished changes only, call `ghidra_done` with `discard`: the \
+                module goes back to its last published revision.
                 """,
             inputSchema: AgentSchema.object(["module": moduleProperty], required: ["module"]),
             annotations: .edit
