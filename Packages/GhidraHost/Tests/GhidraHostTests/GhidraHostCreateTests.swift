@@ -513,9 +513,10 @@ final class GhidraHostLibraryTests: XCTestCase {
     /// A registry entry the code proves wrong is replaced by agents' votes:
     /// the module's holder proposes its review of the function, two other
     /// agents agree, and the module's next publish makes it the entry's next
-    /// version, the proposal's reason in the history — not while the review
-    /// differs from what was voted on. The module that wrote the entry is told
-    /// on its ticket.
+    /// version, the proposal's reason in the history. A publish whose review
+    /// differs from what was voted on is refused and closes the proposal
+    /// (TOOL_CONTRACTS §16.1 L2, line 3): the text voted on needs a new one.
+    /// The module that wrote the entry is told on its ticket.
     func testAnAgreedProposalReplacesARegistryEntryAtTheNextPublish() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count == 2 else {
@@ -567,9 +568,10 @@ final class GhidraHostLibraryTests: XCTestCase {
         func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
             try json(await host.typeProposalCall(request, holder: holder))
         }
-        let proposal = try await call(.init(action: .propose, agent: "Reviewer", module: other.hex,
-                                            reason: "the plate the entry holds names the wrong source"))
-        let proposalID = try XCTUnwrap(proposal["id"] as? String, "\(proposal)")
+        let request = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: other.hex,
+                                               reason: "the plate the entry holds names the wrong source")
+        let proposal = try await call(request)
+        var proposalID = try XCTUnwrap(proposal["id"] as? String, "\(proposal)")
         let entry = try XCTUnwrap((proposal["entries"] as? [String: Any])?[id] as? [String: Any], "\(proposal)")
         XCTAssertEqual(entry["held_by"] as? String, source.hex)
         let fields = entry["fields"] as? [[String: Any]] ?? []
@@ -594,11 +596,19 @@ final class GhidraHostLibraryTests: XCTestCase {
             XCTFail("a review other than the agreed one replaced the entry")
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.status, 409, "\(error)")
+            XCTAssertTrue("\(error)".contains(proposalID), "the refusal names what it closed: \(error)")
         }
         XCTAssertEqual(try store.libraryIndex().entries[id]?.version, version)
+        let closed = try await call(.init(action: .read, id: proposalID))
+        XCTAssertEqual(closed["state"] as? String, "rejected", "\(closed)")
 
         _ = try await host.write(other, "/v1/set/comment", body: body([
             "address": there, "kind": "plate", "text": proposed]))
+        let again = try await call(request)
+        proposalID = try XCTUnwrap(again["id"] as? String, "\(again)")
+        for agent in ["Verifier", "Analyzis"] {
+            _ = try await call(.init(action: .vote, agent: agent, id: proposalID, choice: .agree))
+        }
         let published = try await host.publish(other, by: "agent")
         XCTAssertEqual(published.library?.updated.map(\.id), [id], "\(String(describing: published.library))")
         let last = try XCTUnwrap(try store.libraryHistory(id: id)?.versions.last)
