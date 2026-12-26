@@ -41,6 +41,12 @@ import PartCodec
     /// bytes are rather than where they are.
     func reveal(_ range: Range<UInt64>, select: Bool)
 
+    /// Leaves this panel for the UEFI Structure on the same file, with the item
+    /// that holds the byte at `offset` chosen in it and its details in the large
+    /// view. The session that asked is over by then. A step of the navigation
+    /// history: Back returns to this panel.
+    func showInStructure(at offset: UInt64)
+
     /// Shows a short-lived notice over the window — the plate a search result
     /// is reported in — about something the panel *did* rather than something
     /// it found in the bytes: a copy that went to the clipboard, a write that
@@ -135,6 +141,8 @@ import PartCodec
 }
 
 public extension ToolHost {
+    /// A host with no other panel to show — a test double — stays where it is.
+    func showInStructure(at offset: UInt64) {}
     /// A host with no history to keep — a test double — keeps nothing.
     func noteNavigationStep() {}
     /// A host with no pattern controls of its own — a test double — has none

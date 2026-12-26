@@ -34,7 +34,7 @@ if [ $# -eq 0 ]; then
     set -- Packages/PlatformKit Packages/LocalizedText Packages/HexText Packages/PartCodec Packages/BytePattern \
         Packages/FirmwareCompression Packages/HTTPService Packages/ServerDatabase Packages/AgentKit Packages/ECImage \
         Packages/AnalysisProfiles Packages/CodeAnalysis Packages/LenovoDMI Packages/ECRuntimeData \
-        Packages/UEFIImage Packages/ToolModuleCore Packages/ECRuntimeTables \
+        Packages/UEFIImage Packages/ToolModuleCore Packages/DescriptorTables Packages/ECRuntimeTables \
         Packages/UEFIContentSource Modules/UEFITool Packages/CASService Packages/GhidraHost \
         Packages/AgentDocuments Packages/ByteRipperServer
 fi

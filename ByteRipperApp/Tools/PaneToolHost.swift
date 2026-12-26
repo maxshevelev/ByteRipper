@@ -6,6 +6,7 @@ import ToolModuleKit
 import UEFIContentSource
 import PartCodec
 import UEFIImage
+import UEFIToolUI
 import FITTool
 import MEFirmware
 
@@ -115,6 +116,14 @@ import MEFirmware
     func reveal(_ range: Range<UInt64>, select: Bool) {
         guard let pane, let owner else { return }
         owner.revealForTool(range, in: pane, select: select)
+    }
+
+    func showInStructure(at offset: UInt64) {
+        guard let pane, let owner, let tools else { return }
+        owner.recordJump(in: pane, byTool: true, top: nil)
+        // Not animated: the large view takes its place from the window's size.
+        tools.activate(UEFIToolModule.identifier, on: pane, animated: false)
+        tools.session?.showItemDetails(at: offset)
     }
 
     func makePatternQuery() -> (any ToolPatternQuery)? {

@@ -462,7 +462,6 @@ import ToolModuleKit
     static let copySummaryGlyph = "doc.on.doc"
     static let copyScreenshotGlyph = "camera"
     static let cleanGlyph = "eraser"
-    static let unlockGlyph = "lock.open"
 
     /// The tab row's actions: the Summary tab's rows as text to paste and the
     /// whole page as a picture, as icons, and on every tab unlocking the

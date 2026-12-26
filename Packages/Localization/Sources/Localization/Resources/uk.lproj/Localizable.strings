@@ -2489,6 +2489,12 @@
 "Unlock the flash descriptor?" = "Відкрити дескриптор флеш-пам’яті?";
 "The flash descriptor was not changed" = "Дескриптор флеш-пам’яті не змінено";
 "Flash Descriptor Unlocked" = "Дескриптор відкрито";
+"Show Descriptor" = "Показати дескриптор";
+"ME configuration" = "Конфігурація ME";
+"EOM on First Boot: Enabled → Disabled" = "EOM on First Boot: Enabled → Disabled";
+"No changes: EOM on First Boot was already off." = "Змін немає: налаштування EOM on First Boot уже було вимкнено.";
+"No changes: the EOM setting was not found." = "Змін немає: налаштування EOM не знайдено.";
+"The copy of the setting in the ME's working data is not changed." = "Копію налаштування в робочих даних ME не змінено.";
 "Open the region access rights in the flash descriptor and turn off EOM on First Boot" = "Відкрити права доступу до регіонів у дескрипторі та вимкнути закриття EOM під час першого ввімкнення";
 "All flash regions become readable and writable." = "Усі регіони флеш-пам’яті стануть доступними для читання й запису.";
 "EOM on First Boot is turned off in the ME configuration." = "Закриття EOM під час першого ввімкнення буде вимкнено в конфігурації ME.";

@@ -487,13 +487,16 @@ import ToolModuleKit
     /// `movesWindow` false keeps the window where it is while the panel opens
     /// inside it: a restored workspace's window already has the frame it had
     /// with the panel open.
-    func activate(_ identifier: String?, animated: Bool = true, movesWindow: Bool = true) {
+    ///
+    /// It opens on `pane` where one is named, and on the active pane otherwise.
+    func activate(_ identifier: String?, on pane: PaneViewModel? = nil,
+                  animated: Bool = true, movesWindow: Bool = true) {
         guard allowsSelection else { return }
         let resolved = identifier.flatMap { ToolRegistry.module(identified: $0) == nil ? nil : $0 }
         guard resolved != activeIdentifier else { return }
         activeIdentifier = resolved
         endSession()
-        guard let module = activeModule, let pane = pinnedPane ?? owner?.activeFilePaneModel,
+        guard let module = activeModule, let pane = pinnedPane ?? pane ?? owner?.activeFilePaneModel,
               pane.isOpen else {
             activeIdentifier = nil
             setPanelVisible(false, animated: animated)

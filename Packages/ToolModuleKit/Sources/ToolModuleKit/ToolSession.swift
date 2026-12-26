@@ -62,6 +62,9 @@ import AppKit
     /// opened decoded — where `showItem` answers for a byte the reader chose.
     func focusItem(at offset: UInt64)
 
+    /// `focusItem`, and the item's details opened in the large view.
+    func showItemDetails(at offset: UInt64)
+
     /// What this session wants handed back if the user returns to this
     /// tool-module on this file, or nil to start afresh every time.
     ///
@@ -131,4 +134,6 @@ public extension ToolSession {
     /// The default is `showItem`: a panel with no zone of its own to publish
     /// shows its item the one way it has.
     func focusItem(at offset: UInt64) { showItem(at: offset) }
+    /// The default is `focusItem`: a panel with no large view has only that.
+    func showItemDetails(at offset: UInt64) { focusItem(at: offset) }
 }

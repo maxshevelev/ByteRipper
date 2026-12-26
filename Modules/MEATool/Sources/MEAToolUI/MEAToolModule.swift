@@ -753,11 +753,27 @@ struct MEAParkedState: PersistableToolSessionState {
         }
         do {
             try host.apply(ToolTransaction(name: L("Unlock FD"), writes: plan.writes))
-            host.showNotice(symbol: MEAToolViewController.unlockGlyph,
-                            lines: [L("Flash Descriptor Unlocked"), L("⌘Z takes it back.")])
+            showUnlocked(plan.outcome)
         } catch {
             host.report(title: L("The flash descriptor was not changed"),
                         message: L("Could not write: %1$@", error), isProblem: true)
+        }
+    }
+
+    /// What has changed, with the rights read back from the file.
+    private func showUnlocked(_ outcome: DescriptorUnlocker.Outcome) {
+        guard let window = controller.view.window else {
+            host.showNotice(symbol: "lock.open", lines: [L("Flash Descriptor Unlocked"), L("⌘Z takes it back.")])
+            return
+        }
+        let length = min(UInt64(DescriptorUnlocker.descriptorLength), host.contentSize)
+        let descriptor = (try? host.read(0..<length)).flatMap { DescriptorInfo.read(at: 0, in: ImageReader($0)) }
+        let host = host
+        MEAUnlockedAlert.make(outcome, descriptor: descriptor).beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            // This session ends with the switch, and the large view needs the
+            // window without its sheet.
+            DispatchQueue.main.async { host.showInStructure(at: 0) }
         }
     }
 

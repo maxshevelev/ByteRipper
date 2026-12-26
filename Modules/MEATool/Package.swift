@@ -57,6 +57,8 @@ let package = Package(
         // The codec a row's fragment opens with (`MEAParts`).
         .package(path: "../../Packages/PartCodec"),
         .package(path: "../../Packages/UEFIImage"),
+        // The access rights' tables, for the dialog after Unlock FD.
+        .package(path: "../../Packages/DescriptorTables"),
         // What the module answers an agent with (`MEAAgentQueries`,
         // Design/AGENT_PLAN.md).
         .package(path: "../../Packages/AgentKit")
@@ -80,6 +82,7 @@ let package = Package(
             .product(name: "AgentKit", package: "AgentKit")
         ]),
         .target(name: "MEAToolUI", dependencies: [
+            .product(name: "DescriptorTables", package: "DescriptorTables"),
             .product(name: "Analytics", package: "Analytics"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "Localization", package: "Localization"),

@@ -1,3 +1,4 @@
+import DescriptorTables
 import Foundation
 import HexText
 import LocalizedText
@@ -1491,39 +1492,20 @@ public enum UEFIDetail {
                 rows: regions.map { [.init($0.type.label), .init($0.base.hexNumber), .init($0.limit.hexNumber)] }
             ))
         }
-        if !descriptor.masters.isEmpty {
-            tables.append(UEFIDetailTable(
-                title: L("Region access settings", in: language),
-                symbol: "key",
-                columns: [L("Master", in: language), L("Read", in: language), L("Write", in: language)],
-                rows: descriptor.masters.map { master in
-                    [.init(master.name),
-                     .init(mask(master.read, digits: descriptor.maskDigits)),
-                     .init(mask(master.write, digits: descriptor.maskDigits))]
-                }
-            ))
+        if let masters: UEFIDetailTable = DescriptorAccessTables.masters(descriptor, in: language) {
+            tables.append(masters)
         }
-        if !descriptor.biosAccess.isEmpty {
+        if var access: UEFIDetailTable = DescriptorAccessTables.biosAccess(descriptor, in: language) {
             // The masks are a grid of facts; what they add up to is the
             // question a bench asks first — is this an image that lets the
             // host rewrite the whole chip, or one that holds it in? It is a
             // sign and not the End of Manufacturing setting: early Flash Image
             // Tool versions did not touch the masks when that setting changed,
             // so the line says "usually" and never that the two agree.
-            let open = descriptor.biosAccess.allSatisfy { $0.read && $0.write }
-            tables.append(UEFIDetailTable(
-                title: L("BIOS access table", in: language),
-                symbol: "lock.shield",
-                columns: [L("Region", in: language), L("Read", in: language), L("Write", in: language)],
-                rows: descriptor.biosAccess.map { access in
-                    [.init(access.region),
-                     .permission(access.read, in: language),
-                     .permission(access.write, in: language)]
-                },
-                note: open
-                    ? L("The host may read and write every region, as a service image is usually built.", in: language)
-                    : L("Access is narrowed: the host may not read and write every region, as a production image is usually built.", in: language)
-            ))
+            access.note = descriptor.biosAccess.allSatisfy { $0.read && $0.write }
+                ? L("The host may read and write every region, as a service image is usually built.", in: language)
+                : L("Access is narrowed: the host may not read and write every region, as a production image is usually built.", in: language)
+            tables.append(access)
         }
         if !descriptor.chips.isEmpty {
             tables.append(UEFIDetailTable(
@@ -1922,12 +1904,6 @@ public enum UEFIDetail {
             rows: rows,
             startsFolded: true,
             sections: sections)
-    }
-
-    /// A mask as the descriptor writes it: a byte on an old one, twelve bits on
-    /// a new one, and the width is the difference a reader can see.
-    private static func mask(_ value: UInt32, digits: Int) -> String {
-        "0x" + String(format: "%0\(digits)X", value)
     }
 
     /// Bytes as a dump prints them, so a vector can be read against the hex.

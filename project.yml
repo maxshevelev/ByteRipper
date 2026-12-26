@@ -88,6 +88,8 @@ packages:
   # links it directly.
   MEReads:
     path: Packages/MEReads
+  DescriptorTables:
+    path: Packages/DescriptorTables
   # Fetched once, checked once a day. All three live sources hold their parsed
   # database in one of these, and so does the app's own check for a newer
   # release; only the app links it directly.

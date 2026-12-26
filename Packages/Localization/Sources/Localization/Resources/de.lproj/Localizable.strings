@@ -2489,6 +2489,12 @@
 "Unlock the flash descriptor?" = "Flash-Descriptor entsperren?";
 "The flash descriptor was not changed" = "Der Flash-Descriptor wurde nicht geändert";
 "Flash Descriptor Unlocked" = "Flash-Descriptor entsperrt";
+"Show Descriptor" = "Descriptor anzeigen";
+"ME configuration" = "ME-Konfiguration";
+"EOM on First Boot: Enabled → Disabled" = "EOM on First Boot: Enabled → Disabled";
+"No changes: EOM on First Boot was already off." = "Keine Änderungen: EOM on First Boot war bereits deaktiviert.";
+"No changes: the EOM setting was not found." = "Keine Änderungen: Die EOM-Einstellung wurde nicht gefunden.";
+"The copy of the setting in the ME's working data is not changed." = "Die Kopie der Einstellung in den Arbeitsdaten der ME bleibt unverändert.";
 "Open the region access rights in the flash descriptor and turn off EOM on First Boot" = "Zugriffsrechte auf die Regionen im Flash-Descriptor öffnen und EOM beim ersten Start ausschalten";
 "All flash regions become readable and writable." = "Alle Flash-Regionen werden les- und schreibbar.";
 "EOM on First Boot is turned off in the ME configuration." = "EOM beim ersten Start wird in der ME-Konfiguration ausgeschaltet.";

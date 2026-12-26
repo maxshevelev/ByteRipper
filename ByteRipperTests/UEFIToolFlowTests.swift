@@ -2,6 +2,7 @@ import XCTest
 import ALSplitView
 import AppPalette
 import FITToolUI
+import MEAToolUI
 @testable import ToolModuleKit
 import UEFIImage
 import UEFITool
@@ -512,6 +513,34 @@ final class UEFIToolFlowTests: XCTestCase {
 
         XCTAssertTrue(tree.rows(in: clip.documentVisibleRect).contains(3),
                       "the selected row is on screen: \(tree.rows(in: clip.documentVisibleRect))")
+    }
+
+    /// Show Descriptor after Unlock FD: the ME Analyzer gives way to the UEFI
+    /// Structure on the same file — not on the pane that is active — with the
+    /// descriptor chosen and its details large.
+    func testShowInStructureOpensTheItemsDetailsLarge() throws {
+        let controller = try open(UEFITestImage.make())
+        let url = try tempFile(UEFITestImage.intelImage())
+        files.append(url)
+        let other = controller.windowModel.pane2
+        try other.open(url: url)
+        controller.apply(mode: .comparison)
+        window?.layoutIfNeeded()
+        let tools = controller.tools
+        tools.activate(MEAToolModule.identifier, animated: false)
+        XCTAssertFalse(tools.boundPane === other)
+
+        PaneToolHost(pane: other, owner: controller, tools: tools).showInStructure(at: 0)
+        XCTAssertEqual(tools.activeIdentifier, UEFIToolModule.identifier)
+        XCTAssertTrue(tools.boundPane === other)
+        let pane = try XCTUnwrap(descendants(of: tools.panel, ToolDetailPane.self).first)
+        XCTAssertTrue(pumpUntil(5) { pane.isQuickLookShown })
+        pane.finishTransitionForTesting()
+        window?.layoutIfNeeded()
+        let card = try XCTUnwrap(pane.quickLookCardForTesting)
+        XCTAssertTrue(shownTexts(card).contains("BIOS access table"), "the descriptor's details")
+        pane.closeQuickLook()
+        pane.finishTransitionForTesting()
     }
 
     /// The large view stands clear of the tool panel — header, table, search

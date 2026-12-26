@@ -1818,7 +1818,11 @@ private struct ChecksumPass: Sendable {
     /// The node holding the byte at `offset` made the focus, as a click on
     /// its row would — opened, selected, and its zone published — as soon as
     /// the tree is there (`ToolSession.focusItem`).
-    public func focusItem(at offset: UInt64) {
+    public func focusItem(at offset: UInt64) { focusItem(at: offset, enlarged: false) }
+
+    public func showItemDetails(at offset: UInt64) { focusItem(at: offset, enlarged: true) }
+
+    private func focusItem(at offset: UInt64, enlarged: Bool) {
         whenShown { [weak self] in
             guard let self, let tree = self.tree, tree.isReady else { return }
             tree.materialize(containing: offset) { [weak self] chain in
@@ -1827,7 +1831,9 @@ private struct ChecksumPass: Sendable {
                 self.meFocus = nil
                 // A whole show: the outline opens the branches on the way to
                 // the row and selects it.
+                if enlarged { self.controller.scrollToFocusOnNextShow() }
                 self.show(publish: true)
+                if enlarged { self.controller.enlargeDetails() }
             }
         }
     }

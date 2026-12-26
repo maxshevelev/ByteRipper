@@ -72,6 +72,23 @@ public enum MEADescriptorUnlock {
         return lines
     }
 
+    /// What the unlocking has done to the ME configuration.
+    public static func changes(_ outcome: DescriptorUnlocker.Outcome) -> [MEACleaning.Line] {
+        var lines: [MEACleaning.Line] = []
+        switch outcome.eom {
+        case .cleared:
+            lines.append(.init(text: L("EOM on First Boot: Enabled → Disabled")))
+        case .alreadyOff:
+            lines.append(.init(text: L("No changes: EOM on First Boot was already off.")))
+        case .notFound:
+            lines.append(.init(text: L("No changes: the EOM setting was not found."), isWarning: true))
+        }
+        if outcome.isInitialized {
+            lines.append(.init(text: L("The copy of the setting in the ME's working data is not changed."), isWarning: true))
+        }
+        return lines
+    }
+
     /// The build's `FdvEnabled`: four bits up to CSME 14, one from 15.
     static func verifiesDescriptor(_ analysis: FirmwareAnalysis?) -> Bool {
         analysis?.uepSettings?.contains {

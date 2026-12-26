@@ -36,4 +36,15 @@ final class MEACleaningTests: XCTestCase {
         XCTAssertEqual(used["eom"], "not_found")
         XCTAssertEqual(used["warnings"]?.arrayValue?.count, 2, "the setting, and the board's own copy")
     }
+
+    func testTheDialogAfterUnlockingSaysWhatHasChanged() {
+        func lines(_ eom: DescriptorUnlocker.EOM, initialized: Bool) -> [Bool] {
+            MEADescriptorUnlock.changes(.init(major: 14, opensRights: true, eom: eom, isInitialized: initialized,
+                                              descriptorWrites: [], regionWrites: [])).map(\.isWarning)
+        }
+        XCTAssertEqual(lines(.cleared, initialized: false), [false])
+        XCTAssertEqual(lines(.alreadyOff, initialized: false), [false])
+        XCTAssertEqual(lines(.notFound, initialized: false), [true])
+        XCTAssertEqual(lines(.cleared, initialized: true), [false, true], "the board's own copy stays")
+    }
 }

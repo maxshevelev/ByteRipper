@@ -2760,6 +2760,13 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
             ? .controlAccentColor : .secondaryLabelColor
     }
 
+    /// The details in the large view, opened by code: the panel may have come
+    /// up this moment, and the card flies from where the pane is laid out.
+    func enlargeDetails() {
+        view.window?.contentView?.layoutSubtreeIfNeeded()
+        detailPane.showQuickLook()
+    }
+
     // help: panel.uefi.variable-history
     // help: panel.uefi.map-regions
     /// A table row's link was clicked: where it leads.

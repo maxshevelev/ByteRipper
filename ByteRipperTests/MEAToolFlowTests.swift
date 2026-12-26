@@ -2,6 +2,7 @@ import AppKit
 import AppPalette
 import XCTest
 import MEFirmware
+import UEFIImage
 @testable import MEAToolUI
 import ToolModuleKit
 @testable import ByteRipper
@@ -138,6 +139,24 @@ final class MEAToolFlowTests: XCTestCase {
         controller.tools.activate(MEAToolModule.identifier, animated: false)
         window.layoutIfNeeded()
         return controller
+    }
+
+    /// The dialog after Unlock FD: what has changed in the ME configuration and
+    /// the rights the descriptor gives now.
+    func testTheUnlockedDialogShowsTheChangeAndTheRights() throws {
+        let descriptor = try XCTUnwrap(DescriptorInfo.read(at: 0, in: ImageReader(UEFITestImage.intelImage())))
+        let outcome = DescriptorUnlocker.Outcome(
+            major: 12, opensRights: true, eom: .cleared, isInitialized: true,
+            descriptorWrites: [], regionWrites: [])
+        let alert = MEAUnlockedAlert.make(outcome, descriptor: descriptor)
+        XCTAssertEqual(alert.buttons.map(\.title), ["Show Descriptor", "Close"])
+        let box = try XCTUnwrap(alert.accessoryView)
+        alert.layout()
+        let texts = descendants(of: box, NSTextField.self).map(\.stringValue)
+        XCTAssertTrue(texts.contains("EOM on First Boot: Enabled → Disabled"), "\(texts)")
+        XCTAssertTrue(texts.contains("Region access settings"), "\(texts)")
+        XCTAssertTrue(texts.contains("BIOS access table"), "\(texts)")
+        XCTAssertEqual(descendants(of: box, DetailTableView.self).count, 2)
     }
 
     private func session() throws -> MEAToolSession {

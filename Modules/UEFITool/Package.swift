@@ -33,6 +33,8 @@ let package = Package(
         .package(path: "../../Packages/HexText"),
         .package(path: "../../Packages/ToolModuleCore"),
         .package(path: "../../Packages/UEFIImage"),
+        // The access rights' tables, which the ME Analyzer shows as well.
+        .package(path: "../../Packages/DescriptorTables"),
         // What the module answers an agent with (`UEFIAgentQueries`,
         // Design/AGENT_PLAN.md).
         .package(path: "../../Packages/AgentKit"),
@@ -55,6 +57,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "UEFITool", dependencies: [
+            .product(name: "DescriptorTables", package: "DescriptorTables"),
             .product(name: "HexText", package: "HexText"),
             .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "HelpIDs", package: "HelpIDs"),
