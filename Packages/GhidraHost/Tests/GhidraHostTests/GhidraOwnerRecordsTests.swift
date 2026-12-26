@@ -9,30 +9,67 @@ import XCTest
 /// row against it before writing any, keeps rows in key order, and the
 /// harvest carries the records only once one is set. Run with
 /// `GHIDRA_EC_MODULE` naming an ITE EC image; skipped otherwise.
+///
+/// Not in memory (`Design/TOOL_CONTRACTS.md` §0.1, R4): what is tried is the
+/// host's schema and answer together with the owner's checks, and the owner
+/// holds no profile. One owner serves the class: each test starts with every
+/// record taken back; the one that publishes has a project of its own.
 final class GhidraOwnerRecordsTests: XCTestCase {
-    private var directory: URL!
+    private struct Opened { let directory: URL, host: GhidraHost, module: SHA256Digest }
+    private static var shared: Opened?
+    private var own: Opened?
     private var host: GhidraHost!
     private var module: SHA256Digest!
 
     override func tearDown() async throws {
-        if let host, let module { await host.stop(module) }
-        if let directory { try? FileManager.default.removeItem(at: directory) }
+        if let own { await Self.close(own) }
+        own = nil
     }
 
-    private func open() async throws {
+    override class func tearDown() {
+        if let opened = shared {
+            let closed = DispatchSemaphore(value: 0)
+            Task.detached { await close(opened); closed.signal() }
+            closed.wait()
+        }
+        shared = nil
+        super.tearDown()
+    }
+
+    private static func close(_ opened: Opened) async {
+        await opened.host.stop(opened.module)
+        try? FileManager.default.removeItem(at: opened.directory)
+    }
+
+    /// The class's module with no record set, or one of this test's `own`.
+    private func open(own: Bool = false) async throws {
+        if !own, let shared = Self.shared {
+            (host, module) = (shared.host, shared.module)
+            for record in ["irq_map", "host_commands", "ec_ram", "smbus_peers", "gpio", "eflash_area"] {
+                try await set(["record": record, "status": NSNull()])
+            }
+            return
+        }
         guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_MODULE"], !path.isEmpty else {
             throw XCTSkip("GHIDRA_EC_MODULE names no EC image")
         }
         guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
-        directory = FileManager.default.temporaryDirectory
+        let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("GhidraOwnerRecordsTests-\(UUID().uuidString)", isDirectory: true)
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                idle: 300, holder: "GhidraOwnerRecordsTests"), writer: store)
         module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
-        try await host.take(module)
+        let opened = Opened(directory: directory, host: host, module: module)
+        do {
+            _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+            try await host.take(module)
+        } catch {
+            await Self.close(opened)
+            throw error
+        }
+        if own { self.own = opened } else { Self.shared = opened }
     }
 
     private func object(_ data: Data) throws -> [String: Any] {
@@ -469,7 +506,7 @@ final class GhidraOwnerRecordsTests: XCTestCase {
     /// A publish copies each record's status into the revision's reading
     /// and reports the `records_answered` gate — never refusing on it.
     func testAPublishKeepsTheStatusesAndReportsTheGate() async throws {
-        try await open()
+        try await open(own: true)
         let (code, _) = try await entries()
         try await set(["record": "irq_map", "status": "complete", "rows": [irq(4, code)]])
         try await set(["record": "gpio", "status": "none", "note": "the firmware drives no GPIO"])
