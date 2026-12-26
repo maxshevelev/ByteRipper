@@ -35,6 +35,7 @@ final class AnalysisServerWindowController: NSWindowController, NSWindowDelegate
         toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey,
                                      firstSize: window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size)
         window.delegate = self
+        AppTabDropZone.install(in: window)
         AppTabWindow.syncAgentItem(in: window)
         agentObserver = NotificationCenter.default.addObserver(
             forName: AgentService.didChange, object: nil, queue: .main

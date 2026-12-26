@@ -594,6 +594,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         makeWindow(tabbedWith: anchor).mainViewController.openFiles([url])
     }
 
+    /// Files dropped on a tab that holds no dump (`AppTabDropZone`): in one new
+    /// tab beside `anchor`, placed as a drop on an empty tab places them, and
+    /// that tab in front. A project opens as a project, with no tab of its own.
+    /// A tab that ended with nothing in it — the file is open elsewhere and was
+    /// shown there, or could not be read — goes again.
+    func openDroppedFiles(_ urls: [URL], tabbedWith anchor: NSWindow?) {
+        if let project = urls.first(where: \.isByteRipperProject) {
+            // After the drop has unwound: the project closes the tab it fell on.
+            DispatchQueue.main.async { self.openProject(at: project) }
+            return
+        }
+        let tab = makeWindow(tabbedWith: anchor)
+        tab.mainViewController.openFiles(urls)
+        let model = tab.mainViewController.windowModel
+        guard !model.pane1.isOpen, !model.pane2.isOpen else { return }
+        // Back to the tab the files fell on — unless the file was shown where
+        // it is open, and that window has the keyboard now.
+        // No window has it while a drop from the Finder is still activating the app.
+        let wasInFront = NSApp.keyWindow == nil || tab.window?.isKeyWindow == true
+        tab.window?.close()
+        if wasInFront { anchor?.makeKeyAndOrderFront(nil) }
+    }
+
     /// The key window's controller, else the most recently made one.
     private func frontmostWindowController() -> MainWindowController? {
         if let key = NSApp.keyWindow,

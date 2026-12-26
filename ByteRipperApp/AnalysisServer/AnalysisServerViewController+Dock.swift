@@ -140,6 +140,9 @@ extension AnalysisServerViewController: NSMenuItemValidation, NSToolbarItemValid
         view.window?.performClose(nil)
     }
 
+    /// File ▸ Close Window (⇧⌘W): every tab of the window this one is in.
+    @objc func closeWindow(_ sender: Any?) { AppTabWindow.closeEveryTab(with: view.window) }
+
     /// Esc: the panel's Find bar first, then the panel folds into its pill.
     override func cancelOperation(_ sender: Any?) {
         if let find = fragments.frontSurface?.find, find.isShown {

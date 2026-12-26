@@ -79,6 +79,18 @@ final class AnalysisServerTreeTests: XCTestCase {
         await rows(["NM-D711", "H1CN56WW", "M0", "M1", "M2"], in: tab)
     }
 
+    /// Changes that come faster than the tab waits before a read do not put
+    /// the read off for as long as they last.
+    func testAFeedThatDoesNotRestIsStillRead() async {
+        let tab = await makeTab()
+        await server.set(modules: 2)
+        for _ in 0..<8 where tab.outline.numberOfRows < 4 {
+            tab.catalogueMayHaveChanged()
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        XCTAssertEqual(names(tab), ["NM-D711", "H1CN56WW", "M0", "M1"], "read while the changes still came")
+    }
+
     /// The branch's read with the catalogue fails, and it is read as it opens.
     func testABranchWhoseReadFailedIsReadAsItOpensAgain() async {
         let tab = await makeTab()

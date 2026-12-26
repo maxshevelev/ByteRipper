@@ -117,6 +117,13 @@ enum AppTabWindow {
         (window.toolbar?.delegate as? AppTabToolbar)?.show(symbol: symbol, title: title, in: window)
     }
 
+    /// File ▸ Close Window over a tab that holds no dump: `window` and every
+    /// tab beside it, each asked in the ordinary way.
+    static func closeEveryTab(with window: NSWindow?) {
+        guard let window else { return }
+        for tab in window.tabGroup?.windows ?? [window] { tab.performClose(nil) }
+    }
+
     /// The last of the app's windows, closing, is the app quitting — answered
     /// as ⌘Q is, so a project or a restored session keeps it open. Returns
     /// whether `window` may close.

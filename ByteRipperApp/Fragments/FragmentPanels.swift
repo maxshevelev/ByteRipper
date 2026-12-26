@@ -408,9 +408,9 @@ import ToolModuleKit
     }
 
     func open(_ bytes: [UInt8], named name: String, origin: DocumentOrigin? = nil,
-              code: CodeScreen?, animated: Bool = true) -> FragmentDock.PanelID? {
+              code: CodeScreen?, readOnly: Bool = false, animated: Bool = true) -> FragmentDock.PanelID? {
         let pane = PaneViewModel()
-        pane.openBytes(bytes, named: name, origin: origin)
+        pane.openBytes(bytes, named: name, origin: origin, readOnly: readOnly)
         guard let code else { return adopt(pane, animated: animated) }
         // The bytes being opened are the panel's own: keep the analysis and
         // the reader's place, but lay them over these bytes.

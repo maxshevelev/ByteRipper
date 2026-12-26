@@ -83,6 +83,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private var cardReads: [Task<Void, Never>] = []
     /// A re-read of where the chosen module is listed, after a swap.
     private var listedRead: Task<Void, Never>?
+    /// The reads of "Listed under", counted as they are asked, and the latest
+    /// whose answer the card shows: an answer asked before that one says less.
+    private var listedAsked = 0
+    private var listedShown = 0
     /// The node chosen before the catalogue was read again, by `choiceKey`,
     /// until its branch is back: rows keep their place by index across a
     /// reload, not by what they show.
@@ -318,12 +322,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     /// The server's feed said the catalogue may have changed. A tab showing
     /// it reads it again; one showing a failed read tries again now.
-    private func catalogueMayHaveChanged() {
-        guard catalogueShown || (isConnected && loading == nil) else { return }
-        feedRead?.cancel()
+    func catalogueMayHaveChanged() {
+        guard catalogueShown || isConnected else { return }
+        // A read already on its way starts after this change, so it shows it:
+        // put off instead, it would never start under a feed that does not rest.
+        guard feedRead == nil else { return }
         feedRead = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !Task.isCancelled, let self, self.catalogueShown || self.isConnected else { return }
+            // Nor is a read under way cut short: it is let end, then read again.
+            while let read = self?.loading { await read.value }
+            guard let self else { return }
+            self.feedRead = nil
+            guard self.catalogueShown || self.isConnected else { return }
             self.loadCatalogue()
         }
     }
@@ -642,11 +652,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         let sha = module.module
         let client = client
         let boards = roots
+        listedAsked += 1
+        let asked = listedAsked
         if !redraw {
             listedRead = Task { [weak self] in
                 guard let client, let found = try? await client.firmwareIDs(ofModule: sha) else { return }
                 guard let self, !Task.isCancelled else { return }
-                self.card.setField(L("Listed under"), to: CatalogTreeNode.foundIn(found, boards: boards))
+                self.showListed(found, boards: boards, asked: asked)
             }
             return
         }
@@ -661,10 +673,16 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             async let ready = CatalogModuleOpening.check(sha)
             let (found, markdown, code) = await (ids, text, ready)
             guard let self, !Task.isCancelled else { return }
-            if let found { self.card.setField(L("Listed under"), to: CatalogTreeNode.foundIn(found, boards: boards)) }
+            if let found { self.showListed(found, boards: boards, asked: asked) }
             self.card.setDescription(markdown)
             self.card.setCode(code)
         })
+    }
+
+    private func showListed(_ found: Set<String>, boards: [CatalogTreeNode], asked: Int) {
+        guard asked > listedShown else { return }
+        listedShown = asked
+        card.setField(L("Listed under"), to: CatalogTreeNode.foundIn(found, boards: boards))
     }
 
     // MARK: - A module

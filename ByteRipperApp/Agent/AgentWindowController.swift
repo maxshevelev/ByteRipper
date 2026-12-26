@@ -106,6 +106,7 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey, firstSize: Self.initialSize)
         window.delegate = self
         buildContent()
+        AppTabDropZone.install(in: window)
         observer = NotificationCenter.default.addObserver(
             forName: AgentService.didChange, object: nil, queue: .main
         ) { [weak self] _ in
@@ -668,6 +669,12 @@ extension AgentWindowController: NSWindowDelegate {
         guard let window else { return }
         AppTabWindow.dress(window, symbol: tabSymbol, title: tabTitle)
     }
+
+    /// File ▸ Close (⌘W).
+    @objc func closeDocument() { window?.performClose(nil) }
+
+    /// File ▸ Close Window (⇧⌘W): every tab of the window this one is in.
+    @objc func closeWindow(_ sender: Any?) { AppTabWindow.closeEveryTab(with: window) }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         AppTabWindow.shouldClose(sender)

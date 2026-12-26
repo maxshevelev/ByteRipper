@@ -1202,6 +1202,29 @@ final class WorkspaceRestoreTests: XCTestCase {
         XCTAssertEqual(restored.document?.selection.start, 0x120)
     }
 
+    /// A catalogue module's tab is kept once a part is open over it, and the
+    /// module is still nobody's to change — in the tab and in a panel.
+    func testReadOnlyBytesComeBackReadOnly() async throws {
+        WorkspaceSettings.set(restoresWorkspace: true)
+        let window = shownWindow()
+        let source = window.mainViewController
+        source.windowModel.pane1.openBytes([1, 2, 3, 4], named: "PeiCore", readOnly: true)
+        source.refreshMode()
+        XCTAssertNotNil(source.fragments.open([5, 6], named: "Module", code: nil, readOnly: true, animated: false))
+        XCTAssertNotNil(source.openFragment([7, 8], named: "Part", animated: false))
+        let (recorder, _) = recorder([window])
+        await recorder.recordSettled()
+        let tab = try XCTUnwrap(recorder.savedWorkspace()?.windows.first?.tabs.first)
+
+        let target = shownWindow().mainViewController
+        let issues = await restore([(tab, target)], keeper: recorder.keeper)
+        XCTAssertEqual(issues, [])
+        XCTAssertTrue(target.windowModel.pane1.status.isReadOnly)
+        let panels = target.fragments.dock.panels.compactMap { target.fragments.pane($0) }
+        XCTAssertEqual(panels.map(\.status.fileName), ["Module", "Part"])
+        XCTAssertEqual(panels.map(\.status.isReadOnly), [true, false])
+    }
+
     func testUntitledBytesAreKeptUntilTheirDocumentCloses() async throws {
         WorkspaceSettings.set(restoresWorkspace: true)
         let a = try dump(0x100, 0xAA)

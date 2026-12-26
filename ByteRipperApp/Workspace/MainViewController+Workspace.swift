@@ -260,7 +260,7 @@ extension MainViewController {
                 issues.append(.unreadable(name: stamp.name ?? L("Untitled")))
                 return nil
             }
-            pane.openBytes(bytes, named: stamp.name)
+            pane.openBytes(bytes, named: stamp.name, readOnly: stamp.readOnly == true)
             // Work nobody saved is still work nobody saved: closing it asks,
             // as it would have before the app went down.
             keeper?.adopt(pane, content: stamp.content, name: stamp.name ?? L("Untitled"), dirty: stamp.dirty)
@@ -329,7 +329,7 @@ extension MainViewController {
         if stamp.name == nil { stamp.name = origin.name }
         if let pane {
             guard let bytes = try? keeper?.bytes(of: stamp.content) else { return nil }
-            pane.openBytes(bytes, named: stamp.name)
+            pane.openBytes(bytes, named: stamp.name, readOnly: stamp.readOnly == true)
             keeper?.adopt(pane, content: stamp.content, name: stamp.name ?? origin.name, dirty: stamp.dirty)
             return RestoredPane(pane: pane, unchanged: UInt64(bytes.count) == stamp.size)
         }
@@ -339,7 +339,8 @@ extension MainViewController {
     /// Opens a panel of untitled bytes — one with no parent.
     func openWorkspaceLooseFragment(_ stamp: UntitledStamp, keeper: ContentKeeper?) -> RestoredPane? {
         guard let bytes = try? keeper?.bytes(of: stamp.content),
-              let id = openFragment(bytes, named: stamp.name ?? L("Untitled"), animated: false),
+              let id = fragments.open(bytes, named: stamp.name ?? L("Untitled"), code: nil,
+                                      readOnly: stamp.readOnly == true, animated: false),
               let pane = fragments.pane(id) else { return nil }
         keeper?.adopt(pane, content: stamp.content, name: stamp.name ?? L("Untitled"), dirty: stamp.dirty)
         return RestoredPane(pane: pane, unchanged: UInt64(bytes.count) == stamp.size)

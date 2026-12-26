@@ -463,8 +463,13 @@ public struct UntitledStamp: Codable, Equatable, Sendable {
     /// Whether closing it would have asked to save. A restored document asks
     /// the same.
     public var dirty: Bool
+    /// True for bytes nobody is to change — a module read from the analysis
+    /// server's catalogue — which come back the same. Nil for any other
+    /// document, and in a file an earlier build wrote.
+    public var readOnly: Bool?
 
-    public init(content: KeptContent, name: String?, size: UInt64, dirty: Bool) {
+    public init(content: KeptContent, name: String?, size: UInt64, dirty: Bool, readOnly: Bool? = nil) {
+        self.readOnly = readOnly
         self.content = content
         self.name = name
         self.size = size

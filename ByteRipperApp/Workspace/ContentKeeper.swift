@@ -440,7 +440,7 @@ final class ContentKeeper {
         guard pane.isUntitled, let document = pane.document, let content = keep(pane, presenter: presenter)
         else { return nil }
         return UntitledStamp(content: content, name: pane.untitledName, size: document.size,
-                             dirty: pane.status.isDirty)
+                             dirty: pane.status.isDirty, readOnly: document.readOnly ? true : nil)
     }
 
     /// Whether what `pane` holds now is what the last snapshot kept and the

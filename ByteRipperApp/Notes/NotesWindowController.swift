@@ -150,6 +150,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
             ])
         }
         window.contentView = content
+        AppTabDropZone.install(in: window)
         wireCards()
         refresh()
     }
@@ -423,8 +424,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
 
     /// File ▸ Close Window (⇧⌘W): every tab of the window this one is in.
     @objc func closeWindow(_ sender: Any?) {
-        guard let window else { return }
-        for tab in window.tabGroup?.windows ?? [window] { tab.performClose(nil) }
+        AppTabWindow.closeEveryTab(with: window)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

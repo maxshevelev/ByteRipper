@@ -43,6 +43,7 @@ final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
         toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey,
                                      firstSize: window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 920, height: 640)).size)
         window.delegate = self
+        AppTabDropZone.install(in: window)
         AppTabWindow.syncAgentItem(in: window)
         agentObserver = NotificationCenter.default.addObserver(
             forName: AgentService.didChange, object: nil, queue: .main
@@ -75,6 +76,12 @@ final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
         AppTabWindow.dress(window, symbol: Self.tabSymbol, title: L("Intel CPUID Lookup"))
     }
+
+    /// File ▸ Close (⌘W).
+    @objc func closeDocument() { window?.performClose(nil) }
+
+    /// File ▸ Close Window (⇧⌘W): every tab of the window this one is in.
+    @objc func closeWindow(_ sender: Any?) { AppTabWindow.closeEveryTab(with: window) }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         AppTabWindow.shouldClose(sender)
