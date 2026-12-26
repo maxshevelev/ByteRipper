@@ -43,8 +43,9 @@ import PartCodec
 
     /// Leaves this panel for the UEFI Structure on the same file, with the item
     /// that holds the byte at `offset` chosen in it and its details in the large
-    /// view. The session that asked is over by then. A step of the navigation
-    /// history: Back returns to this panel.
+    /// view. The session that asked is over by then. The place left goes into
+    /// the navigation history, but Back returns the dump alone: it does not
+    /// open this panel again.
     func showInStructure(at offset: UInt64)
 
     /// Shows a short-lived notice over the window — the plate a search result
