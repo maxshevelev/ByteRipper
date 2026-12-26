@@ -14,8 +14,8 @@ import UEFIImage
 /// second the full structure the module decoded
 /// (`Design/ME_ANALYZER_PANEL.md`).
 ///
-/// The panel is a reader, never a writer: it shows what the engine found and
-/// never edits the file, so there is no Fix/repair half to it. The analysis is
+/// The panel reads; the one thing it writes is Clean ME Region
+/// (`MEACleaning`), asked for and confirmed. The analysis is
 /// automatic — every show of the panel and every change of the content re-parses
 /// — and each parse runs off the main actor behind an indeterminate bar, because
 /// `MEFirmwareAnalyzer.analyze` reports no fractions of its own.
@@ -189,6 +189,7 @@ struct MEAParkedState: PersistableToolSessionState {
         controller.onWillChoose = { [weak self] in self?.host.noteNavigationStep() }
         controller.onTabChanged = { [weak self] tab in self?.selectTab(tab) }
         controller.onRetry = { [weak self] in self?.reparse() }
+        controller.onClean = { [weak self] in self?.cleanRegion() }
         controller.onOpen = { [weak self] path in self?.open(path) }
         // A copy is confirmed over the window rather than in the status row: it
         // is an answer about the whole panel, and the user is looking away from
@@ -517,6 +518,7 @@ struct MEAParkedState: PersistableToolSessionState {
         let freshTree = shownGeneration != generation
         shownGeneration = generation
         controller.show(roots: roots, focusPath: focusPath, tab: tabIndex, freshTree: freshTree)
+        showClean()
         host.publish(focus.map(MEAZones.build) ?? .empty)
     }
 
@@ -586,6 +588,75 @@ struct MEAParkedState: PersistableToolSessionState {
             // The panel is showing this analysis, which is what `onDisplay`
             // means — and it is the seam a test waits on instead of the clock.
             self.onDisplay?(updated)
+        }
+    }
+
+    // MARK: - Cleaning
+
+    /// A cleaning is being worked out or confirmed.
+    private var isCleaning = false
+
+    private func showClean() {
+        let offered = analysis.map { $0.family == .csme && $0.version.major >= 11 } ?? false
+        controller.showClean(offered: offered, enabled: !host.isReadOnly && !isCleaning)
+    }
+
+    /// Works out the region's factory state, asks, and writes it as one step
+    /// to undo — or says why it cannot be done.
+    ///
+    /// Public because the button cannot be pressed by a test.
+    // help: panel.me.clean
+    public func cleanRegion() {
+        guard !isCleaning, !host.isReadOnly, let snapshot = try? host.snapshot() else { return }
+        let meRegion = treeProvider?.uefiTree()?.region(.me)
+        let version = host.contentVersion
+        let source = Self.dataSource
+        isCleaning = true
+        showClean()
+        Task { [weak self] in
+            let result: Result<MEACleaning.Plan, Error>
+            do {
+                result = .success(try await MEACleaning.plan(snapshot, meRegion: meRegion, source: source))
+            } catch {
+                result = .failure(error)
+            }
+            guard let self else { return }
+            switch result {
+            case .success(let plan):
+                self.controller.askToClean(MEACleaning.confirmation(
+                    plan.outcome, manufacturing: self.analysis?.manufacturingState
+                )) { [weak self] agreed in
+                    self?.finishCleaning(agreed ? plan : nil, workedOutFor: version)
+                }
+            case .failure(let error):
+                self.finishCleaning(nil, workedOutFor: version)
+                self.host.report(
+                    title: L("The ME region was not changed"),
+                    message: (error as? MERegionCleaner.Refusal).map(MEACleaning.explanation)
+                        ?? L("Could not read the file: %1$@", error),
+                    isProblem: (error as? MERegionCleaner.Refusal) != .alreadyClean)
+            }
+        }
+    }
+
+    private func finishCleaning(_ plan: MEACleaning.Plan?, workedOutFor version: AnyHashable?) {
+        isCleaning = false
+        showClean()
+        guard let plan else { return }
+        // The bytes were worked out for the content as it was: over anything
+        // else they would be a mixture of two files.
+        guard host.contentVersion == version else {
+            host.report(title: L("The ME region was not changed"),
+                        message: L("The file was changed in the meantime. Try again."), isProblem: true)
+            return
+        }
+        do {
+            try host.apply(plan.transaction)
+            host.showNotice(symbol: MEAToolViewController.cleanGlyph,
+                            lines: [L("ME Region Cleaned"), L("⌘Z takes it back.")])
+        } catch {
+            host.report(title: L("The ME region was not changed"),
+                        message: L("Could not write: %1$@", error), isProblem: true)
         }
     }
 

@@ -37,6 +37,13 @@ struct MEFirmwareCLI {
             return
         }
 
+        if args[1] == "--clean" {
+            guard args.count >= 3 else { usage() }
+            clean(args[2], to: args.count >= 4 && args[3] != "-" ? args[3] : nil,
+                  table: args.count >= 5 ? args[4] : nil)
+            return
+        }
+
         let path = args[1]
         var baseOffset = 0
         var datDirectory: String? = nil
@@ -81,6 +88,29 @@ struct MEFirmwareCLI {
         }
         print("--- FirmwareAnalysis JSON ---")
         print(json(result))
+    }
+
+    // MARK: - Cleaning
+
+    /// Runs `MERegionCleaner` over a file and says what it did: the check of
+    /// `Design/ME_CLEANING.md` §5 against dumps that are not committed. `-`
+    /// for `output` writes nothing.
+    private static func clean(_ path: String, to output: String?, table: String?) {
+        guard var data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+        let fileTable = table.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+            .flatMap { try? FileTable.parse($0) }
+        do {
+            let outcome = try MERegionCleaner.clean(data, fileTable: fileTable)
+            for write in outcome.writes {
+                data.replaceSubrange(write.offset..<(write.offset + write.bytes.count), with: write.bytes)
+            }
+            if let output { try data.write(to: URL(fileURLWithPath: output)) }
+            print("cleaned CSME \(outcome.major): \(outcome.areas.joined(separator: " ")), \(outcome.writes.count) writes")
+        } catch let refusal as MERegionCleaner.Refusal {
+            print("refused: \(refusal)")
+        } catch {
+            fail("cannot write: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Bench
@@ -314,6 +344,7 @@ struct MEFirmwareCLI {
         FileHandle.standardError.write(Data("""
         Usage: MEFirmwareCLI <image> [baseOffset] [--dat <dir>]
                MEFirmwareCLI --bench <dumps-dir> [dat-dir]
+               MEFirmwareCLI --clean <image> [output|-] [FileTable.dat]
           <image>      engine region whose bytes start at $FPT (e.g. ME partition)
           [baseOffset] offset of <image> inside a larger dump, decimal or 0x-hex (default 0)
           --dat <dir>  read the databases off a MEAnalyzer clone instead of the

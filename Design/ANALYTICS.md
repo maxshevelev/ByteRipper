@@ -133,6 +133,7 @@ an agent, a restore or a test also runs.
 | | `form_add`, `form_replace` | — | The form's confirm button (or Return, or a double click), by the form's mode — whatever its title reads. |
 | ME Analyzer | `view` | `summary`, `configuration`, `full_info` | The view chosen with the segmented control. |
 | | `setting_info` | — | The information popover of a setting in Configuration. |
+| | `clean` | — | The Clean ME Region button (before its question). |
 
 Adding an event: a case of `AnalyticsEvent`, a row here, and a test. Renaming
 one breaks the history in PostHog — add a new name instead.

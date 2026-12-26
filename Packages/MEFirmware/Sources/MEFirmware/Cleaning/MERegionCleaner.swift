@@ -1,0 +1,273 @@
+import Foundation
+
+/// Returns an initialized CSME 11–16, 18 or 19 region to the state the
+/// factory flashed, from nothing but the region's own bytes.
+///
+/// The rules, the dumps they were read from and the reasons to refuse are
+/// `Design/ME_CLEANING.md`; the section numbers below are that document's. A
+/// change here is checked against its pairs again (`MEFirmwareCLI --clean`).
+public enum MERegionCleaner {
+
+    /// A stretch of the region the cleaning rewrites.
+    public struct Write: Sendable, Equatable {
+        /// From the start of the bytes given to `clean`.
+        public let offset: Int
+        public let bytes: Data
+    }
+
+    public struct Outcome: Sendable, Equatable {
+        /// The firmware's major version.
+        public let major: Int
+        /// The partitions that change, in the partition table's order.
+        public let areas: [String]
+        /// The changed bytes only, ascending and apart from each other.
+        public let writes: [Write]
+        /// No clean image of the same build was at hand to compare with (§1).
+        public var isUnproven: Bool { major == 13 || major == 19 }
+    }
+
+    public enum Refusal: Error, Sendable, Equatable {
+        /// No partition table with a readable MFS volume.
+        case noFileSystem
+        /// A generation whose data areas are not worked out (§8). Nil when the
+        /// firmware's version could not be read.
+        case unsupported(major: Int?)
+        /// A generation that is worked out, in a variant that is not.
+        case unknownVariant(major: Int)
+        /// The region holds no state of a platform: nothing to clean.
+        case alreadyClean
+        /// A file to be carried over cannot be read whole.
+        case damagedFileSystem
+        /// The OEM settings, file 7, are gone from the volume (§6).
+        case noOEMConfiguration
+        /// File 6 is not the one the signed manifest names (§6).
+        case foreignIntelConfiguration
+        /// `FileTable.dat` is needed for the EFS volume and is not in hand, or
+        /// has no table for it.
+        case noFileTable
+        /// The EFS volume does not read.
+        case damagedEFS
+    }
+
+    /// The bytes to write over `region`, which starts at the ME region's start
+    /// (or is a whole image). `fileTable` is needed for CSME 15 and 16 alone:
+    /// the tables of 18 and later ship with the engine.
+    public static func clean(_ region: Data, fileTable: FileTable?) throws -> Outcome {
+        let source = [UInt8](region)
+        guard let (partitions, mfs) = locate(in: region) else { throw Refusal.noFileSystem }
+        guard let volume = MFSParser.parse(in: Data(region), offset: mfs.offset, size: mfs.size),
+              volume.volumeSignatureValid else { throw Refusal.noFileSystem }
+        guard let major = majorVersion(in: source) else { throw Refusal.unsupported(major: nil) }
+        let platform = volume.ftblPlatform
+        let isNewVolume = major >= 15
+        guard let platforms = platforms[major] else { throw Refusal.unsupported(major: major) }
+        guard platforms.contains(platform), mfs.size / pageSize >= 12
+        else { throw Refusal.unknownVariant(major: major) }
+
+        let live = partitions.filter {
+            $0.offset > 0 && $0.size > 0 && $0.offset + $0.size <= source.count
+        }
+        let efs = live.first { $0.name == "EFS" }
+        guard isInitialized(source, live, volume: volume, keepsConfiguration: !isNewVolume)
+        else { throw Refusal.alreadyClean }
+
+        var kept: [(index: Int, content: [UInt8])] = []
+        if !isNewVolume {
+            // The old file 6 left by a field update is the finding that needs a
+            // stock region, so it is told before a missing file 7.
+            guard let intel = volume.files.first(where: { $0.index == 6 }), !intel.content.isEmpty
+            else { throw Refusal.damagedFileSystem }
+            guard intel.intact else { throw Refusal.damagedFileSystem }
+            guard isNamedByManifest(intel.content, in: region)
+            else { throw Refusal.foreignIntelConfiguration }
+            guard let oem = volume.files.first(where: { $0.index == 7 }), !oem.content.isEmpty
+            else { throw Refusal.noOEMConfiguration }
+            guard oem.intact else { throw Refusal.damagedFileSystem }
+            kept = [(6, [UInt8](intel.content)), (7, [UInt8](oem.content))]
+        }
+
+        var image = source
+        for partition in live {
+            let range = partition.offset..<(partition.offset + partition.size)
+            switch partition.name {
+            case "IVBP", "FLOG", "PSVN", "FDCR":
+                erase(&image, range)
+            case "UEP" where partition.size == 0x2000:
+                try resetUEP(&image, at: partition.offset, major: major)
+            default:
+                break
+            }
+        }
+        guard let rebuilt = MFSBuilder.volume(size: mfs.size, like: volume, files: kept, major: major)
+        else { throw Refusal.damagedFileSystem }
+        image.replaceSubrange(mfs.offset..<(mfs.offset + mfs.size), with: rebuilt)
+        if major == 11, let psvn = live.first(where: { $0.name == "PSVN" }) {
+            for distance in [0x7D, 0x57] where psvn.offset >= distance {
+                erase(&image, (psvn.offset - distance)..<(psvn.offset - distance + 5))
+            }
+        }
+        if isNewVolume, let efs {
+            let range = efs.offset..<(efs.offset + efs.size)
+            image.replaceSubrange(range, with: try EFSBuilder.emptied(
+                Array(source[range]), major: major, platform: platform, dictionary: volume.ftblDictionary,
+                fileTable: fileTable))
+        }
+
+        let writes = changes(from: source, to: image)
+        guard !writes.isEmpty else { throw Refusal.alreadyClean }
+        let areas = live.filter { partition in
+            writes.contains {
+                $0.offset < partition.offset + partition.size
+                    && $0.offset + $0.bytes.count > partition.offset
+            }
+        }.map(\.name)
+        return Outcome(major: major, areas: areas, writes: writes)
+    }
+
+    // MARK: - What is there
+
+    static let pageSize = 0x2000
+
+    /// The versions worked out, and the platforms their volumes name.
+    private static let platforms: [Int: Set<Int>] = [
+        11: [0x00], 12: [0x00], 13: [0x01, 0x11], 14: [0x02], 15: [0x04], 16: [0x10], 18: [0x12], 19: [0x12],
+    ]
+
+    private static func locate(in region: Data) -> (all: [FPTParser.Partition], mfs: FPTParser.Partition)? {
+        let bounds = FlashDescriptor.meRegion(in: region).map { $0.base..<($0.base + $0.size) }
+        var from = bounds?.lowerBound ?? 0
+        let end = min(bounds?.upperBound ?? region.count, region.count)
+        while from < end, let anchor = FPTParser.findAnchor(in: region, in: from..<end) {
+            if let table = FPTParser.decode(region, anchor: anchor),
+               let mfs = table.partitions.first(where: { $0.name == "MFS" }),
+               mfs.offset > 0, mfs.size >= pageSize, mfs.offset + mfs.size <= region.count,
+               MFSParser.parse(in: region, offset: mfs.offset, size: mfs.size) != nil {
+                return (table.partitions, mfs)
+            }
+            from = anchor + 4
+        }
+        return nil
+    }
+
+    /// The major version in the manifest of the `FTPR` code partition; CSME 18
+    /// and later have none, and carry the version in `RBEP`.
+    private static func majorVersion(in bytes: [UInt8]) -> Int? {
+        majorVersion(ofPartition: "FTPR", in: bytes) ?? majorVersion(ofPartition: "RBEP", in: bytes)
+    }
+
+    private static func majorVersion(ofPartition name: String, in bytes: [UInt8]) -> Int? {
+        let directory = Array("$CPD".utf8), manifest = Array("$MN2".utf8)
+        var at = 0
+        while let found = firstIndex(of: directory, in: bytes, from: at, to: bytes.count) {
+            if found + 16 <= bytes.count, Array(bytes[(found + 12)..<(found + 16)]) == Array(name.utf8),
+               let tag = firstIndex(of: manifest, in: bytes, from: found,
+                                    to: min(found + 0x3000, bytes.count)),
+               tag + 10 <= bytes.count {
+                return Int(bytes[tag + 8]) | Int(bytes[tag + 9]) << 8
+            }
+            at = found + 4
+        }
+        return nil
+    }
+
+    private static func firstIndex(of pattern: [UInt8], in bytes: [UInt8],
+                                   from: Int, to end: Int) -> Int? {
+        bytes.withUnsafeBufferPointer { buffer in
+            var i = from
+            while i + pattern.count <= end {
+                if buffer[i] == pattern[0],
+                   (1..<pattern.count).allSatisfy({ buffer[i + $0] == pattern[$0] }) { return i }
+                i += 1
+            }
+            return nil
+        }
+    }
+
+    private static func isInitialized(_ bytes: [UInt8], _ live: [FPTParser.Partition],
+                                      volume: MFSVolumeInfo, keepsConfiguration: Bool) -> Bool {
+        if volume.files.contains(where: { !(keepsConfiguration && ($0.index == 6 || $0.index == 7)) }) {
+            return true
+        }
+        return live.contains { partition in
+            var range = partition.offset..<(partition.offset + partition.size)
+            switch partition.name {
+            case "IVBP", "FLOG", "FDCR": break
+            case "UEP" where partition.size == 0x2000: range = (range.lowerBound + 0x1000)..<range.upperBound
+            default: return false
+            }
+            return bytes[range].contains { $0 != 0xFF }
+        }
+    }
+
+    /// The manifest stores the digest in either byte order.
+    private static func isNamedByManifest(_ content: Data, in region: Data) -> Bool {
+        [Digest.sha256(content), Digest.sha384(content)].contains { digest in
+            region.range(of: digest) != nil || region.range(of: Data(digest.reversed())) != nil
+        }
+    }
+
+    // MARK: - What is written
+
+    private static func erase(_ image: inout [UInt8], _ range: Range<Int>) {
+        for index in range { image[index] = 0xFF }
+    }
+
+    /// What a platform sets in the first half of `UEP`: the bits to clear and
+    /// where the checksummed part ends (§3).
+    private struct UEPRule {
+        let bits: [(offset: Int, mask: UInt8)]
+        let end: Int
+    }
+
+    private static func uepRule(major: Int) -> UEPRule? {
+        func at(_ offsets: [Int], _ mask: UInt8) -> [(offset: Int, mask: UInt8)] {
+            offsets.map { ($0, mask) }
+        }
+        let shared = at([0x69, 0x14D, 0x231], 0x04) + at([0x80, 0x1AC, 0x21C], 0x01)
+            + at([0x114, 0x200, 0x2E0], 0x07)
+        switch major {
+        case 12, 14: return UEPRule(bits: at([0xC8, 0x158, 0x1E8], 0x03), end: 0x208)
+        case 13: return UEPRule(bits: at([0x7C, 0x15C, 0x238], 0x03), end: 0x308)
+        case 15: return UEPRule(bits: shared, end: 0x308)
+        case 16: return UEPRule(bits: shared + at([0x72, 0x236, 0x2F2], 0x10), end: 0x308)
+        case 18: return UEPRule(bits: at([0x56], 0x20) + at([0x58, 0x9C], 0x01), end: 0x208)
+        case 19: return UEPRule(bits: at([0x38], 0x40) + at([0x3C, 0xAA], 0x01), end: 0x188)
+        default: return nil
+        }
+    }
+
+    /// The platform's bits cleared and its second half erased (§3).
+    private static func resetUEP(_ image: inout [UInt8], at base: Int, major: Int) throws {
+        guard let rule = uepRule(major: major), Array(image[base..<(base + 4)]) == Array("$UEP".utf8),
+              image[(base + 0x1000)..<(base + 0x2000)].contains(where: { $0 != 0xFF }) else { return }
+        let stored = UInt16(image[base + 4]) | UInt16(image[base + 5]) << 8
+        // Another layout than the one the rule was read from ends elsewhere, or
+        // (one CSME 13 dump) keeps something else at these offsets.
+        guard MFSBuilder.crc16(image[(base + 6)..<(base + rule.end)]) == stored,
+              major != 13 || rule.bits.allSatisfy({ image[base + $0.offset] & ~$0.mask == 0 })
+        else { throw Refusal.unknownVariant(major: major) }
+        for bit in rule.bits { image[base + bit.offset] &= ~bit.mask }
+        erase(&image, (base + rule.end)..<(base + 0x2000))
+        let crc = MFSBuilder.crc16(image[(base + 6)..<(base + rule.end)])
+        image[base + 4] = UInt8(crc & 0xFF)
+        image[base + 5] = UInt8(crc >> 8)
+    }
+
+    /// The bytes that differ, with gaps shorter than a row closed: a list of
+    /// single bytes would be a longer transaction than the bytes themselves.
+    private static func changes(from old: [UInt8], to new: [UInt8]) -> [Write] {
+        var ranges: [Range<Int>] = []
+        old.withUnsafeBufferPointer { a in
+            new.withUnsafeBufferPointer { b in
+                for i in 0..<min(a.count, b.count) where a[i] != b[i] {
+                    if let last = ranges.last, i - last.upperBound < 16 {
+                        ranges[ranges.count - 1] = last.lowerBound..<(i + 1)
+                    } else {
+                        ranges.append(i..<(i + 1))
+                    }
+                }
+            }
+        }
+        return ranges.map { Write(offset: $0.lowerBound, bytes: Data(new[$0])) }
+    }
+}

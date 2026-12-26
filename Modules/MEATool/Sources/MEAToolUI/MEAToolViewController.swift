@@ -41,6 +41,11 @@ import ToolModuleKit
     /// second convention for the same confirmation (`ToolHost.showNotice`).
     var onSummaryCopied: (() -> Void)?
     var onScreenshotCopied: (() -> Void)?
+    /// Clean ME Region was pressed.
+    var onClean: (() -> Void)?
+    /// Asks before the region is written. A test answers here, in place of the
+    /// sheet.
+    var cleanQuestion: ((String, @escaping (Bool) -> Void) -> Void)?
 
     /// The tree as it is shown, kept from one show to the next so the data
     /// source reads the same roots the last show laid out.
@@ -92,6 +97,9 @@ import ToolModuleKit
     /// its own ways out (a zone, a reveal) and no one page to hand over.
     private let copyButton = NSButton()
     private let screenshotButton = NSButton()
+    /// Returns the region to its factory state. In the same row, before the
+    /// two copies; hidden on a firmware it is not for.
+    let cleanButton = NSButton()
     private let summaryActions = NSStackView()
     private let contentBox = NSView()
     /// The empty Summary tab: an icon over a line saying what the panel is
@@ -453,11 +461,14 @@ import ToolModuleKit
     /// the plate cannot come to wear different ones.
     static let copySummaryGlyph = "doc.on.doc"
     static let copyScreenshotGlyph = "camera"
+    static let cleanGlyph = "eraser"
 
-    /// The two ways out of the Summary tab, as icons in its own row: the rows
-    /// as text to paste, and the whole page as a picture.
+    /// The Summary tab's actions, as icons in its own row: cleaning the region,
+    /// the rows as text to paste, and the whole page as a picture.
     private func configureSummaryActions() {
         for (button, symbol, name, action) in [
+            // help: panel.me.clean
+            (cleanButton, Self.cleanGlyph, L("Clean ME Region…"), #selector(cleanClicked)),
             (copyButton, Self.copySummaryGlyph, L("Copy Summary"), #selector(copySummary)),
             (screenshotButton, Self.copyScreenshotGlyph, L("Copy Screenshot"), #selector(copyScreenshot)),
         ] {
@@ -480,6 +491,8 @@ import ToolModuleKit
         summaryActions.alignment = .centerY
         summaryActions.spacing = 10
         summaryActions.translatesAutoresizingMaskIntoConstraints = false
+        cleanButton.isHidden = true
+        summaryActions.addArrangedSubview(cleanButton)
         summaryActions.addArrangedSubview(copyButton)
         summaryActions.addArrangedSubview(screenshotButton)
     }
@@ -575,6 +588,34 @@ import ToolModuleKit
 
     @objc private func retryClicked() {
         onRetry?()
+    }
+
+    // MARK: - Cleaning the region
+
+    @objc private func cleanClicked() {
+        Analytics.shared.record(tool: MEAToolModule.identifier, "clean")
+        onClean?()
+    }
+
+    /// Whether the firmware is one the cleaning is for, and whether it can be
+    /// started now: not on a read-only file, nor while one is being worked out.
+    func showClean(offered: Bool, enabled: Bool) {
+        cleanButton.isHidden = !offered
+        cleanButton.isEnabled = enabled
+    }
+
+    func askToClean(_ text: String, answer: @escaping (Bool) -> Void) {
+        if let question = cleanQuestion { question(text, answer); return }
+        let alert = NSAlert()
+        alert.messageText = L("Return the ME region to its factory state?")
+        alert.informativeText = text
+        alert.addButton(withTitle: L("Clean ME Region"))
+        alert.addButton(withTitle: L("Cancel"))
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
+        } else {
+            answer(alert.runModal() == .alertFirstButtonReturn)
+        }
     }
 
     // MARK: - Taking the summary away

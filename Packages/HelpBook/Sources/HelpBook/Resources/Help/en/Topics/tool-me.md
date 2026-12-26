@@ -4,6 +4,7 @@
 
 @covers panel.me
 @covers panel.me.open
+@covers panel.me.clean
 @covers panel.me.configuration
 
 **Tools ▸ ME Analyzer** analyses the [[term:me-region|ME region]] of the file in its pane and reports the result on three tabs.
@@ -16,7 +17,7 @@ The row labels are in English in every language of the interface, as they are th
 
 The tab is shown as soon as the region has been read. Some values depend on databases of the project the analysis is derived from, which are downloaded while the panel is open. Until they have been downloaded and taken into account, those values read **Loading…**, and the line at the bottom of the panel says what is being downloaded. They are the **File System State** of a firmware with an EFS volume, and **Module checks** at the end of **Messages**; the **Issues** group on the **Full Info** tab shows the same row. The messages above it are final. If a database cannot be downloaded, the values shown stand.
 
-The two buttons in the tab row copy the tab as text or as an image of the panel.
+The two copy buttons in the tab row copy the tab as text or as an image of the panel.
 
 ## Configuration
 
@@ -34,13 +35,21 @@ The structures the analysis decoded, as a tree in which every row corresponds to
 
 Selecting a row scrolls the dump to those bytes and outlines them. A file of the [[term:mfs|MFS]] or [[term:efs|EFS]] volume is not stored in one piece: its row outlines every chunk of the file wherever the volume put it, and the dump goes to the chunk the file begins with (see [[term:zone|zone]]). A file that holds no data is drawn grey, as an empty partition is. A double click on a row opens its bytes as a [[topic:fragments|fragment panel]]; a file of the volume opens as its content gathered from its chunks, under the **Assembled** badge, and Update in Parent writes it back to the same places. The detail list under the tree holds the fields of that row's header as they are recorded in the file.
 
+## Cleaning the region
+
+**Clean ME Region…**, the eraser in the tab row of **Summary**, returns the ME region to its factory state. A used region holds data written for one PCH; on another PCH it is not valid. Cleaning removes that data and keeps the firmware and the OEM settings, and the engine creates its data again on the first boot. It is available for CSME 11 to 16, 18 and 19, and it is one step to undo. Before the change, the areas that will be rewritten are listed.
+
+On CSME 11 to 14 the OEM settings are in the file system itself. Where they are no longer there, or the firmware has been updated and an earlier `intel.cfg` is left in the region, the region is not changed, and the message says what is missing: such a dump needs a clean ME region of the same version.
+
+! Cleaning does not change the fuses of the PCH, the settings for End of Manufacturing or the flash descriptor. Check **EOM on First Boot** before programming the chip: on a new PCH, closing Manufacturing cannot be undone. The cleaned regions were compared with factory images; a boot on a board with another PCH has not been tested. Keep the original dump.
+
 ## What the tool reports
 
 - **Whether the image holds ME firmware, and of which version.** A region consisting of `FF` holds none. The version identifies the generation of the platform the firmware was built for.
 - **Whether the region is complete.** The tree lists the partitions declared by the [[term:fpt|$FPT]] table. A partition whose bytes are absent, or whose declared length does not agree with the region, is reported as such.
 - **Whether the region carries a configuration, and of what kind.** Board-specific settings are held in the [[term:mfs|MFS]] configuration and in the [[term:oem-config|OEM configuration]]; the **File System State** row reports which of the three states the file system is in.
 
-! The engine verifies the ME region before it starts. A region altered in place is not accepted by it, and no editor can produce a manifest signature the engine will accept. What the states of the region mean, and what follows from moving a region between boards, is set out in [[topic:recipe-me-check|Reading the ME Region Report]].
+! The engine verifies its code and its protected files before it uses them. Code or a protected file altered in place is not accepted, and no editor can produce a manifest signature the engine will accept. What the states of the region mean, and what follows from moving a region between boards, is set out in [[topic:recipe-me-check|Reading the ME Region Report]].
 
 ## The terms the tool uses
 
