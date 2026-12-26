@@ -1,4 +1,4 @@
-@source-sha 663bdb009fdac69aa5468f12f5b2781dafaa98d40e923c35569b732052ac01f5
+@source-sha 9a152d740169380e26f6ed0559fe05df4c796264f682f5a094edebe2ab4ce761
 # ME Analyzer
 
 > Welche Intel-Management-Engine-Firmware das Image enthält und aus welchen Strukturen sie besteht.
@@ -13,7 +13,7 @@ Die Zeilenbezeichnungen stehen in jeder Sprache der Oberfläche auf Englisch: Es
 
 Die Registerkarte erscheint, sobald die Region gelesen ist. Manche Werte hängen von Datenbanken des Projekts ab, auf dem die Analyse beruht; sie werden geladen, während der Bereich geöffnet ist. Solange sie nicht geladen und berücksichtigt sind, steht bei diesen Werten **Loading…**, und die Zeile am unteren Rand des Bereichs nennt, was gerade geladen wird. Das betrifft den **File System State** einer Firmware mit EFS-Volume sowie die Zeile **Module checks** am Ende des Blocks **Messages**; auf der Registerkarte **Vollständige Angaben** entspricht ihr die Zeile **Modulprüfung** in der Gruppe **Probleme**. Die Meldungen darüber sind endgültig. Lässt sich eine Datenbank nicht laden, bleiben die angezeigten Werte bestehen.
 
-Die beiden Kopiertasten in der Registerkartenzeile kopieren die Registerkarte als Text oder als Bild des Bereichs.
+Die beiden Schaltflächen zum Kopieren in der Registerkartenzeile kopieren die Registerkarte als Text oder als Bild des Bereichs.
 
 ## Konfiguration
 
@@ -33,11 +33,11 @@ Die Auswahl einer Zeile scrollt den Dump zu diesen Bytes und umrandet sie. Eine 
 
 ## Region bereinigen
 
-Die Schaltfläche **ME-Region bereinigen …** mit dem Radiergummi in der Registerkartenzeile der **Übersicht** setzt die ME-Region in den Werkszustand zurück. Die Region eines benutzten Boards enthält Daten, die für genau einen PCH geschrieben wurden; auf einem anderen PCH sind sie ungültig. Das Bereinigen entfernt diese Daten und behält die Firmware und die OEM-Einstellungen; beim ersten Start legt die Engine ihre Daten neu an. Die Funktion ist für CSME 11 bis 16, 18 und 19 verfügbar und lässt sich in einem Schritt widerrufen. Vor der Änderung werden die Bereiche aufgeführt, die neu geschrieben werden.
+Die Schaltfläche **ME-Region bereinigen…** mit dem Radiergummi in der Registerkartenzeile der **Übersicht** setzt die ME-Region in den Werkszustand zurück. Die Region einer benutzten Platine enthält Daten, die für genau einen PCH geschrieben wurden; auf einem anderen PCH sind sie ungültig. Das Bereinigen entfernt diese Daten und behält die Firmware und die OEM-Einstellungen; beim ersten Start legt die Engine ihre Daten neu an. Die Funktion ist für CSME 11 bis 16, 18 und 19 verfügbar und lässt sich in einem Schritt widerrufen. Vor der Änderung werden die Bereiche aufgeführt, die neu geschrieben werden.
 
 Bei CSME 11 bis 14 liegen die OEM-Einstellungen im Dateisystem selbst. Fehlen sie dort oder ist nach einem Firmware-Update eine frühere `intel.cfg` in der Region verblieben, bleibt die Region unverändert, und die Meldung nennt, was fehlt: Für einen solchen Dump ist eine saubere ME-Region derselben Version nötig.
 
-! Das Bereinigen ändert weder die Fuses des PCH noch die Einstellungen für End of Manufacturing oder den Flash-Deskriptor. Prüfen Sie vor dem Schreiben des Flash-Bausteins die Zeile **EOM on First Boot**: Auf einem neuen PCH ist das Schließen von Manufacturing unumkehrbar. Die bereinigten Regionen wurden mit Werksimages verglichen; ein Start auf einem Board mit anderem PCH wurde nicht erprobt. Bewahren Sie den ursprünglichen Dump auf.
+! Das Bereinigen ändert weder die Fuses des PCH noch die Einstellungen für End of Manufacturing oder den Flash-Descriptor. Prüfen Sie vor dem Schreiben des Flash-Chips die Zeile **EOM on First Boot**: Auf einem neuen PCH ist das Schließen von Manufacturing unumkehrbar. Die bereinigten Regionen wurden mit Werksimages verglichen; ein Start auf einer Platine mit anderem PCH wurde nicht erprobt. Bewahren Sie den ursprünglichen Dump auf.
 
 ## Was das Werkzeug meldet
 

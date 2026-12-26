@@ -37,7 +37,7 @@ Selecting a row scrolls the dump to those bytes and outlines them. A file of the
 
 ## Cleaning the region
 
-**Clean ME Region…**, the eraser in the tab row of **Summary**, returns the ME region to its factory state. A used region holds data written for one PCH; on another PCH it is not valid. Cleaning removes that data and keeps the firmware and the OEM settings, and the engine creates its data again on the first boot. It is available for CSME 11 to 16, 18 and 19, and it is one step to undo. Before the change, the areas that will be rewritten are listed.
+**Clean ME Region…**, the eraser in the tab row of **Summary**, returns the ME region to its factory state. The region of a board that has run holds data written for one PCH; on another PCH that data is not valid. Cleaning removes that data and keeps the firmware and the OEM settings, and the engine creates its data again on the first boot. It is available for CSME 11 to 16, 18 and 19, and it can be undone in one step. Before the change, the areas that will be rewritten are listed.
 
 On CSME 11 to 14 the OEM settings are in the file system itself. Where they are no longer there, or the firmware has been updated and an earlier `intel.cfg` is left in the region, the region is not changed, and the message says what is missing: such a dump needs a clean ME region of the same version.
 
