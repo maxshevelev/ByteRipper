@@ -2510,7 +2510,7 @@
 "Find the board's data outside the file system" = "Пошук даних плати поза файловою системою";
 "Prepare a clean MFS volume" = "Підготовка чистого тому MFS";
 "Prepare a clean EFS volume" = "Підготовка чистого тому EFS";
-"Compare with the original" = "Порівняння з початковим регіоном";
+"Check that only the board's data changes" = "Перевірка: зміняться лише дані плати";
 "Areas that change: %1$@." = "Зміняться області: %1$@.";
 "The firmware and the OEM settings are kept." = "Прошивка й налаштування OEM збережуться.";
 "The first boot closes End of Manufacturing. This cannot be undone." = "Під час першого ввімкнення закриється End of Manufacturing. Це незворотно.";

@@ -38,7 +38,7 @@ public enum MEACleaning {
             case .erasing: return L("Find the board's data outside the file system")
             case .buildingMFS: return L("Prepare a clean MFS volume")
             case .buildingEFS: return L("Prepare a clean EFS volume")
-            case .comparing: return L("Compare with the original")
+            case .comparing: return L("Check that only the board's data changes")
             }
         }
     }
