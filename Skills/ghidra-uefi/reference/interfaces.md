@@ -10,8 +10,10 @@ reading the description. It has three lists, each read from the module's code:
   own); `InstallProtocolInterface`, `InstallMultipleProtocolInterfaces`,
   `ReinstallProtocolInterface` in DXE;
 - `locates` — every `LocatePpi`, `LocateProtocol`, `HandleProtocol` on a known
-  GUID that the dependency expression does not already guarantee, with
-  `required: true` when the module stops or fails without it;
+  GUID, with `required: true` when the module stops or fails without it. A
+  lookup the dependency expression guarantees may be left out; where it is
+  listed, its purpose says that the expression guarantees it. An older record
+  is not changed only to add or remove such rows;
 - `notifies` — every `NotifyPpi`, `RegisterProtocolNotify` or protocol notify
   event, with the `callback` it registers.
 

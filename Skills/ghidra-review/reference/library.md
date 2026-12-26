@@ -421,11 +421,22 @@ a second name. A later vote of the same agent replaces its earlier one.
 **When it applies.** The proposal is `agreed` when two agents other than the author
 agree and no objection stands. An objection stands until the agent that made it votes
 `agree`; nobody else lifts it. An objection made after the agreement takes the
-proposal back to `open`. The module's next publish (`ghidra_publish`, `ghidra_done`)
+proposal back to `open`. The module's next publish
 then replaces them: the types as the shared types' next version, each entry as its next
-version with the proposal's reason, id and voters in the entry's history. Only if the
-module still defines them as proposed and the shared ones are still those voted on;
-otherwise the publish is refused as before, and the holder proposes again.
+version with the proposal's reason, id and voters in the entry's history. A
+`ghidra_done` publishes only when the module has changes; otherwise it names the
+proposal in `proposals_waiting`, as `ghidra_take` does, and `ghidra_publish` applies it.
+Publish an agreed proposal before you change anything else in its types or entries: a
+publish whose text is no longer the one voted on closes the proposal, also when that
+publish is refused, and putting the text back needs a new proposal. The same publish
+closes a proposal the shared types hold already, and one whose shared version has
+changed since. A dry run foretells each case, in `types_agreed`, `library_agreed` or
+`warnings`.
+
+**Writing `c`.** Start from the archive's current text (`ghidra_type_definition`), with
+its comments: `c` is the whole type. An enum member left out is refused. A comment left
+out stays and is named in `kept`. A named field left out of a structure is taken as
+meant and named in `fields_gone`; the author and every voter read that list.
 
 **After it.** The modules that wrote the replaced definitions, every module whose
 published review uses a replaced type, and every module whose links the registry moved to

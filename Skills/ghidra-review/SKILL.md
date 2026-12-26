@@ -97,9 +97,11 @@ the owner out.
 
 - **G1.** Publish before a pause, a server update or the end of a session. When a call answers `writes_lost`, the session that holds the module, never its subagent, takes it again (`ghidra_take`), passes the places it names on to whoever wrote them, reads those places and writes what is missing again (TOOL_CONTRACTS §2.2 W1 to W3).
   Why: a write is saved within ten seconds, so a crash can lose the last ones; the server names them and refuses further writes until the holder has seen them.
+- **G1a.** After a call was interrupted (the turn stopped, the agent stopped, the client gave up), do not assume it was undone: a write, a transfer, a publish or a done that the server had begun runs to its end, whole, and its answer is lost (TOOL_CONTRACTS §4 M15). Before writing there again, read every place the call named, `ghidra_unpublished`, and the lease and revision with `ghidra_modules`. After an interrupted transfer run a dry run of `ghidra_publish` first: once it has answered, the places are final. An interrupted publish or done is called again. A transfer cannot be stopped halfway, so read its dry run before you start it.
+  Why: a delete, a merge or a create repeated after it was done is refused, and looks like a fault of the server.
 - **G2.** Prefer a plain `ghidra_publish` or `ghidra_done` over `discard: true`. After a discard, check names, types and links came back before writing again.
   Why: a discard can move the kept project to the Trash; the next open rebuilds only what was published.
-- **G3.** Do not expect a `ghidra_done` with no writes to make a revision or refresh the stored C. When a module's stored recipe differs from its siblings', say so.
+- **G3.** Do not expect a `ghidra_done` with no writes to make a revision or refresh the stored C. Where `ghidra_take` or `ghidra_done` names `proposals_waiting`, run `ghidra_publish`: only that settles an agreed proposal. When a module's stored recipe differs from its siblings', say so.
   Why: a publish with nothing written is skipped, so the store keeps the older exporter's C.
 - **G4.** Read and write only through the MCP tools. Never open store objects or project files on disk, never delete them to force a rebuild.
   Why: a kept project is review data; a delete cannot be undone.
