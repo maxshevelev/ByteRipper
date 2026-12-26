@@ -132,6 +132,10 @@ a cut's offset and description.
 - **A button in a table cell names its target** when the cell is made. With a
   nil target, the action travels the responder chain from whatever has the
   focus, and that may be another pane.
+- **The buttons of a tool panel's top bar** stand in a `ToolButtonRow`
+  (`Packages/ToolModuleKit`). As the panel narrows, badges with words
+  (`ToolBadgeButton`) shrink in proportion with an ellipsis, then buttons leave
+  from the right end. Show and hide a button with the row's `setShown`.
 - **Toolbar items** use plain `NSToolbarItem` images. A view item draws small.
 - **(?) is the help's, and only the help's.** A question mark on screen
   opens a page of the book (`HelpButton`); no other mark uses one.

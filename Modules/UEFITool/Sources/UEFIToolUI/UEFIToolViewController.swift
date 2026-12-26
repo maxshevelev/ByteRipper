@@ -315,8 +315,7 @@ import UEFITool
     /// say "none here" is a button on every dump of every other board. A
     /// badge with the word, not a glyph.
     private let dmiButton = ToolBadgeButton(title: L("DMI"))
-    private var dmiButtonWidth: NSLayoutConstraint?
-    private var dmiButtonGap: NSLayoutConstraint?
+    private lazy var titleActions = ToolButtonRow([dmiButton, searchButton, filterButton, revealButton], spacing: 4)
     /// The stores the button goes to, in file order.
     private var dmiStores: [DMIStore] = []
     private let searchBar = UEFISearchBar()
@@ -466,7 +465,6 @@ import UEFITool
         ControlHelp.describe(revealButton, L("Show the node under the caret in the tree"))
         revealButton.target = self
         revealButton.action = #selector(revealClicked)
-        revealButton.translatesAutoresizingMaskIntoConstraints = false
 
         // help: panel.uefi.filter
         filterButton.image = NSImage(
@@ -479,15 +477,13 @@ import UEFITool
         ControlHelp.describe(filterButton, name: L("Filter"), tooltip: L("Choose what the tree lists"))
         filterButton.target = self
         filterButton.action = #selector(filterClicked)
-        filterButton.translatesAutoresizingMaskIntoConstraints = false
 
         // help: panel.uefi.dmi-area
         ControlHelp.describe(dmiButton, name: L("Show DMI Area"),
                              tooltip: L("Show in the tree where the image keeps the board's serial number, UUID and model"))
         dmiButton.target = self
         dmiButton.action = #selector(dmiClicked)
-        dmiButton.translatesAutoresizingMaskIntoConstraints = false
-        dmiButton.isHidden = true
+        titleActions.setShown(dmiButton, false)
 
         // help: panel.uefi.search
         searchButton.image = NSImage(
@@ -501,7 +497,6 @@ import UEFITool
                              tooltip: L("Look for a node by its name, its GUID or its type"))
         searchButton.target = self
         searchButton.action = #selector(searchClicked)
-        searchButton.translatesAutoresizingMaskIntoConstraints = false
         searchBar.onSearch = { [weak self] direction in self?.search(direction) }
         searchBar.onStop = { [weak self] in self?.stopSearching() }
         searchBar.onFindAll = { [weak self] in
@@ -531,9 +526,6 @@ import UEFITool
         // A right click opens it too, as a button with a menu does.
         filterButton.menu = filterMenu
         updateFilter()
-        // The title gives way: a long image name truncates before it runs
-        // under the buttons.
-        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         configureOutline()
 
@@ -596,21 +588,16 @@ import UEFITool
         bottomRow.addArrangedSubview(noticeLabel)
 
         view.addSubview(summaryLabel)
-        view.addSubview(dmiButton)
-        view.addSubview(searchButton)
-        view.addSubview(filterButton)
-        view.addSubview(revealButton)
+        view.addSubview(titleActions)
         view.addSubview(searchBar)
         view.addSubview(splitter)
         view.addSubview(bottomRow)
 
-        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        // Hidden, the button takes no room and leaves no gap.
-        let dmiWidth = dmiButton.widthAnchor.constraint(equalToConstant: 0)
-        let dmiGap = dmiButton.trailingAnchor.constraint(equalTo: searchButton.leadingAnchor, constant: 0)
-        dmiButtonWidth = dmiWidth
-        dmiButtonGap = dmiGap
+        // The title gives way first: a long image name truncates before the
+        // buttons shrink, down to a few letters it keeps.
+        summaryLabel.setContentCompressionResistancePriority(.defaultLow - 10, for: .horizontal)
+        let titleMinimum = summaryLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 60)
+        titleMinimum.priority = .defaultLow + 50
         let barWidth = progressBar.widthAnchor.constraint(equalToConstant: 150)
         barWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -619,28 +606,11 @@ import UEFITool
             // The button owns the title row's right end; a long image name
             // truncates before it rather than running under it.
             summaryLabel.trailingAnchor.constraint(
-                lessThanOrEqualTo: dmiButton.leadingAnchor, constant: -8
+                lessThanOrEqualTo: titleActions.leadingAnchor, constant: -8
             ),
-            dmiWidth,
-            dmiGap,
-            dmiButton.heightAnchor.constraint(equalToConstant: 18),
-            dmiButton.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor),
-            searchButton.widthAnchor.constraint(equalToConstant: 18),
-            searchButton.heightAnchor.constraint(equalToConstant: 18),
-            searchButton.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -4),
-            searchButton.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor),
-            filterButton.widthAnchor.constraint(equalToConstant: 18),
-            filterButton.heightAnchor.constraint(equalToConstant: 18),
-            filterButton.trailingAnchor.constraint(equalTo: revealButton.leadingAnchor, constant: -4),
-            filterButton.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor),
-
-            // A small square: the glyph is 12 point, and a button the size of
-            // its image alone would be a needlessly thin thing to hit.
-            revealButton.widthAnchor.constraint(equalToConstant: 18),
-            revealButton.heightAnchor.constraint(equalToConstant: 18),
-            revealButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            revealButton.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor),
-
+            titleMinimum,
+            titleActions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            titleActions.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor),
             searchBar.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 8),
             searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
@@ -1527,9 +1497,7 @@ import UEFITool
     func showDMIStores(_ stores: [DMIStore]) {
         dmiStores = stores
         dmiButton.title = UEFITreeDisplay.dmiButtonTitle(stores, in: Localization.appLanguage)
-        dmiButton.isHidden = stores.isEmpty
-        dmiButtonWidth?.constant = stores.isEmpty ? 0 : dmiButton.intrinsicContentSize.width
-        dmiButtonGap?.constant = stores.isEmpty ? 0 : -4
+        titleActions.setShown(dmiButton, !stores.isEmpty)
     }
 
     /// One store is gone to at once; between several the reader picks from a

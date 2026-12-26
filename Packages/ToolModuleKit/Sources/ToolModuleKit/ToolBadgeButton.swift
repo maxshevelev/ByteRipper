@@ -12,6 +12,8 @@ public final class ToolBadgeButton: NSButton {
     private static let inset: CGFloat = 5
     /// The frame's height, centred in the button's.
     private static let badgeHeight: CGFloat = 15
+    /// The frame with a letter or two and the ellipsis: no narrower in a row.
+    static let minimumWidth: CGFloat = 32
 
     public init(title: String) {
         super.init(frame: .zero)
@@ -38,9 +40,13 @@ public final class ToolBadgeButton: NSButton {
     public required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private var attributedWord: NSAttributedString {
-        NSAttributedString(string: title, attributes: [
+        // A word wider than the button is cut with an ellipsis.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        return NSAttributedString(string: title, attributes: [
             .font: Self.font,
             .foregroundColor: ink,
+            .paragraphStyle: paragraph,
         ])
     }
 
@@ -68,6 +74,9 @@ public final class ToolBadgeButton: NSButton {
             ? badge.midY + font.capHeight / 2
             : badge.midY - font.capHeight / 2
         let lineOrigin = isFlipped ? baseline - font.ascender : baseline + font.descender
-        word.draw(at: NSPoint(x: (bounds.width - word.size().width) / 2, y: lineOrigin))
+        let size = word.size()
+        let width = min(ceil(size.width), max(0, bounds.width - 2 * Self.inset))
+        word.draw(in: NSRect(x: (bounds.width - width) / 2, y: lineOrigin,
+                             width: width, height: ceil(size.height)))
     }
 }
