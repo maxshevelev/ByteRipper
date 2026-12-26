@@ -120,7 +120,7 @@ import MEFirmware
 
     func showInStructure(at offset: UInt64) {
         guard let pane, let owner, let tools else { return }
-        owner.recordJump(in: pane, byTool: true, top: nil)
+        owner.recordJump(in: pane, byTool: true, top: nil, opening: UEFIToolModule.identifier)
         // Not animated: the large view takes its place from the window's size.
         tools.activate(UEFIToolModule.identifier, on: pane, animated: false)
         tools.session?.showItemDetails(at: offset)

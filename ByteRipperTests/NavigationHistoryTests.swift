@@ -35,6 +35,18 @@ final class NavigationHistoryModelTests: XCTestCase {
         XCTAssertEqual(history.backStack, [1])
     }
 
+    /// Two jumps from one place: how it was left is the later one's to say.
+    func testThePlaceKeepsHowItWasLeftLast() {
+        struct Place: Equatable {
+            let at: Int, way: String
+            static func == (lhs: Place, rhs: Place) -> Bool { lhs.at == rhs.at }
+        }
+        var history = NavigationHistory<Place>()
+        history.record(leaving: Place(at: 1, way: "first"))
+        history.record(leaving: Place(at: 1, way: "second"))
+        XCTAssertEqual(history.backStack.map(\.way), ["second"])
+    }
+
     func testThePlaceTheUserIsOnAndUnreachablePlacesAreSteppedOver() {
         var history = NavigationHistory<Int>()
         history.record(leaving: 1)

@@ -47,14 +47,34 @@ struct NavigationPlace: Equatable {
     /// rather than to the dump. Not part of what makes two places the same:
     /// how a place was reached does not make another place of it.
     var isToolStep = false
+    /// One end of a step that opened a tool-module in place of another
+    /// (`ToolHost.showInStructure`): the tool of this end. Back and Forward
+    /// over that very step, `id` at both ends, open it again. A tool changed
+    /// from the menu makes no step.
+    struct ToolSwitch: Equatable {
+        let id: Int
+        let tool: String
+        let paneID: ObjectIdentifier
+    }
+    /// The step that came here, and the one that left from here.
+    var cameBy: ToolSwitch? = nil
+    var leftBy: ToolSwitch? = nil
     /// The Annotations window: a step out of the tab into it — a note made,
     /// a card double-clicked — is one Back and Forward take too.
     var isNotes = false
+
+    /// Two ends with different tools are two places, though neither tool has a
+    /// row chosen. Which step an end is of does not make another place of it.
+    private func isOtherEnd(than other: NavigationPlace) -> Bool {
+        guard let mine = (cameBy ?? leftBy)?.tool, let its = (other.cameBy ?? other.leftBy)?.tool else { return false }
+        return mine != its
+    }
 
     /// The Annotations window as a place in a tab's history.
     static let notes = NavigationPlace(spots: [], top: 0, isNotes: true)
 
     static func == (lhs: NavigationPlace, rhs: NavigationPlace) -> Bool {
         lhs.spots == rhs.spots && lhs.top == rhs.top && lhs.tool == rhs.tool && lhs.isNotes == rhs.isNotes
+            && !lhs.isOtherEnd(than: rhs)
     }
 }

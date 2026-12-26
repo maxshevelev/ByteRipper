@@ -15,6 +15,11 @@ import ByteRipperCore
     /// table — a click on a row — or by Back or Forward to such a place. What
     /// the place is marked with when it is left (`NavigationPlace.isToolStep`).
     private var arrivedByToolStep = false
+    /// The place the tab stands on as an end of a step that changed the tool
+    /// (`NavigationPlace.ToolSwitch`).
+    private var cameBy: NavigationPlace.ToolSwitch?
+    private var leftBy: NavigationPlace.ToolSwitch?
+    private var switches = 0
     /// True while Back or Forward puts a place back: the scrolls and
     /// selections that does record nothing.
     private var isWalking = false
@@ -33,8 +38,7 @@ import ByteRipperCore
             code.goBack()
             return
         }
-        var current = navigationPlace(of: pane)
-        current.isToolStep = arrivedByToolStep
+        let current = leftPlace(of: pane)
         guard let place = places.goBack(
             from: current, isReachable: isReachable) else { return }
         if place.isNotes {
@@ -42,7 +46,7 @@ import ByteRipperCore
             NotesWindowController.instance.cameBack(from: host, leaving: current)
             return
         }
-        go(to: place)
+        go(to: place, over: (current.cameBy, place.leftBy))
     }
 
     /// View ▸ Forward (⌘]): the place Back left.
@@ -51,8 +55,7 @@ import ByteRipperCore
             code.goForward()
             return
         }
-        var current = navigationPlace(of: pane)
-        current.isToolStep = arrivedByToolStep
+        let current = leftPlace(of: pane)
         guard let place = places.goForward(
             from: current, isReachable: isReachable) else { return }
         if place.isNotes {
@@ -60,19 +63,19 @@ import ByteRipperCore
             NotesWindowController.instance.cameForward(from: host, leaving: current)
             return
         }
-        go(to: place)
+        go(to: place, over: (current.leftBy, place.cameBy))
     }
 
     func canGoBack(from pane: PaneViewModel?) -> Bool {
         if host?.focusedCodePane()?.canGoBack == true { return true }
         return pane?.isOpen != false && places.canGoBack(
-            from: navigationPlace(of: pane), isReachable: isReachable)
+            from: leftPlace(of: pane), isReachable: isReachable)
     }
 
     func canGoForward(from pane: PaneViewModel?) -> Bool {
         if host?.focusedCodePane()?.canGoForward == true { return true }
         return pane?.isOpen != false && places.canGoForward(
-            from: navigationPlace(of: pane), isReachable: isReachable)
+            from: leftPlace(of: pane), isReachable: isReachable)
     }
 
     /// A jump is about to move `pane`: the place it leaves goes into the
@@ -80,16 +83,46 @@ import ByteRipperCore
     /// by nothing the caret does a row at a time. `byTool` for a step the
     /// tool's table made (`ToolHost.noteNavigationStep`): the place it leaves
     /// and the place it comes to are both the table's steps, so Back and
-    /// Forward give the keyboard to the table there.
-    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil) {
+    /// Forward give the keyboard to the table there. `opening` for a step that
+    /// opens that tool in place of the one the pane is read by now.
+    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil, opening: String? = nil) {
         guard pane.isOpen, !isWalking else { return }
-        var place = navigationPlace(of: pane)
+        var place = leftPlace(of: pane)
         if let top { place.top = top }
         place.isToolStep = byTool || arrivedByToolStep
+        place.leftBy = nil
+        var arriving: NavigationPlace.ToolSwitch?
+        if let opening, let tool = tool(reading: pane) {
+            switches += 1
+            place.leftBy = .init(id: switches, tool: tool, paneID: ObjectIdentifier(pane))
+            arriving = .init(id: switches, tool: opening, paneID: ObjectIdentifier(pane))
+        }
         places.record(leaving: place)
         arrivedByToolStep = byTool
+        (cameBy, leftBy) = (arriving, nil)
         host?.filePaneView(for: pane)?.forgetCaretOnScreen()
         host?.revalidateToolbar()
+    }
+
+    /// `navigationPlace`, with how the tab came to it.
+    func leftPlace(of pane: PaneViewModel?) -> NavigationPlace {
+        var place = navigationPlace(of: pane)
+        place.isToolStep = arrivedByToolStep
+        // Only while the step's tool still reads its pane: one the user has
+        // changed or closed since is not the step's any more.
+        func standing(_ end: NavigationPlace.ToolSwitch?) -> NavigationPlace.ToolSwitch? {
+            guard let pane, let end, end.paneID == ObjectIdentifier(pane), end.tool == tool(reading: pane)
+            else { return nil }
+            return end
+        }
+        place.cameBy = standing(cameBy)
+        place.leftBy = standing(leftBy)
+        return place
+    }
+
+    private func tool(reading pane: PaneViewModel) -> String? {
+        guard let tools = host?.tools(reading: pane), tools.boundPane === pane else { return nil }
+        return tools.activeIdentifier
     }
 
     /// Where `pane` stands: its selection and the first byte on screen — and,
@@ -134,8 +167,11 @@ import ByteRipperCore
 
     /// Puts the tab back on `place`: the panel it was in brought to the front
     /// — or put away, for a place in the tab's own panes — the selections as
-    /// they were and the view scrolled where it was.
-    private func go(to place: NavigationPlace) {
+    /// they were and the view scrolled where it was. `step` is what the place
+    /// left and this one say of the way between them: a tool opens when both
+    /// are ends of one step.
+    private func go(to place: NavigationPlace,
+                    over step: (left: NavigationPlace.ToolSwitch?, here: NavigationPlace.ToolSwitch?) = (nil, nil)) {
         guard let host, let first = place.spots.first?.pane else { return }
         // What putting the place back moves is not a step of its own.
         isWalking = true
@@ -146,6 +182,10 @@ import ByteRipperCore
         // A place whose tool is no longer the one open on the pane gives back
         // the dump alone.
         guard let tools = host.tools(reading: first) else { return }
+        (cameBy, leftBy) = (place.cameBy, place.leftBy)
+        if let end = step.here, end.id == step.left?.id {
+            tools.activate(end.tool, on: first, animated: false)
+        }
         var choiceShown = false
         if let choice = place.tool, tools.boundPane === first,
            tools.activeModule?.identifier == choice.module {

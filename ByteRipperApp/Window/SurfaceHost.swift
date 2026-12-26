@@ -136,8 +136,8 @@ extension SurfaceHost {
 
     /// The view is about to leave where it is in `pane`: the place goes into
     /// the tab's history.
-    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil) {
-        history.recordJump(in: pane, byTool: byTool, top: top)
+    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil, opening: String? = nil) {
+        history.recordJump(in: pane, byTool: byTool, top: top, opening: opening)
     }
 
     /// The Annotations window shown after a step out of this tab — a note
@@ -147,7 +147,7 @@ extension SurfaceHost {
             NotesWindowController.instance.show(tabbedWith: view.window)
             return
         }
-        NotesWindowController.instance.cameForward(from: self, leaving: history.navigationPlace(of: pane))
+        NotesWindowController.instance.cameForward(from: self, leaving: history.leftPlace(of: pane))
     }
 }
 

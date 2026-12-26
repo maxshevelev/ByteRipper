@@ -23,11 +23,12 @@ struct NavigationHistory<Place: Equatable> {
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
 
-    /// A jump is leaving `place`. Nothing is recorded when the last place
-    /// recorded is this one: two jumps from the same spot are one way back.
+    /// A jump is leaving `place`. When the last place recorded is this one it
+    /// takes its place: two jumps from the same spot are one way back, and how
+    /// it was left is the later jump's to say.
     mutating func record(leaving place: Place) {
         forwardStack.removeAll()
-        guard backStack.last != place else { return }
+        if backStack.last == place { backStack.removeLast() }
         backStack.append(place)
         if backStack.count > Self.capacity {
             backStack.removeFirst(backStack.count - Self.capacity)

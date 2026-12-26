@@ -543,6 +543,70 @@ final class UEFIToolFlowTests: XCTestCase {
         pane.finishTransitionForTesting()
     }
 
+    /// Back over Show Descriptor opens the ME Analyzer again, with the large
+    /// view still up, and Forward the UEFI Structure. Only over that step: a
+    /// tool the user has changed or closed since is left as it is.
+    func testBackAfterShowInStructureOpensThePanelItLeft() throws {
+        let controller = try open(UEFITestImage.intelImage())
+        let tools = controller.tools
+        let pane = controller.windowModel.pane1
+        let history = controller.history
+        let me = MEAToolModule.identifier, uefi = UEFIToolModule.identifier, fit = "dev.maxik.tool.fit"
+        func showInStructure() throws {
+            tools.activate(me, animated: false)
+            PaneToolHost(pane: pane, owner: controller, tools: tools).showInStructure(at: 0)
+            XCTAssertEqual(tools.activeIdentifier, uefi)
+            let detail = try XCTUnwrap(descendants(of: tools.panel, ToolDetailPane.self).first)
+            XCTAssertTrue(pumpUntil(5) { detail.isQuickLookShown })
+        }
+        func jump(to offset: UInt64) {
+            controller.recordJump(in: pane)
+            pane.select(range: offset..<(offset + 1))
+        }
+        func back() -> String? { history.goBack(from: pane); return tools.activeIdentifier }
+
+        try showInStructure()
+        let detail = try XCTUnwrap(descendants(of: tools.panel, ToolDetailPane.self).first)
+        let card = try XCTUnwrap(detail.quickLookCardForTesting)
+        XCTAssertEqual(back(), me)
+        XCTAssertTrue(tools.boundPane === pane)
+        XCTAssertNil(card.window, "the large view goes with its panel")
+        history.goForward(from: pane)
+        XCTAssertEqual(tools.activeIdentifier, uefi)
+        XCTAssertEqual(back(), me)
+
+        // An ordinary jump between two such steps opens nothing.
+        history.removeAll()
+        try showInStructure()
+        jump(to: 0x40)
+        try showInStructure()
+        XCTAssertEqual(back(), me, "the second step")
+        XCTAssertEqual(back(), me, "the jump: the tool was changed by hand")
+
+        // The same step made twice is one way back.
+        history.removeAll()
+        try showInStructure()
+        try showInStructure()
+        XCTAssertEqual(history.places.backStack.count, 1)
+        XCTAssertEqual(back(), me)
+
+        // Through the Annotations window, which comes back to the marked place.
+        history.removeAll()
+        try showInStructure()
+        history.arriveFromNotes(at: history.leftPlace(of: pane), back: true)
+        XCTAssertEqual(back(), me)
+
+        history.removeAll()
+        try showInStructure()
+        tools.activate(nil, animated: false)
+        XCTAssertNil(back(), "a panel closed by hand stays closed")
+
+        history.removeAll()
+        try showInStructure()
+        tools.activate(fit, animated: false)
+        XCTAssertEqual(back(), fit, "a tool changed from the menu stays")
+    }
+
     /// The large view stands clear of the tool panel — header, table, search
     /// and legend — and what is done in the panel leaves it open: a click on a
     /// row, on a row's triangle, on the filter button.
