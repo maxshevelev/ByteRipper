@@ -21,6 +21,7 @@ import atexit
 import collections
 import concurrent.futures
 import functools
+import hashlib
 import itertools
 import json
 import os
@@ -61,6 +62,27 @@ GHIDRA_SETTINGS = """
 of="${GHIDRA_HOME:-/none}/Ghidra/application.properties"; [ -f "$of" ] || exit 0
 is() { sed -n "s/^application\\.$1=//p" "$of"; }
 mkdir -p "$HOME/.config/ghidra/ghidra_$(is version)_$(is 'release\\.name')" "/var/tmp/$(id -un)-ghidra" "/tmp/$(id -un)-ghidra"
+"""
+# EDK2's headers and the type archives made of them (`UEFITypes`), kept between
+# runs: a container starts without them, and each class that ran first then
+# downloaded and built its own, minutes apiece. $1 names what they are made by.
+# Unpacked beside the folder and moved in whole: half an archive in its place
+# would be taken for a good one. One that does not unpack is not kept.
+TYPES = "$HOME/.local/share/ByteRipper/Ghidra"
+TAKE_TYPES = f"""
+kept=/work/uefi-types/$1.tar; [ -f "$kept" ] || exit 0
+rm -rf "{TYPES}.taken"; mkdir -p "{TYPES}.taken"
+if tar -xf "$kept" -C "{TYPES}.taken" && mv "{TYPES}.taken" "{TYPES}"; then exit 0; fi
+rm -rf "{TYPES}.taken" "$kept"; exit 1
+"""
+# By name: the same whichever classes ran, and nothing a test left beside them.
+KEEP_TYPES = f"""
+kept=/work/uefi-types; [ ! -f "$kept/$1.tar" ] || exit 0
+cd "{TYPES}" 2>/dev/null || exit 0
+shopt -s nullglob; parts=(edk2-stable?????? uefi_X64-*.gdt uefi_Ia32-*.gdt guids.csv guids-*.tsv)
+[ "${{#parts[@]}}" = 5 ] && [ -f guids.csv ] || exit 0
+half="$kept/$1.$HOSTNAME.part"; mkdir -p "$kept"
+if tar -cf "$half" "${{parts[@]}}"; then rm -f "$kept"/*.tar; mv "$half" "$kept/$1.tar"; else rm -f "$half"; exit 1; fi
 """
 
 
@@ -217,6 +239,28 @@ class Linux:
         # for its settings. The cause is not found; should it come back, `df`,
         # `df -i` and `ls -ld` of that path in the container would tell.
         subprocess.run(["docker", "exec", self.container, "bash", "-c", GHIDRA_SETTINGS], check=True)
+        self.types = self.types_key()
+        self.shell(TAKE_TYPES)
+
+    def types_key(self):
+        """What the type archives are made by: the recipe, its script and the Ghidra that runs it."""
+        root, made_by = pathlib.Path(__file__).resolve().parents[1], hashlib.sha256()
+        for each in ("Packages/GhidraHost/Sources/GhidraHost/UEFITypes.swift", "Skills/ghidra-uefi/scripts/BuildUefiTypes.java"):
+            made_by.update((root / each).read_bytes())
+        settings = self.work / "ghidra.env"
+        for line in settings.read_text().splitlines() if settings.exists() else []:
+            if line.startswith("GHIDRA_HOME=/work/"):
+                made_by.update(line.encode())
+                # What `make-patched-ghidra.sh` built into it, by its own word.
+                home = self.work / line.removeprefix("GHIDRA_HOME=/work/")
+                for each in ("Ghidra/application.properties", "byteripper-language-patch", "byteripper-decompiler-patch"):
+                    made_by.update((home / each).read_bytes() if (home / each).is_file() else b"-")
+        return made_by.hexdigest()[:16]
+
+    def shell(self, script):
+        # Not kept, or not taken, costs time and no result: said, and gone on.
+        if subprocess.run(["docker", "exec", self.container, "bash", "-c", script, "bash", self.types]).returncode:
+            print("the kept type archives could not be read or written", flush=True)
 
     def end(self):
         subprocess.run(["docker", "kill", self.container], capture_output=True)
@@ -243,7 +287,7 @@ class Linux:
         return name, code, time.time() - began, log.read_text(errors="replace")
 
     def sweep(self, whole, began):
-        pass
+        self.shell(KEEP_TYPES)
 
 
 def main():

@@ -782,7 +782,7 @@ final class WriterCases {
         return bytes;
     }
 
-    private static void put(byte[] bytes, int at, int... values) {
+    static void put(byte[] bytes, int at, int... values) {
         for (int i = 0; i < values.length; i++) bytes[at + i] = (byte) values[i];
     }
 }

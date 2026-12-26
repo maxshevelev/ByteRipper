@@ -157,6 +157,16 @@ final class Bench {
 
     String c(String name) throws Exception { return text(held(name), "c"); }
 
+    /** The names of the program's own types that hold `part`, tags aside, one for each type. */
+    String named(String part) throws Exception {
+        List<String> names = new ArrayList<>();
+        for (JsonElement each : ((JsonObject) call("types", Map.of("contains", part, "limit", "5000"))).getAsJsonArray("types")) {
+            String name = text(each.getAsJsonObject(), "name");
+            if (text(each.getAsJsonObject(), "source").equals("program") && !name.startsWith("_")) names.add(name);
+        }
+        return names.toString();
+    }
+
     /** The type three ways, as `ghidra_type_definition` answers. */
     JsonObject definition(String name) throws Exception { return (JsonObject) call("readType", Map.of("name", name)); }
 
@@ -353,6 +363,8 @@ final class Bench {
         RecordCases.cases().run(only);
         TypeCases.x64(types).run(only);
         TypeCases.keil().run(only);
+        MemberTypeCases.x64(types).run(only);
+        Ia32Cases.all(types).run(only);
         WriterCases.x64().run(only);
         WriterCases.nds32().run(only);
         GpCases.nds32().run(only);

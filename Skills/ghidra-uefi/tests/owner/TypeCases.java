@@ -30,6 +30,7 @@ final class TypeCases {
             long before = b.writes();
             JsonObject again = b.define(c);
             Bench.check(again.get("unchanged").getAsBoolean(), again);
+            Bench.same(Bench.states(again), "A unchanged, A_Call unchanged, A_In unchanged");
             Bench.same(b.writes(), before);
         });
         bench.test("T1 an error after a good type leaves nothing", b -> {
@@ -38,8 +39,10 @@ final class TypeCases {
             Bench.same(b.held("G"), null);
         });
         bench.test("T1 a typedef of itself is refused", b -> {
-            b.define("typedef struct _G { int A; } G;");
+            // Also where nobody holds the name.
             b.refused("invalid", x -> x.define("typedef G * G;"));
+            b.define("typedef struct _G { int A; } G;");
+            Bench.has(b.refused("invalid", x -> x.define("typedef G * G;")), "itself");
         });
         bench.test("two verbs in one call are refused", b -> {
             b.refused("invalid", x -> x.type("{\"c\": \"typedef int X;\", \"name\": \"X\", \"take_shared\": true}"));
@@ -50,6 +53,7 @@ final class TypeCases {
             String before = String.valueOf(b.held("N"));
             Bench.same(Bench.states(b.define("typedef struct _O { N In; struct _N *By; } O;")), "O new");
             Bench.same(b.held("N"), before);
+            Bench.same(b.named(".conflict"), "[]");
         });
         bench.test("T3 comments and the description are kept, what is gone is told", b -> {
             b.type("{\"c\": \"typedef struct _N { int A; int Gone; } N;\", \"description\": \"What.\","
@@ -112,14 +116,15 @@ final class TypeCases {
             b.define("typedef struct S { int A; } S; typedef struct _W { S In; } W;");
             b.define("typedef long long S;");
             Bench.same(Bench.number(b.held("W"), "size"), 8);
+            Bench.has(b.c("W"), "S In;");
         });
         bench.test("T6 a type in use is not deleted, one out of use is", b -> {
-            b.define("typedef struct _S { int A; } S; typedef struct _W { S In; } W;");
+            b.define("typedef struct _S { int A; } S; typedef struct _WHO_HOLDS { S In; } WHO_HOLDS;");
             try {
                 b.type("{\"name\": \"S\", \"delete\": true}");
                 throw new AssertionError("deleted in use");
-            } catch (Owner.Failure failure) { Bench.has(failure.getMessage(), "still used"); }
-            b.type("{\"name\": \"W\", \"delete\": true}");
+            } catch (Owner.Failure failure) { Bench.has(failure.getMessage(), "still used"); Bench.has(failure.getMessage(), "WHO_HOLDS"); }
+            b.type("{\"name\": \"WHO_HOLDS\", \"delete\": true}");
             b.type("{\"name\": \"S\", \"delete\": true}");
             Bench.same(b.held("S"), null);
         });
@@ -127,7 +132,7 @@ final class TypeCases {
             b.type(Bench.body("c", "#pragma pack(1)\ntypedef struct _SCAN {\n  unsigned int (*Callback)(unsigned int Device, void *Data);\n"
                 + "  void *Std;\n  unsigned char Found;\n  unsigned char Reserved[2];\n} SCAN;", "description", "A scan.",
                 "comments", Bench.object("{\"Callback\": \"called\", \"Std\": \"of Std\", \"Found\": \"one\", \"Reserved\": \"none\"}")));
-            Bench.has(b.c("SCAN"), "of Std");
+            for (String each : new String[] {"SCAN_Callback * Callback", "called", "of Std", "// one"}) Bench.has(b.c("SCAN"), each);
         });
         unnamed(bench, "unsigned int F:3; unsigned int :10; unsigned int G:3;", 13);
         unnamed(bench, "unsigned char F:3; unsigned char :0; unsigned char G:4;", -1);
@@ -136,7 +141,10 @@ final class TypeCases {
             bench.test("T1 EDK2's type defined again is replaced in its place", b -> {
                 b.define("typedef struct _HOB { EFI_HOB_GENERIC_HEADER Header; } HOB;");
                 JsonObject answer = b.define("typedef struct _EFI_HOB_GENERIC_HEADER { UINT32 Own; UINT32 Two; UINT32 More; } EFI_HOB_GENERIC_HEADER;");
-                Bench.has(answer.get("edk2_replaced").toString(), "EFI_HOB_GENERIC_HEADER");
+                Bench.same(answer.get("edk2_replaced"), "[\"EFI_HOB_GENERIC_HEADER\"]");
+                Bench.same(Bench.states(answer), "EFI_HOB_GENERIC_HEADER changed");
+                // In its place: no second one beside it, in any category.
+                Bench.same(b.named("EFI_HOB_GENERIC_HEADER"), "[EFI_HOB_GENERIC_HEADER]");
                 Bench.same(Bench.number(b.held("HOB"), "size"), 12);
             });
         }
