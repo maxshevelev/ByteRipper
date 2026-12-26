@@ -36,10 +36,12 @@ country — on macOS and on the web, where most users are.
 - **No person.** Events are sent with `personProfiles = .never` (web:
   `person_profiles: 'never'`). An installation is a random identifier and
   nothing else: no name, no e-mail, no account.
-- **Country, not address.** GeoIP stays on — the country is wanted (Russian and
-  German are the app's other languages). The PostHog project discards the
-  client IP (Project settings ▸ "Discard client IP data"), so the address is
-  not stored.
+- **Location, not address.** GeoIP stays on — the country is wanted (Russian and
+  German are the app's other languages). PostHog's GeoIP stores more than the
+  country: approximate coordinates, and where it can tell them the region, the
+  city and the postal code. The help and the settings say so. The PostHog
+  project discards the client IP (Project settings ▸ "Discard client IP data"),
+  so the address is not stored.
 - **Crashes** are reported as `$exception` at the next launch (macOS: the
   SDK's crash reporting; web: exception autocapture). Before one is sent,
   every path in it (one that starts a word: `Swift/Array.swift` stays) and
@@ -137,7 +139,7 @@ one breaks the history in PostHog — add a new name instead.
 
 The help page `usage-statistics` tells the user what *kinds* of data are sent
 (commands, file size class, tools, kinds of search, help pages read,
-annotations, settings, the agent's tools, versions and country, crashes) and what never is; it does not list events. It changes only when an
+annotations, settings, the agent's tools, versions and location, crashes) and what never is; it does not list events. It changes only when an
 event sends a kind of data its list does not name yet — then in every
 language, as any help edit. An event that only adds another command, tool or
 search to the kinds already named leaves the help alone.

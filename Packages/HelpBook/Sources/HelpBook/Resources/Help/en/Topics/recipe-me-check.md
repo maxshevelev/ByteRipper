@@ -5,7 +5,7 @@
 @covers panel.me.state-basis
 @covers panel.me.manufacturing
 
-**Tools ▸ ME Analyzer** analyses the [[term:me-region|ME region]] of the image in its pane and reports the result on two tabs, **Summary** and **Full Info**. The tool itself is described in [[topic:tool-me|ME Analyzer]]; this page covers the content of the report.
+**Tools ▸ ME Analyzer** analyses the [[term:me-region|ME region]] of the image in its pane and reports the result on three tabs, **Summary**, **Configuration** and **Full Info**. The tool itself is described in [[topic:tool-me|ME Analyzer]]; this page covers the content of the report.
 
 The row labels of the summary are in English in every language of the interface. They are the labels of the `MEA.py` script of the ME Analyzer project, from which this analysis is derived, and they are left unchanged so that a report can be compared with that project's output. See [[topic:provenance|Where This Knowledge Comes From]].
 
@@ -29,7 +29,7 @@ The tool reports that nothing in the file reads as Intel ME firmware in three di
 - **Size** — how far the firmware reaches from its `$FPT`. This is a property of the firmware, not the length of the region or of the file.
 - **Flash Image Tool** — the version of Intel's Flash Image Tool that the image was built with, where the image records it.
 - **File System State** — described in the next section.
-- **EOM on First Boot** — the verdict with, in brackets after it, the two facts it was read from, described in the section after this one. **Boot Guard** and **OEM Public Key Hash** are read there too.
+- **EOM on First Boot** — the verdict with, in brackets after it, the two facts it was read from, described in the section after this one. **Boot Guard** and **OEM Public Key Hash** are read there too. **RPMC Hardware Binding** has a section of its own.
 
 Rows the analysis cannot answer for the family in question are left grey rather than filled with a guess.
 
@@ -88,6 +88,17 @@ Where that field holds no key, the row says which of three findings it is, becau
 - **Not set (all zeros)** — the setting is there and is the all-zero one: Flash Image Tool's own "OEM signing is disabled when this hash is set to all 0s". Signing of the key manifest is switched off.
 - **Not set (the area is erased)** — the field is `FF`: nothing was ever written there. This is what a region that was never configured looks like.
 - **Layout not recognized** — the field holds something else, or the area has no entry where this one expects it: the image's layout is not one this tool reads, and nothing is claimed about its key. An older generation whose area is laid out differently is reported this way, and so is a region with no such area at all.
+
+## RPMC Hardware Binding
+
+The row reports whether the platform binds the flash chip to the chipset: the setting Flash Image Tool calls *Hardware Binding Enabled*, a binding made through the chip's replay-protected monotonic counter (RPMC). It is read from the image's configuration, on CSME 13 and later, and takes these values:
+
+- **Disabled** — the chip is not bound to the chipset; this is the state in which the chip can be replaced. Drawn in green.
+- **Enabled** — the chip is bound to the chipset, and the board requires the binding; Flash Image Tool counts binding a new chip among the manufacturing steps. Drawn in the colour of **Initialized**.
+- **Unexpected value 0x…** — the file holds a byte Flash Image Tool has no name for; nothing is claimed about the binding.
+- **Not recorded in this image** — the image does not carry the file this setting lives in.
+
+Until the file table this file is found through has been downloaded, the row reads **Loading…**.
 
 ## Moving a region to another board
 

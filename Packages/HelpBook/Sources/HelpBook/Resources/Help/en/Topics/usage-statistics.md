@@ -16,9 +16,9 @@ The statistics are on after installation. **Settings ▸ General ▸ Send anonym
 - How annotations are used: added, moved, deleted, their place shown, the Annotations window opened; and how many there are, made by hand and by an agent.
 - Once a launch, the settings in force: the language and the theme, reopening the workspace, the agent's settings, the code panel's display, the layout, the word size, the undo history, where the favourite patterns are kept and how many there are.
 - Which tools an agent calls and how often, and which kind of client it works through.
-- The version of ByteRipper and of macOS, the language of the interface, and the country, derived from the network address; the address itself is not kept.
+- The version of ByteRipper and of macOS, the language of the interface, and the location derived from the network address: the country and, where they can be determined, the region, the city, the postal code and approximate coordinates. The address itself is not kept.
 - When ByteRipper crashes, the report of the crash, sent at the next launch. Paths to files and folders are removed from it.
 
 ## What is never sent
 
-File names and folders, the contents of files, addresses, search texts, notes, bookmark names, what is typed into any field, and anything an agent reads or writes. The reports carry no name, e-mail or account: the installation is distinguished only by a random number.
+File names and folders, the contents of files, addresses in files, search texts, notes, bookmark names, what is typed into any field, and anything an agent reads or writes. The reports carry no name, e-mail or account: the installation is distinguished only by a random number.

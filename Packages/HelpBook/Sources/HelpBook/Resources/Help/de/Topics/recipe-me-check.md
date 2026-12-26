@@ -1,9 +1,9 @@
-@source-sha 731564c29a91810bc059a9d357a5117cda5e9cc09dc641cc7adaeb97ab61a0ac
+@source-sha 0e20ed23d3bc8a93bc5395630f01c322da80b86e696f7b14fdc05bbe99b2117e
 # Den ME-Bericht lesen
 
 > Was die beiden Registerkarten des ME Analyzer enthalten und wie die einzelnen Zeilen der Übersicht zu lesen sind.
 
-**Werkzeuge ▸ ME Analyzer** analysiert die [[term:me-region|ME-Region]] des Images im zugehörigen Bereich und meldet das Ergebnis auf den beiden Registerkarten „Übersicht“ und „Vollständige Angaben“. Das Werkzeug selbst ist unter [[topic:tool-me|ME Analyzer]] beschrieben; diese Seite behandelt den Inhalt des Berichts.
+**Werkzeuge ▸ ME Analyzer** analysiert die [[term:me-region|ME-Region]] des Images im zugehörigen Bereich und meldet das Ergebnis auf drei Registerkarten: „Übersicht“, „Konfiguration“ und „Vollständige Angaben“. Das Werkzeug selbst ist unter [[topic:tool-me|ME Analyzer]] beschrieben; diese Seite behandelt den Inhalt des Berichts.
 
 Die Zeilenbezeichnungen der Übersicht stehen in jeder Sprache der Oberfläche auf Englisch. Es sind die Bezeichnungen der Ausgabe des Skripts `MEA.py` aus dem Projekt ME Analyzer, auf dem die Analyse beruht, und sie bleiben unverändert, damit ein Bericht mit der Ausgabe jenes Projekts verglichen werden kann. Siehe [[topic:provenance|Woher dieses Wissen stammt]].
 
@@ -27,7 +27,7 @@ Die Meldung, dass nichts in der Datei sich als Intel-ME-Firmware lesen lässt, d
 - **Size** — wie weit die Firmware von ihrer `$FPT`-Tabelle aus reicht. Das ist eine Eigenschaft der Firmware, nicht die Länge der Region oder der Datei.
 - **Flash Image Tool** — die Version von Intels Flash Image Tool, mit dem das Image gebaut wurde, soweit das Image sie festhält.
 - **File System State** — siehe den nächsten Abschnitt.
-- **EOM on First Boot** — das Ergebnis und, in Klammern dahinter, die zwei Angaben, auf denen es beruht; siehe den Abschnitt „Manufacturing, Boot Guard und der öffentliche OEM-Schlüssel“. Dort stehen auch **Boot Guard** und **OEM Public Key Hash**.
+- **EOM on First Boot** — das Ergebnis und, in Klammern dahinter, die zwei Angaben, auf denen es beruht; siehe den Abschnitt „Manufacturing, Boot Guard und der öffentliche OEM-Schlüssel“. Dort stehen auch **Boot Guard** und **OEM Public Key Hash**. **RPMC Hardware Binding** hat einen eigenen Abschnitt.
 
 Zeilen, die für die jeweilige Familie nicht beantwortet werden konnten, bleiben grau, statt mit einer Vermutung gefüllt zu werden.
 
@@ -88,6 +88,17 @@ Enthält dieses Feld keinen Schlüssel, gibt die Zeile an, welcher der drei Befu
 - **Not set (all zeros)** — der Hash ist nicht gesetzt. Die Einstellung ist da und ist die Null-Einstellung: das „OEM signing is disabled when this hash is set to all 0s" des Flash Image Tool. Die Signatur des Schlüsselmanifests ist abgeschaltet.
 - **Not set (the area is erased)** — der Hash ist nicht gesetzt, der Bereich ist gelöscht. Das Feld ist `FF`: dorthin wurde nie geschrieben. So sieht eine Region aus, die nie eingerichtet wurde.
 - **Layout not recognized** — der Aufbau wurde nicht erkannt. Das Feld enthält etwas anderes, oder der Bereich hat dort keinen Eintrag: Der Aufbau des Images ist keiner, den dieses Werkzeug liest, und über seinen Schlüssel wird nichts behauptet. Das ist bei einer älteren Generation mit anders aufgebautem Bereich der Fall, ebenso bei einer Region ohne einen solchen Bereich.
+
+## Die Zeile RPMC Hardware Binding
+
+Die Zeile gibt an, ob die Plattform den Flash-Chip an den Chipsatz bindet. Es ist die Einstellung, die Flash Image Tool *Hardware Binding Enabled* nennt: eine Bindung über den gegen Wiedereinspielen geschützten monotonen Zähler des Chips (RPMC). Sie wird ab CSME 13 aus der Konfiguration des Images gelesen und hat folgende Werte:
+
+- **Disabled** — der Chip ist nicht an den Chipsatz gebunden; in diesem Zustand lässt er sich tauschen. Grün dargestellt.
+- **Enabled** — der Chip ist an den Chipsatz gebunden, und die Platine setzt diese Bindung voraus; das Binden eines neuen Chips zählt Flash Image Tool zu den Fertigungsschritten. In derselben Farbe dargestellt wie **Initialized**.
+- **Unexpected value 0x…** — die Datei enthält ein Byte, für das Flash Image Tool keinen Namen hat; über die Bindung wird nichts ausgesagt.
+- **Not recorded in this image** — das Image enthält die Datei nicht, in der diese Einstellung steht.
+
+Solange die Dateitabelle, über die diese Datei gefunden wird, nicht geladen ist, steht in der Zeile **Loading…**.
 
 ## Eine Region auf eine andere Platine übertragen
 

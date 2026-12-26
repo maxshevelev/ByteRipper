@@ -1,9 +1,9 @@
-@source-sha e75fd384f3816f55ae599d16240511f25855e1421040af18c44ec14a345b8fd6
+@source-sha 99c9803668e8083739b42f89501fae41c1f779f068e994eb22317e7d1b3b9139
 # ME Analyzer
 
 > Welche Intel-Management-Engine-Firmware das Image enthält und aus welchen Strukturen sie besteht.
 
-**Werkzeuge ▸ ME Analyzer** analysiert die [[term:me-region|ME-Region]] der Datei im zugehörigen Bereich und meldet das Ergebnis auf zwei Registerkarten.
+**Werkzeuge ▸ ME Analyzer** analysiert die [[term:me-region|ME-Region]] der Datei im zugehörigen Bereich und meldet das Ergebnis auf drei Registerkarten.
 
 ## Übersicht
 
@@ -14,6 +14,16 @@ Die Zeilenbezeichnungen stehen in jeder Sprache der Oberfläche auf Englisch: Es
 Die Registerkarte erscheint, sobald die Region gelesen ist. Manche Werte hängen von Datenbanken des Projekts ab, auf dem die Analyse beruht; sie werden geladen, während der Bereich geöffnet ist. Solange sie nicht geladen und berücksichtigt sind, steht bei diesen Werten **Loading…**, und die Zeile am unteren Rand des Bereichs nennt, was gerade geladen wird. Das betrifft den **File System State** einer Firmware mit EFS-Volume sowie die Zeile **Module checks** am Ende des Blocks **Messages**; auf der Registerkarte **Vollständige Angaben** entspricht ihr die Zeile **Modulprüfung** in der Gruppe **Probleme**. Die Meldungen darüber sind endgültig. Lässt sich eine Datenbank nicht laden, bleiben die angezeigten Werte bestehen.
 
 Die beiden Tasten in der Registerkartenzeile kopieren die Registerkarte als Text oder als Bild des Bereichs.
+
+## Konfiguration
+
+Die Registerkarte zeigt die Einstellungen aus den Konfigurationsdateien der Firmware so, wie Intel Flash Image Tool sie für die jeweilige Generation anordnet. Jede Datei bildet einen eigenen Block; seine Überschrift nennt den Namen der Datei und danach ihren Pfad und ihre Länge in Byte. Die Einstellungen tragen die Namen, die sie im Bereich von Flash Image Tool selbst haben; **auto** hinter einem Namen kennzeichnet eine Einstellung, die das Werkzeug selbst ausfüllt.
+
+Ein Image kann jede Datei in zwei Kopien enthalten, und die Registerkarte stellt sie nebeneinander. **FITC** ist der Eintrag in der Partition der [[term:oem-config|OEM-Konfiguration]], also das, was beim Erstellen des Images geschrieben wurde. **MFS** ist die Datei im [[term:mfs|Dateisystem]] der ME, also das, was die Plattform jetzt hält. In einer Region, in der die Engine noch nie gelaufen ist, gibt es keine Kopie im Dateisystem, und die Registerkarte hat nur eine Wertespalte. Weichen die Kopien voneinander ab, ist der Wert in der Spalte **MFS** fett gesetzt, denn er ist der gültige. Eine Abweichung allein ist kein Fehler: Die Plattform kann die Einstellung selbst geändert haben. Ein Strich bedeutet, dass die Kopie die Einstellung gar nicht enthält.
+
+Die Schaltfläche **?** neben einer Einstellung zeigt deren Beschreibung aus Flash Image Tool mit dem Bezeichner, unter dem die Einstellung dort geführt wird. Legt das Werkzeug eine Einstellung nur bei einem bestimmten Wert einer anderen an, nennt dasselbe Fenster diese Bedingung; **vermutet** dahinter bedeutet, dass der Wert der Bedingung selbst nicht im Image steht und der Zweig aus den Dateien erschlossen wurde, die das Image enthält. Eine Einstellung, die das Werkzeug in diesem Image außer Kraft setzt, erscheint abgeschwächt: Ihr Wert ist vorhanden, gilt aber nicht.
+
+Die Einstellungen werden für CSME 11 bis 16 und CSME 18 gelesen. Bei anderen Generationen und bei einem Image ohne Konfigurationsdatei zeigt die Registerkarte **Keine Konfiguration gelesen**.
 
 ## Vollständige Angaben
 

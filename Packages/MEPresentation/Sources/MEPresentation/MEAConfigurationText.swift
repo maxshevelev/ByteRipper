@@ -3,8 +3,6 @@ import HexText
 import Localization
 import MEFirmware
 
-// help: (none — the Configuration tab is an experiment, and the page that
-// explains it is not written yet; the anchor goes in when it is)
 /// The «Configuration» tab's words: the value of one configuration setting in
 /// one of the two copies, and the heading of the file they belong to. Ours —
 /// MFIT's panel is the only other place a setting is shown this way — and the

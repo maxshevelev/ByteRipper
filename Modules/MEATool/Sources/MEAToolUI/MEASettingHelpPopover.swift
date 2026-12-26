@@ -2,10 +2,7 @@ import AppKit
 import HelpUI
 import ToolModuleKit
 
-// help: (none — the Configuration tab is an experiment, and the page that
-// explains it is not written yet; this `?` and the anchor for it go in when it
-// is, `Packages/MEPresentation/Sources/MEPresentation/MEAConfigurationText.swift`
-// carrying the note for the tab's own words)
+// help: panel.me.configuration
 
 /// What Flash Image Tool says about one setting, where a reader of the
 /// Configuration tab asks for it: a popover off the `?` beside the setting's

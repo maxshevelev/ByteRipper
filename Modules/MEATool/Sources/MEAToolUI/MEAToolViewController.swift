@@ -184,7 +184,7 @@ import ToolModuleKit
             case .empty: return L("Nothing in this file reads as Intel ME firmware.")
             case .failed: return L("The line below says what went wrong.")
             case .noConfiguration:
-                return L("The settings are read on CSME 13 to 16, from the configuration files the image carries.")
+                return L("The settings are read on CSME 11 to 16 and 18, from the configuration files the image carries.")
             case .readingConfiguration:
                 return L("The settings appear when the analysis finishes.")
             }
