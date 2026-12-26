@@ -61,8 +61,10 @@ final class AppTabDropZoneTests: XCTestCase {
         let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
         let first = try tempFile([1]), second = try tempFile([2])
         let before = app.windowControllers.count
-        app.openDroppedFiles([first, second], tabbedWith: nil)
-        XCTAssertEqual(app.windowControllers.count, before + 1)
+        let anchor = try XCTUnwrap(app.makeWindow().window)
+        defer { anchor.close() }
+        app.openDroppedFiles([first, second], tabbedWith: anchor)
+        XCTAssertEqual(app.windowControllers.count, before + 2)
         let tab = try XCTUnwrap(app.windowControllers.last)
         let model = tab.mainViewController.windowModel
         defer {
@@ -72,7 +74,10 @@ final class AppTabDropZoneTests: XCTestCase {
         XCTAssertEqual(model.pane1.document?.identity, FileIdentity(url: first))
         XCTAssertEqual(model.pane2.document?.identity, FileIdentity(url: second))
         XCTAssertEqual(model.activePaneIndex, 0)
-        XCTAssertEqual(NSApp.orderedWindows.first { $0.isVisible && $0.windowController is MainWindowController }, tab.window)
+        // The tab chosen in the group, not the order of windows on screen: a
+        // test host is not the active app, and the order says nothing there.
+        XCTAssertEqual(anchor.tabGroup?.windows.count, 2)
+        XCTAssertTrue(anchor.tabGroup?.selectedWindow === tab.window, "the new tab is the active one")
     }
 
     func testAFileThatIsGoneLeavesNoEmptyTab() throws {
@@ -110,6 +115,65 @@ final class AppTabDropZoneTests: XCTestCase {
         let tab = try XCTUnwrap(app.windowControllers.last)
         XCTAssertFalse(tab === holder)
         XCTAssertEqual(tab.mainViewController.windowModel.pane1.document?.identity, FileIdentity(url: url))
+    }
+
+    /// The empty tab, the strip over a dump and the zone place files alike: two
+    /// side by side, a third left out, File A active.
+    func testEveryWayInPlacesFilesAlike() throws {
+        let files = try (1...3).map { try tempFile([UInt8($0)]) }
+        defer { for url in files { try? FileManager.default.removeItem(at: url) } }
+        let source = MainViewController(), strip = MainViewController(), empty = MainViewController()
+        source.makeSiblingTab = { strip }
+        for (tab, open) in [(strip, { source.openFilesInNewTab(files) }), (empty, { empty.openFiles(files) })] {
+            open()
+            XCTAssertEqual(tab.windowModel.pane1.document?.identity, FileIdentity(url: files[0]))
+            XCTAssertEqual(tab.windowModel.pane2.document?.identity, FileIdentity(url: files[1]))
+            XCTAssertEqual(tab.windowModel.activePaneIndex, 0)
+            XCTAssertEqual(tab.mode, .comparison)
+            tab.windowModel.pane1.close()
+            tab.windowModel.pane2.close()
+        }
+    }
+
+    /// A new window in which nothing opened goes beside another dump tab and
+    /// stays when it is the only one.
+    func testAnEmptyNewWindowStaysOnlyWhenItIsTheLast() throws {
+        let gone = try tempFile([1])
+        try FileManager.default.removeItem(at: gone)
+        for others in [true, false] {
+            let tab = MainViewController()
+            tab.hasOtherTabs = { others }
+            let window = makeTestWindow(width: 600, height: 400)
+            window.contentViewController = tab
+            window.makeKeyAndOrderFront(nil)
+            XCTAssertNil(MainViewController.openInNewTab([gone], beside: nil) { tab })
+            XCTAssertEqual(window.isVisible, !others)
+            window.close()
+        }
+    }
+
+    /// A file that stays where it is open does not keep the other from opening.
+    func testTheSecondFileOpensWhenTheFirstStaysElsewhere() throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let held = try tempFile([1]), other = try tempFile([2])
+        let holder = app.makeWindow()
+        try holder.mainViewController.windowModel.pane1.open(url: held)
+        holder.mainViewController.refreshMode()
+        let before = app.windowControllers.count
+        AppModal.responder = { _ in .alertThirdButtonReturn }
+        defer {
+            AppModal.responder = nil
+            for tab in app.windowControllers.dropFirst(before - 1) {
+                tab.mainViewController.windowModel.pane1.close()
+                tab.window?.close()
+            }
+            for url in [held, other] { try? FileManager.default.removeItem(at: url) }
+        }
+        app.openDroppedFiles([held, other], tabbedWith: holder.window)
+        XCTAssertEqual(app.windowControllers.count, before + 1)
+        let model = try XCTUnwrap(app.windowControllers.last).mainViewController.windowModel
+        XCTAssertEqual(model.pane1.document?.identity, FileIdentity(url: other))
+        XCTAssertFalse(model.pane2.isOpen)
     }
 
     /// File ▸ Close and Close Window are answered over each of these tabs.

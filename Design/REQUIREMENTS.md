@@ -179,7 +179,18 @@ Drop in empty mode:
 
 - first file opens pane 1;
 - second file opens pane 2;
-- extra files ignored with notification.
+- extra files ignored with notification;
+- a file that does not open (it stays open elsewhere, or cannot be read) does
+  not keep the other from opening.
+
+Drop on a New Tab zone — the strip over a dump, or the one zone of a tab that
+holds no dump (Agent, Annotations, Intel CPUID Lookup, Analysis Server):
+
+- the files open in one new tab, placed as in empty mode, and that tab becomes
+  the active one; files dropped on the app's icon are placed the same way, in a
+  window of their own;
+- a new tab in which nothing opened is not left behind, unless it is the only
+  dump tab.
 
 Drop in comparison mode:
 

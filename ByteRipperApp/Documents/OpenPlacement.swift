@@ -102,7 +102,7 @@ enum OpenPlacement {
 /// A window of their own. One file is looked at by itself and two are
 /// compared, so either is a new task rather than a change to the window in
 /// front, whose panes stay as they were. In that window the files are placed
-/// as in any empty window (`OpenPlacement.plan`): the first two in the panes,
+/// as in any empty tab (`MainViewController.openInNewTab`): the first two in the panes,
 /// anything past them not opened, with a word why.
 enum HandedFilesPlacement: Equatable {
     /// The one file is open already: its window comes forward, and it is not

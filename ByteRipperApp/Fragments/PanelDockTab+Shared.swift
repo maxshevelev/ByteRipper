@@ -653,10 +653,10 @@ extension PanelDockTab {
         return fragments.panel(withDragID: dragID).map { (fragments, $0) }
     }
 
-    /// Opens files in a tab of their own — the strip's whole purpose.
+    /// Opens files in a tab of their own — the strip's whole purpose — two of
+    /// them side by side.
     func openFilesInNewTab(_ urls: [URL]) {
-        guard let tab = makeSiblingTab?() else { return }
-        tab.openFiles(urls)
+        MainViewController.openInNewTab(urls, beside: viewIfLoaded?.window) { makeSiblingTab?() }
     }
 
     /// Raises or lowers the strip in every open window.

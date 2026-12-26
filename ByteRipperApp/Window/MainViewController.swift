@@ -973,7 +973,7 @@ final class MainViewController: NSViewController {
             emptyView.setBookmarks(windowModel.bookmarkStore.bookmarks)
             emptyView.setRecentFiles(Self.openableRecentFiles())
             emptyView.onOpenFiles = { [weak self] urls in
-                self?.handleEmptyDrop(urls)
+                self?.openFiles(urls)
             }
             emptyView.onOpenRecent = { [weak self] path in
                 self?.openRecentFile(atPath: path, placement: .activePane)
@@ -1988,6 +1988,7 @@ final class MainViewController: NSViewController {
         case .activePane: decide = OpenPlacement.planOpen
         case .otherPane: decide = OpenPlacement.planCompare
         }
+        guard pane1WasOpen || pane2WasOpen else { return openTogether(files) }
         let plan = decide(windowModel.activePaneIndex, pane1WasOpen, pane2WasOpen, files.count)
 
         if let target = plan.firstFilePane {
@@ -2012,21 +2013,54 @@ final class MainViewController: NSViewController {
         refreshMode()
     }
 
-    // MARK: - Drop handlers (§4.3)
-
-    /// Empty-mode drop: first two files → panes 1/2, extras ignored (§4.3).
-    private func handleEmptyDrop(_ urls: [URL]) {
-        let files = openableFiles(from: urls)
-        guard let first = files.first else { return }
-        guard openIntoPane(index: 0, url: first) else { return }
-        if files.count >= 2 {
-            _ = openIntoPane(index: 1, url: files[1])
-        }
+    /// Files opened into an empty tab: the first two side by side, the rest not
+    /// opened, with a word why. The one way in, whatever brought them — a drop
+    /// on the empty tab, on a New Tab zone or on the app's icon, the Finder,
+    /// the Open panel (§4.1 rule 1, §4.3).
+    ///
+    /// A file that does not open — it is open elsewhere and stays there, or
+    /// cannot be read — does not keep the other from opening.
+    private func openTogether(_ files: [URL]) {
+        var opened = 0
+        for url in files.prefix(2) where openIntoPane(index: opened, url: url) { opened += 1 }
+        if files.count > 2 { notifyIgnored(count: files.count - 2) }
+        guard opened > 0 else { return }
         windowModel.setActivePane(0)
-        let ignored = max(0, files.count - 2)
-        if ignored > 0 { notifyIgnored(count: ignored) }
         refreshMode()
     }
+
+    /// Opens files together in a new tab, which comes to the front: what every
+    /// New Tab zone and the app's icon do. `makeTab` makes the tab; `anchor` is
+    /// the one the files were let go on, if any.
+    ///
+    /// A project opens as a project, with no tab of its own. A tab that ended
+    /// with nothing in it goes again, unless it is the only dump tab. When one
+    /// of the files is shown where it is open, at the person's own answer, that
+    /// tab stays in front and the other file waits in the new one. Returns the tab
+    /// that holds the files.
+    @discardableResult
+    static func openInNewTab(_ urls: [URL], beside anchor: NSWindow?,
+                             makeTab: () -> MainViewController?) -> MainViewController? {
+        if let project = urls.first(where: \.isByteRipperProject), let app = NSApp.delegate as? AppDelegate {
+            // After the drop has unwound: the project closes the tab it fell on.
+            DispatchQueue.main.async { app.openProject(at: project) }
+            return nil
+        }
+        guard let tab = makeTab() else { return nil }
+        tab.openFiles(urls)
+        if tab.windowModel.pane1.isOpen || tab.windowModel.pane2.isOpen { return tab }
+        guard anchor != nil || tab.hasOtherTabs?() == true else { return nil }
+        // Back to the tab the files fell on — unless a file was shown where it
+        // is open, and that window has the keyboard now. No window has it while
+        // a drop from the Finder is still activating the app.
+        let window = tab.viewIfLoaded?.window
+        let wasInFront = NSApp.keyWindow == nil || window?.isKeyWindow == true
+        window?.close()
+        if wasInFront { anchor?.makeKeyAndOrderFront(nil) }
+        return nil
+    }
+
+    // MARK: - Drop handlers (§4.3)
 
     /// Comparison-mode drop: first file → hovered pane; second file → other pane
     /// only if that pane is empty; extras (and an unplaceable second) ignored.

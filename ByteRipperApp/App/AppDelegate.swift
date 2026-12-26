@@ -455,9 +455,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             atHand?.mainViewController.openFiles(urls)
             atHand?.fitToFiles()
         case .newWindow:
-            let controller = makeWindow()
-            controller.mainViewController.openFiles(urls)
-            controller.fitToFiles()
+            var made: MainWindowController?
+            let tab = MainViewController.openInNewTab(urls, beside: nil) {
+                made = makeWindow()
+                return made?.mainViewController
+            }
+            if tab != nil { made?.fitToFiles() }
         }
     }
 
@@ -591,30 +594,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// beside the Annotations window when that is on screen.
     func openInNewTab(_ url: URL) {
         let anchor = openAppTabWindows.first { $0.isVisible }
-        makeWindow(tabbedWith: anchor).mainViewController.openFiles([url])
+        MainViewController.openInNewTab([url], beside: anchor) { makeWindow(tabbedWith: anchor).mainViewController }
     }
 
-    /// Files dropped on a tab that holds no dump (`AppTabDropZone`): in one new
-    /// tab beside `anchor`, placed as a drop on an empty tab places them, and
-    /// that tab in front. A project opens as a project, with no tab of its own.
-    /// A tab that ended with nothing in it — the file is open elsewhere and was
-    /// shown there, or could not be read — goes again.
+    /// Files dropped on a tab that holds no dump (`AppTabDropZone`).
     func openDroppedFiles(_ urls: [URL], tabbedWith anchor: NSWindow?) {
-        if let project = urls.first(where: \.isByteRipperProject) {
-            // After the drop has unwound: the project closes the tab it fell on.
-            DispatchQueue.main.async { self.openProject(at: project) }
-            return
-        }
-        let tab = makeWindow(tabbedWith: anchor)
-        tab.mainViewController.openFiles(urls)
-        let model = tab.mainViewController.windowModel
-        guard !model.pane1.isOpen, !model.pane2.isOpen else { return }
-        // Back to the tab the files fell on — unless the file was shown where
-        // it is open, and that window has the keyboard now.
-        // No window has it while a drop from the Finder is still activating the app.
-        let wasInFront = NSApp.keyWindow == nil || tab.window?.isKeyWindow == true
-        tab.window?.close()
-        if wasInFront { anchor?.makeKeyAndOrderFront(nil) }
+        MainViewController.openInNewTab(urls, beside: anchor) { makeWindow(tabbedWith: anchor).mainViewController }
     }
 
     /// The key window's controller, else the most recently made one.
