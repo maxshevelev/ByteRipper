@@ -2450,7 +2450,8 @@ public enum GhidraTools {
                 lease, never its subagent, takes the module again, `writes_lost` of the answer lists each lost \
                 write with its place, kind and holder, and what was there is read and written again. Answers `holder` and \
                 `since`, and `review`: the module's ticket on the review board, when it has one — its \
-                state and the remarks still to be dealt with. Give `agent`, your own name: the board \
+                state and the remarks still to be dealt with. `proposals_waiting` names the agreed proposals of the \
+                module that its next `ghidra_publish` settles. Give `agent`, your own name: the board \
                 notes you as the module's reviewer, and another agent closes its ticket.
                 """,
             inputSchema: AgentSchema.object(["module": moduleProperty, "agent": agentProperty], required: ["module"]),
@@ -2477,7 +2478,9 @@ public enum GhidraTools {
                 + "an earlier session's, and gives the module back: it is no longer in work, and another "
                 + "holder can take it. With nothing changed it publishes nothing. A publish the registry "
                 + "refuses stores nothing and the module stays in work: `ghidra_publish` says what to do "
-                + "about it. With `discard`, nothing is published: the unpublished changes go, and the "
+                + "about it. It publishes nothing for an agreed proposal alone: `proposals_waiting` names those that "
+                + "wait, and `ghidra_publish`, with the module taken again, settles them. "
+                + "With `discard`, nothing is published: the unpublished changes go, and the "
                 + "project is the last published revision again. A long one answers `publish_running` after 40 s "
                 + "and goes on: repeat the same call at once. `kept_in_work` says that writes came after it read "
                 + "the program: its revision is stored, and the module stays in work. The module's owner stays up until it has "

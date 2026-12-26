@@ -130,7 +130,8 @@ extension GhidraHost {
         var restored: Set<String> = []
         if typeProposals != nil {
             do {
-                let agreed = try await applicableTaken(module, warnings: &done.warnings)
+                let settled = try await settleProposals(module, dry: false)
+                let agreed = await applicableTaken(module, settled)
                 let outcome = await restoreAgreed(agreed) { _ = try await typesCall(module, $0.call, body: $0.body) }
                 restored = Set(outcome.restored.flatMap { Self.toRestore([$0]).texts.keys })
                 done.warnings += outcome.refused.map { refusal in
@@ -175,7 +176,7 @@ extension GhidraHost {
             if !diverged.isEmpty {
                 done.migration = try await fileMigration(module, diverged)
                 if done.migration == nil, let book = typeProposals, let first = diverged.first {
-                    done.migration = await book.migrationKeeping(first.name, module: module.hex, text: first.moduleC)
+                    done.migration = await book.migrationKeeping(first.name, module: module.hex, text: Self.filedText(first).c)
                 }
                 let adopted = try await typesCall(module, "/v1/types/adopt", body: try JSONSerialization.data(
                     withJSONObject: ["names": diverged.map(\.name)]))
@@ -242,6 +243,8 @@ extension GhidraHost {
         var steps: [TypesStep] = []
         /// The agreed proposals whose texts the steps make the module's own.
         var restored: Set<String> = []
+        /// The agreed proposals the publish would close first.
+        var closed: Set<String> = []
         var warnings: [PublishWarning] = []
         /// `types_refresh` of the answer; nil when the owner could not say.
         var refresh: Data?
@@ -335,7 +338,10 @@ extension GhidraHost {
         var names: Set<String> = []
         if typeProposals != nil {
             do {
-                let agreed = try await applicableTaken(module, dry: true, warnings: &done.warnings)
+                let settled = try await settleProposals(module, dry: true)
+                done.closed = settled.closed
+                done.warnings += settled.warnings
+                let agreed = await applicableTaken(module, settled)
                 var steps: [TypesStep] = []
                 let outcome = await restoreAgreed(agreed) { step in
                     _ = try await ask(steps + [step])
@@ -359,7 +365,15 @@ extension GhidraHost {
             let data = try await ask(done.steps + [try TypesStep(refresh.call, body)])
             var answer = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
             let diverged = (answer["diverged"] as? [[String: Any]] ?? []).filter { !names.contains($0["name"] as? String ?? "") }
-            answer["diverged"] = diverged.isEmpty ? nil : diverged
+            // One that only leaves something out is taken with nothing to keep.
+            let filed = diverged.filter { type in
+                guard let c = type["module_c"] as? String, let shared = type["shared_c"] as? String else { return true }
+                return TypeText.filled(archive: shared, proposed: c, members: true).c != shared
+            }
+            answer["diverged"] = filed.isEmpty ? nil : filed
+            let kept = Set(filed.compactMap { $0["name"] as? String })
+            let bare = diverged.compactMap { $0["name"] as? String }.filter { !kept.contains($0) }
+            if typeProposals != nil, !bare.isEmpty { answer["adopted"] = (answer["adopted"] as? [String] ?? []) + bare }
             var preview: [String: Any] = [:]
             for key in ["renamed", "set_aside", "updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] {
                 if let value = answer[key] { preview[key] = value }
@@ -368,7 +382,7 @@ extension GhidraHost {
             if !along.isEmpty { preview["types_came_along"] = along }
             // Nothing for it to do, and no question pays for it.
             var real: [TypesStep] = []
-            if body["retake"] != nil || preview.values.contains(where: { !(($0 as? [Any])?.isEmpty ?? true) }) { real.append(refresh) }
+            if body["retake"] != nil || !diverged.isEmpty || preview.values.contains(where: { !(($0 as? [Any])?.isEmpty ?? true) }) { real.append(refresh) }
             // Without a book nothing keeps the module's own version: not taken.
             if !diverged.isEmpty, typeProposals != nil {
                 real.append(try TypesStep("/v1/types/adopt", ["names": diverged.compactMap { $0["name"] as? String }]))
@@ -399,13 +413,27 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "no type proposals to keep the module's own versions in", status: 409)
         }
         let state = try? project(module).state()
-        let draft = TypeProposalBook.Draft(
+        // One that only leaves something out says nothing the archive does not.
+        let diverged = diverged.filter { Self.filedText($0).c != $0.sharedC }
+        guard !diverged.isEmpty else { return nil }
+        var draft = TypeProposalBook.Draft(
             module: module.hex, name: state?.module.name, bits: moduleGroup(module) ?? "X64",
             names: diverged.map(\.name),
-            moduleC: Dictionary(diverged.map { ($0.name, $0.moduleC) }, uniquingKeysWith: { first, _ in first }),
+            moduleC: Dictionary(diverged.map { ($0.name, Self.filedText($0).c) }, uniquingKeysWith: { first, _ in first }),
             sharedC: Dictionary(diverged.map { ($0.name, $0.sharedC) }, uniquingKeysWith: { first, _ in first }),
             origins: Dictionary(diverged.map { ($0.name, $0.origin) }, uniquingKeysWith: { first, _ in first }))
+        for type in diverged {
+            let (c, kept) = Self.filedText(type), gone = TypeText.fieldsGone(archive: type.sharedC, proposed: c)
+            if !kept.isEmpty { draft.kept[type.name] = kept }
+            if !gone.isEmpty { draft.fieldsGone[type.name] = gone }
+        }
         return try await book.fileMigration(draft, revision: state?.published?.rev)?.id
+    }
+
+    /// The module's version as its migration proposal has it: with the enum
+    /// members and comments only the archive has.
+    private static func filedText(_ type: DivergedType) -> (c: String, kept: [String]) {
+        TypeText.filled(archive: type.sharedC, proposed: type.moduleC, members: true)
     }
 
     /// A remark on the module's ticket for each taken type whose layout moved.

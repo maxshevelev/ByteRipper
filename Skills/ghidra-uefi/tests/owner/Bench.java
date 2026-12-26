@@ -316,6 +316,7 @@ final class Bench {
             if (met++ % parts != part) continue;
             long began = System.nanoTime();
             String wrong = null;
+            Object edk2 = get("archive");
             try {
                 each.run().run(this);
             } catch (AssertionError error) {
@@ -325,6 +326,8 @@ final class Bench {
             }
             while (program.canUndo()) program.undo();
             freshRecord();
+            // One a case put in its place would answer the next case.
+            set("archive", edk2);
             System.out.printf("%s %s (%d ms)%n", wrong == null ? "ok  " : "FAIL", each.name(), (System.nanoTime() - began) / 1_000_000);
             if (wrong == null) { passed++; continue; }
             System.out.println("        " + wrong);

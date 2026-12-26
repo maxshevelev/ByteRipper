@@ -100,12 +100,14 @@ extension GhidraTools {
                 offers them, and `reason` — the evidence: the \
                 instructions, offsets and callers that prove the module's layout and disprove the shared one. \
                 Other agents vote with `ghidra_type_vote`. Once \(TypeProposalBook.agreesNeeded) agents other \
-                than you agree and none objects, this module's next publish (`ghidra_publish`, `ghidra_done`) \
+                than you agree and none objects, this module's next publish (`ghidra_publish`; a `ghidra_done` only when there are changes to publish) \
                 replaces them — the types as the shared types' next version, each entry as its next version \
                 with the reason and the voters in its history — provided the module still defines them as \
                 proposed and nobody changed the shared ones meanwhile; otherwise it is refused as before, and \
                 you propose again. With `c`, the proposal is a change of types this module took from the shared \
-                types instead — the way a taken type is changed, since its copy cannot be edited. The modules that wrote the replaced definitions, and every other module \
+                types instead — the way a taken type is changed, since its copy cannot be edited: write it from the archive's \
+                current C. An enum member it leaves out is refused; a comment or description it leaves out stays, named in \
+                `kept`; `fields_gone` names the fields it drops. The modules that wrote the replaced definitions, and every other module \
                 whose review uses them, then get a remark on their tickets. One live proposal per module, and per type: a refusal names the one in the way. \
                 The person can agree or reject any proposal in the server's console. \
                 With `change`, the proposal is a change of the registry itself instead, the only way one is \

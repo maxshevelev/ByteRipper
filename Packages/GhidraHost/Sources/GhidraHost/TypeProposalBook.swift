@@ -38,7 +38,8 @@ public actor TypeProposalBook {
         case agreed
         /// A publish of the module made it the shared types' next version.
         case applied
-        /// An administrator rejected it.
+        /// An administrator rejected it, or a publish found nothing of it left
+        /// to apply: `decided` says who, and its note why.
         case rejected
         /// Its author took it back.
         case withdrawn
@@ -154,6 +155,11 @@ public actor TypeProposalBook {
         /// The types whose description alone changes: their C stays the
         /// archive's, and what the module holds stays as it is (§16.1 L2).
         public var describedOnly: [String]? = nil
+        /// What the text given left out and the archive's kept, by type:
+        /// members' comments, the description, a migration's enum members.
+        public var kept: [String: [String]]? = nil
+        /// The archive's named fields the text no longer has, by type.
+        public var fieldsGone: [String: [String]]? = nil
 
         /// The vote that counts for each agent, by lowercased name.
         public var current: [Vote] {
@@ -166,7 +172,8 @@ public actor TypeProposalBook {
 
         enum CodingKeys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied, migration, taken, descriptions
+            case decided, applied, migration, taken, descriptions, kept
+            case fieldsGone = "fields_gone"
             case sharedDescriptions = "shared_descriptions"
             case describedOnly = "description_only"
             case moduleC = "module_c"
@@ -226,7 +233,8 @@ public actor TypeProposalBook {
 
         enum Keys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied, agrees, objections, descriptions
+            case decided, applied, agrees, objections, descriptions, kept
+            case fieldsGone = "fields_gone"
             case sharedDescriptions = "shared_descriptions"
             case describedOnly = "description_only"
             case moduleC = "module_c"
@@ -250,6 +258,8 @@ public actor TypeProposalBook {
                 try out.encodeIfPresent(proposal.sharedDescriptions, forKey: .sharedDescriptions)
                 try out.encodeIfPresent(proposal.describedOnly, forKey: .describedOnly)
             }
+            try out.encodeIfPresent(proposal.kept, forKey: .kept)
+            try out.encodeIfPresent(proposal.fieldsGone, forKey: .fieldsGone)
             if let entries = proposal.entries {
                 try out.encode(entries.keys.sorted().map { id -> EntryRow in
                     let entry = entries[id]!
@@ -350,6 +360,8 @@ public actor TypeProposalBook {
         public var descriptions: [String: String] = [:]
         public var sharedDescriptions: [String: String] = [:]
         public var describedOnly: [String] = []
+        public var kept: [String: [String]] = [:]
+        public var fieldsGone: [String: [String]] = [:]
 
         public init(module: String, name: String?, bits: String, names: [String], moduleC: [String: String],
                     sharedC: [String: String], origins: [String: String], entries: [String: Entry] = [:],
@@ -447,6 +459,8 @@ public actor TypeProposalBook {
             proposal.sharedDescriptions = draft.sharedDescriptions
         }
         if !draft.describedOnly.isEmpty { proposal.describedOnly = draft.describedOnly.sorted() }
+        if !draft.kept.isEmpty { proposal.kept = draft.kept }
+        if !draft.fieldsGone.isEmpty { proposal.fieldsGone = draft.fieldsGone }
         try keep(proposal)
         return proposal
     }
@@ -480,6 +494,9 @@ public actor TypeProposalBook {
                 + "every module; object if the code contradicts the module's version.",
             votes: [], state: .open, decided: nil, applied: nil)
         proposal.migration = Migration(revision: revision)
+        let kept = draft.kept.filter { names.contains($0.key) }, gone = draft.fieldsGone.filter { names.contains($0.key) }
+        if !kept.isEmpty { proposal.kept = kept }
+        if !gone.isEmpty { proposal.fieldsGone = gone }
         try keep(proposal)
         return proposal
     }

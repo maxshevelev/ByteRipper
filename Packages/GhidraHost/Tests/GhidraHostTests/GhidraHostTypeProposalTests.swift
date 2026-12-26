@@ -53,7 +53,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
 
         let proposal = try await call(.init(action: .propose, agent: "Reviewer", module: proposer.hex,
                                             reason: "Run is called through +0x08"))
-        let id = try XCTUnwrap(proposal["id"] as? String)
+        var id = try XCTUnwrap(proposal["id"] as? String)
         XCTAssertEqual(Set(proposal["names"] as? [String] ?? []), ["VOTE_PPI", "_VOTE_PPI"], "\(proposal)")
         XCTAssertTrue(((proposal["module_c"] as? [String: String])?["VOTE_PPI"] ?? "").contains("Flags"), "\(proposal)")
         XCTAssertFalse(((proposal["shared_c"] as? [String: String])?["VOTE_PPI"] ?? "").contains("Flags"), "\(proposal)")
@@ -61,16 +61,25 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let agreed = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
         XCTAssertEqual(agreed["state"] as? String, "agreed")
 
-        // The module's definition moved after the vote: not what was agreed.
+        // The module's definition moved after the vote: not what was agreed. The
+        // refused publish closes the proposal, and says so.
         try await define(proposer, "typedef struct _VOTE_PPI { unsigned int Size; unsigned int Mode; void *Run; } VOTE_PPI;")
         do {
             _ = try await host.publish(proposer, by: "agent")
             XCTFail("a definition other than the agreed one is refused")
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.status, 409, "\(error)")
+            XCTAssertTrue("\(error)".contains("proposal \(id) was not applied and is closed: the module no longer has"), "\(error)")
         }
+        let closed = try await call(.init(action: .read, id: id))
+        XCTAssertEqual(closed["state"] as? String, "rejected", "\(closed)")
 
         try await define(proposer, proposed)
+        let anew = try await call(.init(action: .propose, agent: "Reviewer", module: proposer.hex,
+                                        reason: "Run is called through +0x08"))
+        id = try XCTUnwrap(anew["id"] as? String, "\(anew)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: id, choice: .agree))
+        _ = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
         // The dry run decides as the publish does: the agreed proposal, not a refusal.
         let preview = try json(await host.preview(proposer))
         XCTAssertEqual(preview["types_agreed"] as? [String], [id], "\(preview)")
@@ -513,6 +522,119 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         XCTAssertTrue((call4?["c"] as? String ?? "").contains("TokenId"), "\(String(describing: call4))")
         let slotDone = try await call(.init(action: .read, id: slotID))
         XCTAssertEqual(slotDone["state"] as? String, "applied", "\(slotDone)")
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2, "What becomes of an agreed proposal", and §9.1:
+    /// an amendment is applied, one held already is closed though the publish is
+    /// refused, and a done and a take name the one that waits. In Ghidra, since
+    /// the texts compared are the ones its archive prints after a merge.
+    func testEachPublishSettlesTheAgreedProposals() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"), paths.count >= 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostSettledProposalTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let holder = "GhidraHostSettledProposalTests"
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: holder, books: try ReviewBooks(in: directory)),
+                              writer: try ContentStore(root: directory.appendingPathComponent("store")))
+        let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
+        let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))
+        let writer = SHA256Digest(data: first), taker = SHA256Digest(data: second)
+        _ = try await host.createCached(module: first, name: "Writer")
+        _ = try await host.createCached(module: second, name: "Taker")
+        defer { Task { await host.stop(writer); await host.stop(taker) } }
+        func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
+            try json(await host.typeProposalCall(request, holder: holder))
+        }
+        func type(_ module: SHA256Digest, _ body: [String: Any]) async throws {
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body))
+        }
+        func shared(_ name: String) async throws -> String {
+            (try json(await host.read(writer, "/v1/type?name=\(name)"))["shared"] as? [String: Any])?["c"] as? String ?? ""
+        }
+        func agree(_ id: String) async throws {
+            _ = try await call(.init(action: .vote, agent: "Verifier", id: id, choice: .agree))
+            _ = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
+        }
+        func propose(_ c: String) async throws -> [String: Any] {
+            var request = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "read at 0x10")
+            request.c = c
+            return try await call(request)
+        }
+
+        try await host.take(writer)
+        try await type(writer, ["c": "typedef struct _SET_PPI { unsigned int Size; void *Run; } SET_PPI; "
+            + "typedef enum _SET_KIND { SET_A = 1, SET_B = 2 } SET_KIND;", "library": "amd"])
+        _ = try await host.publish(writer, by: "agent")
+        try await host.take(taker)
+        for name in ["SET_PPI", "SET_KIND"] { try await type(taker, ["name": name, "take_shared": true]) }
+        _ = try await host.publish(taker, by: "agent")
+
+        // A comment alone, and a member more, in one proposal.
+        do {
+            _ = try await propose("typedef enum _SET_KIND { SET_A = 1 } SET_KIND;")
+            XCTFail("a member was left out")
+        } catch { XCTAssertTrue("\(error)".contains("SET_B"), "\(error)") }
+        let made = try await propose("typedef struct _SET_PPI { unsigned int Size; // in bytes\n void *Run; } SET_PPI; "
+            + "typedef enum _SET_KIND { SET_A = 1, SET_B = 2, SET_C = 3 } SET_KIND;")
+        let id = try XCTUnwrap(made["id"] as? String, "\(made)")
+        try await agree(id)
+        let given = try json(await host.releaseForClient(taker, by: "agent", holder: holder))
+        XCTAssertNil(given["manifest"], "nothing to publish: \(given)")
+        XCTAssertEqual((given["proposals_waiting"] as? [[String: Any]])?.first?["id"] as? String, id, "\(given)")
+        let taken = try json(await host.takeForClient(taker, holder: holder))
+        XCTAssertEqual((taken["proposals_waiting"] as? [[String: Any]])?.first?["types"] as? [String], ["SET_KIND", "SET_PPI"], "\(taken)")
+        let dry = try json(await host.publishPreview(taker))
+        XCTAssertEqual(dry["types_agreed"] as? [String], [id], "\(dry)")
+        _ = try await host.publish(taker, by: "agent")
+        let applied = try await call(.init(action: .read, id: id))
+        XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+
+        // A comment of one type and a description of another, in one proposal.
+        var both = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "said by the caller")
+        both.c = "typedef struct _SET_PPI { unsigned int Size; void *Run; // starts it\n } SET_PPI;"
+        both.descriptions = ["SET_KIND": "What is set."]
+        let mixed = try await call(both), mixedID = try XCTUnwrap(mixed["id"] as? String, "\(mixed)")
+        XCTAssertEqual(mixed["kept"] as? [String: [String]], ["SET_PPI": ["Size"]], "\(mixed)")
+        try await agree(mixedID)
+        _ = try await host.publish(taker, by: "agent")
+        let mixedAfter = try await call(.init(action: .read, id: mixedID))
+        XCTAssertEqual(mixedAfter["state"] as? String, "applied", "\(mixedAfter)")
+        let kind = try json(await host.read(writer, "/v1/type?name=SET_KIND"))["shared"] as? [String: Any]
+        XCTAssertEqual(kind?["description"] as? String, "What is set.", "\(String(describing: kind))")
+        let commented = try await shared("SET_PPI")
+        XCTAssertTrue(commented.contains("starts it"), commented)
+        let structure = try await shared("SET_PPI"), values = try await shared("SET_KIND")
+        XCTAssertTrue(structure.contains("in bytes"), structure)
+        XCTAssertTrue(values.contains("SET_C"), values)
+        let again = try json(await host.takeForClient(taker, holder: holder))
+        XCTAssertNil(again["proposals_waiting"], "\(again)")
+
+        // The archive has it already: closed, and named by the refusal of the
+        // publish that closed it.
+        let book = try XCTUnwrap(host.typeProposals)
+        let bits = try XCTUnwrap(applied["bits"] as? String, "\(applied)")
+        var draft = TypeProposalBook.Draft(module: taker.hex, name: "Taker", bits: bits, names: ["SET_PPI"], moduleC: ["SET_PPI": structure],
+                                           sharedC: ["SET_PPI": structure.replacingOccurrences(of: " // in bytes", with: "")], origins: [:])
+        draft.taken = true
+        let late = try await book.propose(draft, reason: "the same", by: .init(author: "Reviewer", holder: holder))
+        try await agree(late.id)
+        try await type(writer, ["c": "typedef struct _APART_PPI { unsigned int Size; } APART_PPI;", "library": "amd"])
+        try await type(taker, ["c": "typedef struct _APART_PPI { void *Own; void *Two; } APART_PPI;", "library": "amd"])
+        _ = try await host.publish(writer, by: "agent")
+        let told = try json(await host.publishPreview(taker))
+        XCTAssertTrue("\(told["warnings"] ?? "")".contains("proposal \(late.id) will not be applied and will be closed"), "\(told)")
+        let open = await book.proposal(late.id)
+        XCTAssertEqual(open?.state, .agreed, "a dry run closes nothing")
+        do {
+            _ = try await host.publish(taker, by: "agent")
+            XCTFail("APART_PPI is another module's")
+        } catch { XCTAssertTrue("\(error)".contains("proposal \(late.id) was not applied and is closed"), "\(error)") }
+        let closed = await book.proposal(late.id)
+        XCTAssertEqual(closed?.state, .rejected)
+        XCTAssertTrue(closed?.decided?.note?.contains("hold it already, version") == true, "\(String(describing: closed?.decided))")
     }
 
     /// TOOL_CONTRACTS §16.1 L2: a type the module wrote is held once the archive

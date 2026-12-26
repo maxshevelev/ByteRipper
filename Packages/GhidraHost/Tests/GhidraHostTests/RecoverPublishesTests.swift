@@ -49,4 +49,39 @@ final class RecoverPublishesTests: XCTestCase {
         let unfinished = await host.unfinished
         XCTAssertEqual(unfinished.mapValues(\.step), [good.module: "marks"])
     }
+
+    /// TOOL_CONTRACTS §16.1 L2: a proposal a stored publish names is applied,
+    /// whatever step of that publish is still to follow.
+    func testAProposalAStoredPublishNamesIsAppliedNotClosed() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RecoverPublishesTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   books: try ReviewBooks(in: directory)), writer: store)
+        let book = try XCTUnwrap(host.typeProposals)
+        var stored = journal("packing", object: SHA256Digest(data: Data("object".utf8)))
+        var draft = TypeProposalBook.Draft(module: stored.module.hex, name: "packing", bits: "X64", names: ["S"],
+                                           moduleC: ["S": "new"], sharedC: ["S": "old"], origins: [:])
+        draft.taken = true
+        let proposal = try await book.propose(draft, reason: "read", by: .init(author: "Reviewer", holder: "one"))
+        _ = try await book.force(proposal.id, agree: true, note: nil, by: "administrator")
+        let waiting = await host.proposalsWaiting(stored.module)
+        XCTAssertEqual(waiting.map(\.id), [proposal.id])
+
+        stored.typeProposals = [proposal.id]
+        try store.putJournal(id: stored.id, data: try JSONEncoder().encode(stored))
+        let after = await host.proposalsWaiting(stored.module)
+        XCTAssertEqual(after, [])
+        let dry = try await host.settleProposals(stored.module, dry: true)
+        XCTAssertEqual(dry.closed, [])
+        let untouched = await book.proposal(proposal.id)
+        XCTAssertEqual(untouched?.state, .agreed, "a dry run writes nothing")
+        let settled = try await host.settleProposals(stored.module, dry: false)
+        XCTAssertEqual(settled.closed, [])
+        let applied = await book.proposal(proposal.id)
+        XCTAssertEqual(applied?.state, .applied)
+        let journals = try store.journals()
+        XCTAssertEqual(journals.map(\.id), [stored.id], "its other steps are still to follow")
+    }
 }

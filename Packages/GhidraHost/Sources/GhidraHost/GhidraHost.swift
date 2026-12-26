@@ -425,6 +425,10 @@ public actor GhidraHost {
 
     /// Agents' proposals to replace shared types, kept beside the review board.
     public nonisolated let typeProposals: TypeProposalBook?
+    /// The agreed proposals the publish under way has closed, by module.
+    var proposalClosings: [SHA256Digest: [PublishWarning]] = [:]
+    /// The applied proposals whose modules have had their remark from this process.
+    var toldApplied: Set<String> = []
 
     /// The review board, when the host keeps one.
     public nonisolated let tickets: TicketBook?

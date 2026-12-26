@@ -1015,6 +1015,7 @@ and refusal codes that no case names, and fails when there is one.
 | Writes during a publish | in each phase, on an offered function and on another one |
 | Stops | after each step of the commit and of the project phase, before and after the step is noted; the result compared with a publish that was not stopped |
 | Failures | each store and owner call failing once, and always |
+| An agreed proposal's end (§16.1 L2, §9.1) | each line of the list, by a pure decision; an amendment applied; held already, closed by a publish that is refused, and named by it; a dry run foretells and closes nothing; a done without writes and a take name the one that waits; an enum member left out refused by name, a comment left out kept; a registry field the registry took meanwhile, and one that shows no difference; a stored publish that has not finished: its proposal applied, not closed, and in no list of those that wait; a comment of one type with a description of another; a dropped field the next one moved up over |
 | Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish, one that ran before it and two that come after it; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; a close, a forget, a count of writes and a read of `ghidra_unpublished` while the owner is silent; a library call and a `ghidra_ec_reapply` whose module was given back, and taken by another, before the write; an owner's record that names another process; two puttings away at once; a discard whose client hung up, and its repeat; another's dry run ended by a close; an owner that does not end, for a close, a discard and a forget; the making of the module and the publish within one 40 s |
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
@@ -1611,9 +1612,10 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   voters read what will be in force. An L5 migration is filed the same way, the enum members and
   comments only the archive has filled in instead of refused. A structure's or a union's `c` may
   leave a named field out, since layouts are corrected so: `fields_gone`, in the answer and in the
-  proposal as its voters read it, names each named field of the archive's text as filed that has
-  no named field in its place now; of a union, whose members share one place, each whose name is
-  gone and whose type no new member has. An L5 migration has `fields_gone` too. A proposal made
+  proposal as its voters read it, names each named field of the archive's text as filed whose
+  name is gone, unless a field whose name is new to the type and no placeholder stands in its
+  place; of a union, whose members share one place, each whose name is gone and whose type no such
+  field has. An L5 migration has `fields_gone` too. A proposal made
   without `c` is the module's own type as its publish offers it: its layout alone is compared in
   lines 1, 2 and 4, its comments are the last publish's, members only the archive has stay, and so
   does a comment of the archive's where the module has none; neither is a difference.

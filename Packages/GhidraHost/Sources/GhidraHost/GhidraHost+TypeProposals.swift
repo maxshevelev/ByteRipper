@@ -234,6 +234,8 @@ extension GhidraHost {
         draft.descriptions = change.descriptions
         draft.sharedDescriptions = change.sharedDescriptions
         draft.describedOnly = change.describedOnly
+        draft.kept = change.kept
+        draft.fieldsGone = change.fieldsGone
         return draft
     }
 
@@ -244,6 +246,8 @@ extension GhidraHost {
         var description = ""
         /// The module holds it, or has a type of its own of that name.
         var inProgram = true
+        /// The module's own C of that name; empty when it has none.
+        var program = ""
         /// The library's older revision the module holds it at (§16.1 L6).
         var revision: String?
         /// The type its description is kept on; nil for a function type, and
@@ -263,7 +267,8 @@ extension GhidraHost {
         }
         let program = answer["program"] as? [String: Any], shared = answer["shared"] as? [String: Any]
         return SharedDefinition(c: shared?["c"] as? String ?? "", description: shared?["description"] as? String ?? "",
-                                inProgram: !(program?["c"] as? String ?? "").isEmpty, revision: program?["revision"] as? String,
+                                inProgram: !(program?["c"] as? String ?? "").isEmpty,
+                                program: program?["c"] as? String ?? "", revision: program?["revision"] as? String,
                                 describedOn: shared?["described_on"] as? String,
                                 otherBoard: (answer["other_boards"] as? [Any])?.isEmpty == false)
     }
@@ -278,6 +283,8 @@ extension GhidraHost {
         var descriptions: [String: String] = [:]
         var sharedDescriptions: [String: String] = [:]
         var describedOnly: [String] = []
+        var kept: [String: [String]] = [:]
+        var fieldsGone: [String: [String]] = [:]
 
         /// The text the proposal gives `name`: the archive's own C is none of it.
         func proposedText(of name: String) -> String {
@@ -320,6 +327,7 @@ extension GhidraHost {
             throw refused("\(pair) and _\(pair) are one type: describe it once, under \(pair)", 400)
         }
         var change = TakenChange()
+        var membersGone: [String] = []
         for name in Set(texts.keys).union(words.keys).sorted() {
             let held = there[name] ?? SharedDefinition(c: "", inProgram: false)
             // A type held at a library's older revision (§16.1 L6) is proposed
@@ -342,16 +350,35 @@ extension GhidraHost {
                 throw refused("\(name) can keep no description of its own: it is a function type, or only another name "
                     + "of a type — then describe the type it names")
             }
-            let text = texts[name].flatMap { $0 == held.c ? nil : $0 }
+            // What the text leaves out stays: the voters read what will be in force.
+            let gone = texts[name].map { TypeText.membersGone(archive: held.c, proposed: $0) } ?? []
+            // A tag and its typedef are one enum: named once, by the typedef.
+            if !gone.isEmpty, !(name.hasPrefix("_") && texts[typeTwin(name)] != nil) {
+                membersGone.append("\(name): " + gone.joined(separator: ", "))
+            }
+            let filled = texts[name].map { TypeText.filled(archive: held.c, proposed: $0) }
+            let text = filled.flatMap { $0.c == held.c ? nil : $0.c }
             let said = words[name].flatMap { $0 == held.description ? nil : $0 }
             guard text != nil || said != nil else { continue }
             change.moduleC[name] = text ?? held.c
             change.sharedC[name] = held.c
+            if let text {
+                var kept = filled?.kept ?? []
+                if words[name] == nil, words[typeTwin(name)] == nil, !held.description.isEmpty { kept.append("description") }
+                if !kept.isEmpty { change.kept[name] = kept }
+                let lost = TypeText.fieldsGone(archive: held.c, proposed: text)
+                if !lost.isEmpty { change.fieldsGone[name] = lost }
+            }
             if let said {
                 change.descriptions[name] = said
                 change.sharedDescriptions[name] = held.description
             }
             if text == nil { change.describedOnly.append(name) }
+        }
+        guard membersGone.isEmpty else {
+            throw refused("the C leaves out enum members the shared types hold — \(membersGone.joined(separator: "; ")). A member "
+                + "is renamed or given another value, never taken out by leaving it out: other modules may name their constants with it. "
+                + "Give the archive's current C (`ghidra_type_definition`) with your change in it")
         }
         let on = Dictionary(grouping: words.keys, by: { there[$0]?.describedOn ?? $0 })
         if let twice = on.values.filter({ $0.count > 1 }).map({ $0.sorted() }).min(by: { $0[0] < $1[0] }) {
@@ -361,28 +388,6 @@ extension GhidraHost {
             throw refused("the shared types already say this: there is nothing to propose")
         }
         return change
-    }
-
-    /// TOOL_CONTRACTS §16.1 L2: why an agreed change of taken types can no
-    /// longer be applied — the archive's version of one is not the one the
-    /// voters read — or nil. One the archive has as proposed already is no
-    /// reason: a publish that stopped after the archive took it comes back here.
-    nonisolated static func movedSince(_ proposal: TypeProposalBook.Proposal, there: [String: SharedDefinition]) -> String? {
-        for name in proposal.names {
-            guard let now = there[name], let read = proposal.sharedC[name] else { continue }
-            let proposed = proposal.moduleC[name]
-            // One filed before the archive's text was kept has none to compare.
-            if let said = proposal.descriptions?[name], let before = proposal.sharedDescriptions,
-               now.description != said, now.description != (before[name] ?? "") { return name }
-            if proposal.describedOnly?.contains(name) == true {
-                if now.c != read { return name }
-            } else if !sameLayout(now.c, read), !sameLayout(now.c, proposed) {
-                return name
-            } else if let proposed, let member = lostComment(filed: read, proposed: proposed, now: now.c) {
-                return "\(name) (the comment of its member \(member))"
-            }
-        }
-        return nil
     }
 
     /// The description each type whose C changes is made the module's own again
@@ -402,50 +407,27 @@ extension GhidraHost {
         return descriptions
     }
 
-    /// The agreed changes of taken types this publish applies. One whose types
-    /// the archive has changed since is closed, whole, so that a new one can be filed.
-    /// Each comes with the comments the archive's version got since.
-    /// `dry`: one that would be closed is only told.
-    func applicableTaken(_ module: SHA256Digest, dry: Bool = false,
-                         warnings: inout [PublishWarning]) async throws -> [TypeProposalBook.Proposal] {
-        guard let book = typeProposals else { return [] }
-        var fit: [TypeProposalBook.Proposal] = []
-        for var proposal in await book.agreedMigrations(module: module.hex) {
-            if proposal.taken == true {
-                var there: [String: SharedDefinition] = [:]
-                for name in proposal.names { there[name] = try await sharedDefinition(module, name: name) }
-                if let moved = Self.movedSince(proposal, there: there) {
-                    let why = "the shared types' \(moved) has changed since the proposal was filed"
-                    if !dry { _ = try await book.notApplied(proposal.id, note: why) }
-                    warnings.append(PublishWarning(.typesRefresh, "proposal \(proposal.id) "
-                        + (dry ? "will not be applied and will be closed: " : "was not applied and is closed: ") + why + "; read it again and propose anew"))
-                    continue
-                }
-                for name in proposal.names where proposal.describedOnly?.contains(name) != true {
-                    guard let read = proposal.sharedC[name], let text = proposal.moduleC[name], let now = there[name] else { continue }
-                    proposal.moduleC[name] = Self.keepingNewerComments(filed: read, proposed: text, now: now.c) ?? text
-                }
-                proposal.descriptions = Self.descriptionsToRestore(proposal, there: there)
+    /// The agreed changes whose text this publish makes the module's own, with
+    /// what the archive's version got since they were filed.
+    func applicableTaken(_ module: SHA256Digest, _ settled: SettledProposals) async -> [TypeProposalBook.Proposal] {
+        await agreedLive(module).filter { ($0.migration != nil || $0.taken == true) && !settled.closed.contains($0.id) }.map { agreed in
+            var proposal = agreed
+            let there = settled.there[proposal.id] ?? [:]
+            for name in Self.changedNames(proposal) {
+                guard let read = proposal.sharedC[name], let text = proposal.moduleC[name], let now = there[name] else { continue }
+                proposal.moduleC[name] = TypeText.inForce(read: read, proposed: text, now: now.c) ?? text
             }
-            fit.append(proposal)
+            if proposal.taken == true { proposal.descriptions = Self.descriptionsToRestore(proposal, there: there) }
+            return proposal
         }
-        return fit
     }
 
-    /// The descriptions of a proposal as the owner compares and writes them.
-    /// `onlyDescribed`: those of types whose C stays the archive's, to be
-    /// written — without that C: `movedProposals` has compared it, and this
-    /// publish itself may have moved its fields by now, where it is made of a
-    /// type the same publish changes.
-    nonisolated static func filedDescriptions(_ proposal: TypeProposalBook.Proposal, onlyDescribed: Bool) -> [String: [String: String]] {
-        var filed: [String: [String: String]] = [:]
-        for (name, text) in proposal.descriptions ?? [:] {
-            let only = proposal.describedOnly?.contains(name) == true
-            if onlyDescribed, !only { continue }
-            filed[name] = ["text": text, "was": proposal.sharedDescriptions?[name] ?? ""]
-            if only, !onlyDescribed { filed[name]?["c"] = proposal.sharedC[name] }
+    /// A proposal's descriptions of types whose C stays the archive's, as the
+    /// owner writes them.
+    nonisolated static func filedDescriptions(_ proposal: TypeProposalBook.Proposal) -> [String: [String: String]] {
+        (proposal.descriptions ?? [:]).filter { proposal.describedOnly?.contains($0.key) == true }.reduce(into: [:]) { filed, each in
+            filed[each.key] = ["text": each.value, "was": proposal.sharedDescriptions?[each.key] ?? ""]
         }
-        return filed
     }
 
     /// Agreed proposals a decision leaves out.
@@ -455,31 +437,6 @@ extension GhidraHost {
         /// writer's way in the same publish either.
         var names: Set<String> = []
         var warnings: [String] = []
-    }
-
-    /// The agreed proposals this decision leaves out: what they were filed on
-    /// is another in `folder`, the version this publish writes onto, before
-    /// anything is merged into it. Another module may have published
-    /// since the refresh looked. A dry run decides too, so nothing is closed
-    /// here: the refresh of the next publish closes them.
-    func movedProposals(_ module: SHA256Digest, folder: URL) async throws -> MovedProposals {
-        var moved = MovedProposals()
-        guard let book = typeProposals else { return moved }
-        for proposal in await book.agreed(module: module.hex) {
-            // One filed before the archive's text was kept has none to compare.
-            guard proposal.sharedDescriptions != nil else { continue }
-            let filed = Self.filedDescriptions(proposal, onlyDescribed: false)
-            guard !filed.isEmpty else { continue }
-            let data = try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path, "descriptions": filed, "check": true])
-            struct Checked: Decodable { var moved: [String] }
-            let names = try JSONDecoder().decode(Checked.self, from: data).moved
-            guard !names.isEmpty else { continue }
-            moved.ids.insert(proposal.id)
-            moved.names.formUnion(Self.changedNames(proposal).map(Self.bareName))
-            moved.warnings.append("proposal \(proposal.id) was not applied: the shared types' "
-                + names.sorted().joined(separator: ", ") + " changed since it was filed; the next publish closes it")
-        }
-        return moved
     }
 
     /// The proposals among `applied` a merge did not take whole: a type whose C
@@ -506,11 +463,10 @@ extension GhidraHost {
     /// proposal that changes C too goes only with that C (`proposals`).
     func mergeDescriptions(_ module: SHA256Digest, folder: URL, merged: inout TypesMerged,
                            proposals: inout [String], except: Set<String>) async throws {
-        guard let book = typeProposals else { return }
         var descriptions: [String: [String: String]] = [:]
         var applied: [String] = []
-        for proposal in await book.agreed(module: module.hex) where !except.contains(proposal.id) {
-            let filed = Self.filedDescriptions(proposal, onlyDescribed: true)
+        for proposal in await agreedOpen(module, except: except) {
+            let filed = Self.filedDescriptions(proposal)
             if filed.isEmpty { continue }
             if !Self.changedNames(proposal).isEmpty, !proposals.contains(proposal.id) { continue }
             descriptions.merge(filed) { first, _ in first }
@@ -626,9 +582,9 @@ extension GhidraHost {
     /// replace, or when any is not covered: then the publish is refused as
     /// before.
     func agreedLibraryTake(_ module: SHA256Digest, raw: Data, offer: [LibraryProposal],
-                           reviewed: Bool) async throws -> (reasons: [String: String], proposals: [String])? {
-        guard let book = typeProposals else { return nil }
-        let agreed = await book.agreed(module: module.hex).filter { !($0.entries ?? [:]).isEmpty }
+                           reviewed: Bool, except: Set<String> = []) async throws
+        -> (reasons: [String: String], proposals: [String])? {
+        let agreed = await agreedOpen(module, except: except).filter { !($0.entries ?? [:]).isEmpty }
         guard !agreed.isEmpty else { return nil }
         let now = try await libraryReplacements(module, raw: raw, offer: offer, reviewed: reviewed)
         guard !now.isEmpty else { return nil }
@@ -636,7 +592,7 @@ extension GhidraHost {
         var ids: Set<String> = []
         for (id, entry) in now {
             guard let proposal = agreed.first(where: { $0.entries?[id] != nil }),
-                  proposal.entries?[id]?.fields == entry.fields else { return nil }
+                  let read = proposal.entries?[id]?.fields, entry.fields.allSatisfy(read.contains) else { return nil }
             reasons[id] = Self.takenReason(proposal)
             ids.insert(proposal.id)
         }
@@ -743,8 +699,8 @@ extension GhidraHost {
     /// (issue 0e3e55f8).
     func agreedCoverage(_ module: SHA256Digest, replacements: [String], except: Set<String> = []) async throws
         -> (proposals: [String], rest: [String])? {
-        guard let book = typeProposals, !replacements.isEmpty else { return nil }
-        let agreed = await book.agreed(module: module.hex).filter { !except.contains($0.id) }
+        guard !replacements.isEmpty else { return nil }
+        let agreed = await agreedOpen(module, except: except)
         var ids: Set<String> = []
         var rest: [String] = []
         for name in replacements {
@@ -842,6 +798,9 @@ extension GhidraHost {
                               relinked: [ContentStore.Relinked] = []) async {
         guard let book = typeProposals, !ids.isEmpty else { return }
         try? await book.markApplied(ids, revision: revision, version: version)
+        // Once while the server runs: a publish may be noted before its last
+        // step and again at it. After a stop between the two, twice, not never.
+        let ids = ids.filter { toldApplied.insert($0).inserted }
         var proposals: [TypeProposalBook.Proposal] = []
         for id in ids { if let proposal = await book.proposal(id) { proposals.append(proposal) } }
         guard let tickets else { return }
@@ -962,7 +921,7 @@ extension GhidraHost {
         return comments
     }
 
-    private nonisolated static func codeAndComment(_ line: String) -> (code: String, comment: String) {
+    nonisolated static func codeAndComment(_ line: String) -> (code: String, comment: String) {
         guard let mark = line.range(of: "//") else { return (line, "") }
         var code = String(line[..<mark.lowerBound])
         while code.last == " " { code.removeLast() }

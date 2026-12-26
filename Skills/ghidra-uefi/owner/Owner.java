@@ -2229,8 +2229,11 @@ public class Owner {
      * names them instead: `take`. `descriptions` (`movedShared` says their
      * form) are those of agreed proposals for types whose C stays the
      * archive's (§16.1 L2): written to the archive with the rest, the program
-     * left as it is; with `check` they are only compared, nothing is merged,
-     * and `moved` names those the archive has changed since.
+     * left as it is; `moved` names those the archive has changed since. With
+     * `read`, a list of names, nothing is merged: `texts` is each as that archive
+     * holds it, `c` and `description`, one it does not hold left out. `keep`
+     * names those of `take` that are an agreed proposal's: what it leaves out
+     * — a comment, an enum member — stays the archive's.
      * Merging again what is merged changes nothing.
      */
     private JsonObject typesMerge(HttpExchange exchange) throws Exception {
@@ -2239,28 +2242,36 @@ public class Owner {
     }
 
     private JsonObject typesMerge(boolean take, JsonObject body) throws Exception {
-        if (body.has("check") && body.get("check").getAsBoolean()) {
-            JsonArray moved = new JsonArray();
+        if (body.has("read")) {
+            JsonObject texts = new JsonObject();
             File target = archiveNamed(body);
             if (isArchive(target)) {
                 FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, false);
                 try {
-                    for (String name : movedShared(shared, body.getAsJsonObject("descriptions"))) moved.add(name);
+                    for (JsonElement each : body.getAsJsonArray("read")) {
+                        String name = each.getAsString();
+                        DataType held = findAny(shared, name, twin(name));
+                        if (held == null) continue;
+                        JsonObject text = TypeText.describe(held).getAsJsonObject().deepCopy();
+                        DataType described = Types.described(held);
+                        text.addProperty("description", described == null ? "" : said(described.getDescription()));
+                        texts.add(name, text);
+                    }
                 } finally {
                     shared.close();
                 }
-            } else {
-                for (String name : body.getAsJsonObject("descriptions").keySet()) moved.add(name);
             }
             JsonObject answer = new JsonObject();
-            answer.add("moved", moved);
+            answer.add("texts", texts);
             return answer;
         }
         java.util.Set<String> names = new java.util.HashSet<>();
         if (body.has("take")) for (JsonElement name : body.getAsJsonArray("take")) names.add(name.getAsString());
+        java.util.Set<String> keep = new java.util.HashSet<>();
+        if (body.has("keep")) for (JsonElement name : body.getAsJsonArray("keep")) keep.add(name.getAsString());
         // `first`: a dry run's, the publish's steps before this merge.
         Merge merge = rehearsing(body.has("first") ? body.getAsJsonArray("first") : null, last ->
-            mergeReviewTypes(true, take, archiveNamed(body), names,
+            mergeReviewTypes(true, take, archiveNamed(body), names, keep,
                 body.has("descriptions") ? body.getAsJsonObject("descriptions") : new JsonObject()));
         JsonObject answer = new JsonObject();
         answer.addProperty("changed", merge.written || merge.changed);
@@ -2992,6 +3003,8 @@ public class Owner {
         final java.util.Map<String, String> others = new java.util.HashMap<>();
         /** The types of an EC module the host lets replace the shared ones. */
         final java.util.Set<String> take = new java.util.HashSet<>();
+        /** Those of `take` an agreed proposal names: what it leaves out stays (§16.1 L2). */
+        final java.util.Set<String> keep = new java.util.HashSet<>();
         /** A shared type was added or replaced: the sidecar has something to record. */
         boolean written;
         /** Something of the archive changed: a member, a comment, a description. */
@@ -3487,13 +3500,14 @@ public class Owner {
     }
 
     private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names) throws Exception {
-        return mergeReviewTypes(apply, take, target, names, new JsonObject());
+        return mergeReviewTypes(apply, take, target, names, java.util.Set.of(), new JsonObject());
     }
 
-    private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names,
+    private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names, java.util.Set<String> keep,
                                    JsonObject descriptions) throws Exception {
         Merge merge = new Merge();
         merge.take.addAll(names);
+        merge.keep.addAll(keep);
         java.util.TreeMap<String, String> mine = Harvest.reviewTypes(program);
         if (target == null || (mine.isEmpty() && descriptions.size() == 0)) return merge;
         if (!apply) {
@@ -3583,9 +3597,8 @@ public class Owner {
 
     /**
      * The names whose type is no longer as a proposal was filed on: each with
-     * `text`, the description proposed, `was`, the archive's then, and `c`, the
-     * archive's C then where that is to stay. What the archive says as proposed
-     * already has not moved.
+     * `text`, the description proposed, and `was`, the archive's then. What the
+     * archive says as proposed already has not moved.
      */
     private static java.util.List<String> movedShared(FileDataTypeManager shared, JsonObject descriptions) {
         java.util.List<String> moved = new java.util.ArrayList<>();
@@ -3595,9 +3608,7 @@ public class Owner {
             if (described == null) { moved.add(name); continue; }
             String now = said(described.getDescription());
             boolean text = now.equals(filed.get("was").getAsString().trim()) || now.equals(filed.get("text").getAsString().trim());
-            boolean c = !filed.has("c") || filed.get("c").getAsString().equals(
-                TypeText.describe(findAny(shared, name, twin(name))).getAsJsonObject().get("c").getAsString());
-            if (!text || !c) moved.add(name);
+            if (!text) moved.add(name);
         }
         return moved;
     }
@@ -3897,18 +3908,23 @@ public class Owner {
         }
         DataType theirs = exactly(there, name);
         if (theirs == null) theirs = there.get(0);
-        if (theirs instanceof ghidra.program.model.data.Enum sharedEnum
-            && here instanceof ghidra.program.model.data.Enum ownEnum) {
+        // An enum's typedef is its enum: replaced as a typedef, it would bring
+        // a second enum of the same tag along.
+        ghidra.program.model.data.Enum ownEnum = enumOf(here), sharedEnum = enumOf(theirs);
+        if (ownEnum != null && sharedEnum != null && (here == ownEnum) == (theirs == sharedEnum)
+            && (here == ownEnum || withoutConflictCopy(ownEnum.getName()).equals(withoutConflictCopy(sharedEnum.getName())))) {
             int merged = mergeEnum(ownEnum, sharedEnum);
             if (merged < 0 && take) {
                 // The author's correction, or an agreed proposal: this
                 // review's members take the shared enum's clashing ones'
                 // place; members no one disputes stay.
                 takeEnum(ownEnum, sharedEnum);
-                if (!merge.taken.contains(name)) merge.taken.add(name);
-                merge.origins.put(name, originOf(origins, name));
                 merge.written = true;
-                recordOrigin(origins, name, module, merge.libraries.get(name));
+                for (String each : new java.util.TreeSet<>(java.util.List.of(name, withoutConflictCopy(ownEnum.getName())))) {
+                    if (!merge.taken.contains(each)) merge.taken.add(each);
+                    merge.origins.put(each, originOf(origins, each));
+                    recordOrigin(origins, each, module, merge.libraries.get(each));
+                }
                 return true;
             }
             if (merged < 0) { recordConflict(merge, origins, name); return false; }
@@ -3937,7 +3953,7 @@ public class Owner {
             if (take && replaceable(here, theirs)) {
                 if (!merge.taken.contains(name)) merge.taken.add(name);
                 merge.origins.put(name, originOf(origins, name));
-                replaceShared(shared, theirs, here);
+                replaceKeeping(shared, theirs, here, false);
                 merge.written = true;
                 recordOrigin(origins, name, module, merge.libraries.get(name));
                 return true;
@@ -4532,6 +4548,17 @@ public class Owner {
         return changed;
     }
 
+    /** Whether both are an enum of one length, or a typedef of one of the same name, and `type` has every member of `copy`. */
+    private static boolean holdsEnum(DataType type, DataType copy) {
+        ghidra.program.model.data.Enum held = enumOf(type), read = enumOf(copy);
+        if (held == null || read == null || (type == held) != (copy == read) || held.getLength() != read.getLength()) return false;
+        if (type != held && !withoutConflictCopy(held.getName()).equals(withoutConflictCopy(read.getName()))) return false;
+        for (String name : read.getNames()) {
+            if (!held.contains(name) || held.getValue(name) != read.getValue(name)) return false;
+        }
+        return true;
+    }
+
     private static boolean repairConflictNamesOnce(FileDataTypeManager shared) {
         boolean changed = foldFunctionWrappers(shared);
         // Taken from the listing: `findDataTypes` reads past the suffix, so
@@ -4551,7 +4578,10 @@ public class Owner {
             if (twin == null) continue;
             // The same type, or a typedef that only renames the twin function:
             // either way the twin takes its uses.
-            boolean same = sameShapeIgnoringComments(twin, copy)
+            // An enum the twin holds whole is it too: the archive's keeps the
+            // members a review has not, and a structure taken from that review
+            // brings the review's enum along.
+            boolean same = sameShapeIgnoringComments(twin, copy) || holdsEnum(twin, copy)
                 || (namesItsFunction(copy) && sameShapeIgnoringComments(
                         twin, ((ghidra.program.model.data.TypeDef) copy).getBaseDataType()));
             // A function definition's copy nothing in the archive points to
@@ -4723,9 +4753,20 @@ public class Owner {
         return type == null ? "void" : withoutConflictCopy(type.getName());
     }
 
-    /** The shared type made to say what this module's does, comments taken out included. */
-    private static void takeWhole(FileDataTypeManager shared, String name, DataType ours) throws Exception {
+    /** The shared type made to say what this module's does, comments taken out included — unless `keep`. */
+    private static void takeWhole(FileDataTypeManager shared, String name, DataType ours, boolean keep) throws Exception {
         DataType theirs = sharedNamed(shared, name);
+        if (keep) {
+            // An enum's typedef is its enum, as in `mergeOne`.
+            ghidra.program.model.data.Enum there = enumOf(theirs), own = enumOf(ours);
+            if (there != null && own != null && there.getLength() == own.getLength() && (theirs == there) == (ours == own)
+                && (theirs == there || withoutConflictCopy(own.getName()).equals(withoutConflictCopy(there.getName())))) {
+                takeEnum(own, there);
+            } else {
+                replaceKeeping(shared, theirs, ours, false);
+            }
+            return;
+        }
         if (theirs instanceof ghidra.program.model.data.Enum there && ours instanceof ghidra.program.model.data.Enum own
             && there.getLength() == own.getLength()) {
             for (String member : there.getNames()) there.remove(member);
@@ -4801,7 +4842,7 @@ public class Owner {
         for (String name : order) {
             merge.taken.add(name);
             merge.origins.put(name, originOf(origins, name));
-            if (!wholeText(all.get(name)).equals(wholeText(sharedNamed(shared, name)))) takeWhole(shared, name, all.get(name));
+            if (!wholeText(all.get(name)).equals(wholeText(sharedNamed(shared, name)))) takeWhole(shared, name, all.get(name), merge.keep.contains(name));
             recordOrigin(origins, name, module, merge.libraries.get(name));
         }
         for (String name : new java.util.ArrayList<>(missing)) {
@@ -4962,14 +5003,30 @@ public class Owner {
      * only adds; a module that never wrote a comment does not erase one.
      */
     private static void amendShared(FileDataTypeManager shared, DataType theirs, DataType ours) throws Exception {
+        replaceKeeping(shared, theirs, ours, true);
+    }
+
+    /**
+     * The shared type replaced by this review's, with the archive's description
+     * and the comment of every field that stays where this review has none
+     * (§16.1 L2). A field is told by its name, or else, renamed, by a name new
+     * to the type in its place — of a union, whose members share one, on a
+     * member of the same type; with `places`, the layout being the same, by its
+     * place alone.
+     */
+    private static void replaceKeeping(FileDataTypeManager shared, DataType theirs, DataType ours, boolean places) throws Exception {
         DataType theirBase = theirs instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
             ? def.getBaseDataType() : theirs;
         java.util.Map<String, String> comments = new java.util.HashMap<>();
         if (theirBase instanceof ghidra.program.model.data.Composite composite) {
+            DataType ownBase = ours instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
+                ? def.getBaseDataType() : ours;
+            if (ownBase instanceof ghidra.program.model.data.Composite own) commentsOfRenamed(composite, own, comments);
             for (ghidra.program.model.data.DataTypeComponent component : composite.getDefinedComponents()) {
                 String comment = component.getComment();
                 if (comment != null && !comment.isEmpty()) {
-                    comments.put(component.getOffset() + ":" + component.getLength(), comment);
+                    if (component.getFieldName() != null) comments.put(component.getFieldName(), comment);
+                    if (places) comments.put(component.getOffset() + ":" + component.getLength(), comment);
                 }
             }
         }
@@ -4983,7 +5040,8 @@ public class Owner {
             ? def.getBaseDataType() : now;
         if (base instanceof ghidra.program.model.data.Composite composite) {
             for (ghidra.program.model.data.DataTypeComponent component : composite.getDefinedComponents()) {
-                String kept = comments.get(component.getOffset() + ":" + component.getLength());
+                String kept = component.getFieldName() == null ? null : comments.get(component.getFieldName());
+                if (kept == null && places) kept = comments.get(component.getOffset() + ":" + component.getLength());
                 String comment = component.getComment();
                 if (kept != null && (comment == null || comment.isEmpty())) component.setComment(kept);
             }
@@ -4992,6 +5050,32 @@ public class Owner {
         if (description != null && !description.isEmpty() && (said == null || said.isEmpty())) {
             try { base.setDescription(description); } catch (Exception refused) { /* a type that keeps none */ }
         }
+    }
+
+    /** The comments of `theirs` whose field `ours` holds under a new name, by that name. */
+    private static void commentsOfRenamed(ghidra.program.model.data.Composite theirs, ghidra.program.model.data.Composite ours,
+                                          java.util.Map<String, String> comments) {
+        java.util.Set<String> before = new java.util.HashSet<>(), names = new java.util.HashSet<>();
+        for (ghidra.program.model.data.DataTypeComponent field : theirs.getDefinedComponents()) before.add(field.getFieldName());
+        java.util.List<ghidra.program.model.data.DataTypeComponent> fresh = new java.util.ArrayList<>();
+        for (ghidra.program.model.data.DataTypeComponent field : ours.getDefinedComponents()) {
+            names.add(field.getFieldName());
+            if (!placeholderField(field.getFieldName()) && !before.contains(field.getFieldName())) fresh.add(field);
+        }
+        boolean union = theirs instanceof ghidra.program.model.data.Union || ours instanceof ghidra.program.model.data.Union;
+        for (ghidra.program.model.data.DataTypeComponent field : theirs.getDefinedComponents()) {
+            if (field.getFieldName() == null || names.contains(field.getFieldName())) continue;
+            for (ghidra.program.model.data.DataTypeComponent heir : fresh) {
+                if (union ? !memberText(heir.getDataType()).equals(memberText(field.getDataType())) : firstBit(heir) != firstBit(field)) continue;
+                if (field.getComment() != null && !field.getComment().isEmpty()) comments.put(heir.getFieldName(), field.getComment());
+                fresh.remove(heir);
+                break;
+            }
+        }
+    }
+
+    private static int firstBit(ghidra.program.model.data.DataTypeComponent field) {
+        return field.getOffset() * 8 + (field.getDataType() instanceof ghidra.program.model.data.BitFieldDataType bits ? bits.getBitOffset() : 0);
     }
 
     private static void replaceShared(FileDataTypeManager shared, DataType theirs, DataType ours) throws Exception {
@@ -5320,22 +5404,33 @@ public class Owner {
      * number of changes, or -1 for a conflict.
      */
     /**
-     * A taken enum: every shared member that clashes with this review's —
-     * the same name at another value, or this review's value under a name
-     * this review has not — goes, and this review's members, comments and
-     * description take their place. A member only the shared enum has, at a
-     * value this review does not use, stays: another module wrote it.
+     * A taken enum: this review's members take the place of the shared ones
+     * they succeed — the one of the same name, or else one of the same value
+     * that is no other member's successor — and with it the comment of each
+     * where this review has none. A shared member without a successor stays: no
+     * proposal takes one out by leaving it out (§16.1 L2).
      */
     static void takeEnum(ghidra.program.model.data.Enum own, ghidra.program.model.data.Enum shared) {
+        java.util.Map<String, String> comments = new java.util.HashMap<>();
+        java.util.Set<String> used = new java.util.HashSet<>();
         for (String name : shared.getNames()) {
-            long value = shared.getValue(name);
-            boolean clashes = own.contains(name) ? own.getValue(name) != value : own.contains(value);
-            if (clashes) shared.remove(name);
+            if (!own.contains(name)) continue;
+            used.add(name);
+            comments.put(name, said(shared.getComment(name)));
+        }
+        for (String name : shared.getNames()) {
+            if (own.contains(name)) continue;
+            for (String heir : own.getNames(shared.getValue(name))) {
+                if (!used.add(heir)) continue;
+                comments.put(heir, said(shared.getComment(name)));
+                shared.remove(name);
+                break;
+            }
         }
         for (String name : own.getNames()) {
-            String comment = own.getComment(name);
+            String comment = said(own.getComment(name));
             if (shared.contains(name)) shared.remove(name);
-            shared.add(name, own.getValue(name), comment == null ? "" : comment);
+            shared.add(name, own.getValue(name), comment.isEmpty() ? comments.getOrDefault(name, "") : comment);
         }
         String description = own.getDescription();
         if (description != null && !description.isEmpty()) shared.setDescription(description);

@@ -167,7 +167,9 @@ extension GhidraHost {
                 return try kept.told()
             }
             _ = try await release(module, by: by, holder: holder, discard: true)
-            let answer = try Self.encode(PublishAnswer(nil))
+            var told = PublishAnswer(nil)
+            told.proposalsWaiting = await waitingOrNil(module)
+            let answer = try Self.encode(told)
             // The lease is gone with it: a repeat would hear only that.
             if Self.callerGone?() == true {
                 keptAnswers[key] = KeptAnswer(call: .discard, result: .success(answer), planned: begun, ended: Date())
@@ -177,13 +179,20 @@ extension GhidraHost {
         return try await clientWork(module, .done(by: by), holder: holder) {
             let given = try await self.giveBack(module, by: by, holder: holder)
             if given.publication != nil { await stored() }
-            return try Self.workAnswer(given.publication, unpublished: given.unpublished, keptInWork: given.unpublished > 0)
+            return try Self.workAnswer(given.publication, unpublished: given.unpublished, keptInWork: given.unpublished > 0,
+                                       waiting: await self.waitingOrNil(module))
         }
     }
 
+    private func waitingOrNil(_ module: SHA256Digest) async -> [WaitingProposal]? {
+        let waiting = await proposalsWaiting(module)
+        return waiting.isEmpty ? nil : waiting
+    }
+
     private static func workAnswer(_ publication: Publication?, unpublished: Int? = nil,
-                                   keptInWork: Bool = false) throws -> WorkAnswer {
+                                   keptInWork: Bool = false, waiting: [WaitingProposal]? = nil) throws -> WorkAnswer {
         var answer = PublishAnswer(publication)
+        answer.proposalsWaiting = waiting
         let left = unpublished ?? publication?.unpublishedWrites ?? 0
         if keptInWork, let open = publication?.unfinished, open.holdsWrites {
             answer.keptInWork = "the revision is stored, and the module's project has not followed it yet "

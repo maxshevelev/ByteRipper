@@ -128,7 +128,9 @@ extension GhidraHost {
         let lease = try await take(module, holder: holder)
         try await settleWrites(module)
         try requireSameLease(module, lease, lossAllowed: true)
-        let data = try JSONEncoder().encode(lease)
+        let waiting = await proposalsWaiting(module)
+        var data = try JSONEncoder().encode(lease)
+        if !waiting.isEmpty { data = Self.merging(data, ["proposals_waiting": try Self.plain(waiting)]) }
         let open = try losses(module).filter { $0.told?.answered != true }
         guard !open.isEmpty, var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return data }
         object["writes_lost"] = try Self.shown(open.map(\.loss))

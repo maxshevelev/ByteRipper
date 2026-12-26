@@ -26,6 +26,8 @@ extension GhidraHost {
         var staleLinks: [StaleLink]
         /// Whether the module's writes were kept out while it was read.
         var held: Bool
+        /// Agreed proposals closed since the refresh, or in a dry run to be.
+        var closed: Set<String> = []
     }
 
     /// What a publish would store and why it would not. A plan with a refusal
@@ -87,12 +89,13 @@ extension GhidraHost {
     /// The program and everything said of it, changing nothing. Only the
     /// module's holder keeps the writes out: anyone else's dry run reads a
     /// program its holder goes on writing, and its answer says so.
-    private func snapshot(_ module: SHA256Digest, port: Int, holding: Bool, by: String?) async throws -> PublishSnapshot {
-        guard holding else { return try await read(module, port: port, held: false, by: by) }
-        return try await holdingWrites(module) { try await read(module, port: port, held: true, by: by) }
+    private func snapshot(_ module: SHA256Digest, port: Int, holding: Bool, by: String?, settled: LibrarySettlement) async throws -> PublishSnapshot {
+        guard holding else { return try await read(module, port: port, held: false, by: by, settled: settled) }
+        return try await holdingWrites(module) { try await read(module, port: port, held: true, by: by, settled: settled) }
     }
 
-    private func read(_ module: SHA256Digest, port: Int, held: Bool, by: String?) async throws -> PublishSnapshot {
+    private func read(_ module: SHA256Digest, port: Int, held: Bool, by: String?,
+                      settled: LibrarySettlement) async throws -> PublishSnapshot {
         // The export only: the review's types are merged by the decision below.
         let (raw, headers) = try await Self.call(port, "POST", "/v1/publish?dry_run=1&for_publish=1", timeout: 3600)
         await Self.readings?.ended("export")
@@ -102,16 +105,21 @@ extension GhidraHost {
             throw GhidraHostError(.owner, "the owner's artifact is not a JSON object")
         }
         let language = (artifact["program"] as? [String: Any])?["language"] as? String ?? "unknown"
-        let types = writer.keepsTypeArchives && reviewed ? try await decideTypes(module, language: language, by: by) : nil
+        let offer = try await Self.call(port, "GET", "/v1/library").data
+        let dry = Self.rehearsal != nil || !held
+        let entries = reviewed ? try await settleEntries(module, raw: raw, offer: offer, settled: settled, dry: dry) : SettledProposals()
+        var types = writer.keepsTypeArchives && reviewed
+            ? try await decideTypes(module, language: language, by: by, except: entries.closed) : nil
+        if dry { types?.warnings.insert(contentsOf: entries.warnings.map(\.text), at: 0) }
         await Self.readings?.ended("types")
         var seen = PublishSnapshot(
             raw: raw, document: try await Self.call(port, "GET", "/v1/review").data,
             description: try await Self.call(port, "GET", "/v1/review/description").data,
-            offer: try await Self.call(port, "GET", "/v1/library").data,
+            offer: offer,
             facts: reviewed ? try await Self.ask(port, OwnerCalls.facts, .init(constantsOf: [])) : nil,
             reviewed: reviewed, typeConflicts: list("x-owner-type-conflicts"), typeConflictsTaken: list("x-owner-type-taken"),
             typeConflictOrigins: Self.typeOrigins(headers["x-owner-type-origins"]), types: types,
-            staleLinks: await staleLinks(port: port), held: held)
+            staleLinks: await staleLinks(port: port), held: held, closed: entries.closed)
         await Self.readings?.ended("offers and facts")
         // The module still held. The export saved the program before it read
         // it, so the disk holds every write this number counts: an owner that
@@ -129,7 +137,7 @@ extension GhidraHost {
                      settled: LibrarySettlement, holding: Bool) async throws -> PublishPlan {
         let draft = store.drafting()
         return try await Self.$draft.withValue(draft) {
-            let seen = try await snapshot(module, port: record.port, holding: holding, by: by)
+            let seen = try await snapshot(module, port: record.port, holding: holding, by: by, settled: settled)
             return try await plan(module, seen, draft: draft, by: by, entryReasons: entryReasons, settled: settled)
         }
     }
@@ -157,7 +165,14 @@ extension GhidraHost {
         var take = LibraryTake.none.with(entryReasons: entryReasons)
         var agreed: [String] = [], ownEntries: [String] = []
         var blocking: [String: [String]] = [:]
-        if let found = try await agreedLibraryTake(module, raw: seen.raw, offer: offer.proposals, reviewed: seen.reviewed) {
+        // One whose types stay out leaves its entries out too: it is applied whole.
+        var out = seen.closed
+        // A refused decision names no proposal: it says nothing of the entries.
+        if let types = seen.types, types.refusal == nil {
+            out.formUnion(await agreedOpen(module).filter { !$0.names.isEmpty && !types.proposals.contains($0.id) }.map(\.id))
+        }
+        if let found = try await agreedLibraryTake(module, raw: seen.raw, offer: offer.proposals, reviewed: seen.reviewed,
+                                                   except: out) {
             take = LibraryTake.these(found.reasons).with(entryReasons: entryReasons)
             agreed = found.proposals
         } else if let own = try await originLibraryTake(module, raw: seen.raw, offer: offer.proposals, reviewed: seen.reviewed) {
@@ -185,7 +200,9 @@ extension GhidraHost {
             boards = try await boardTypesOffered(offered, would: would, types: seen.types, artifact: artifact, bits: Self.typeGroup(state))
             libraryRefusal = Self.offerRefusal(offer.shortfalls, would: would, more: boards.refused)
         }
-        libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) }
+        // Why an agreed proposal does not cover an entry; a types' refusal says its own.
+        let heldBack = seen.types?.refusal == nil ? seen.types?.warnings ?? [] : []
+        libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) + heldBack.map { "; " + $0 }.joined() }
 
         await Self.readings?.ended("registry's answer")
         let program = artifact["program"] as? [String: Any] ?? [:]
@@ -421,25 +438,33 @@ extension GhidraHost {
                                holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
         let settled = await settleFirst(module, port: record.port)
+        proposalClosings[module] = nil
+        defer { proposalClosings[module] = nil }
         let refreshed = await refreshTaken(module)
         lastTakenRefresh[module] = (refreshed.adopted, refreshed.migration)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
-        for _ in 0..<4 {
-            var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
-                                             settled: settled.plan, holding: true)
-            if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
-            try await planned?()
-            if try await commit(&plan) {
-                made = plan
-                break
+        do {
+            for _ in 0..<4 {
+                var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
+                                                 settled: settled.plan, holding: true)
+                if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
+                try await planned?()
+                if try await commit(&plan) {
+                    made = plan
+                    break
+                }
             }
+            if made == nil {
+                throw GhidraHostError(.refused, "the registry was written again and again while this publish was decided, "
+                                      + "and nothing was stored. Publish again", status: 503)
+            }
+        } catch let refusal as GhidraHostError {
+            // A closing stays though the publish is refused, and is told with it.
+            throw refusal.adding((proposalClosings[module] ?? []).map(\.text))
         }
-        guard let plan = made else {
-            throw GhidraHostError(.refused, "the registry was written again and again while this publish was decided, "
-                                  + "and nothing was stored. Publish again", status: 503)
-        }
+        guard let plan = made else { throw GhidraHostError(.owner, "the publish stored nothing") }
         var journal = plan.journal
         try await mark(.files, in: &journal)
         guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the publish stored no analysis") }
@@ -453,7 +478,8 @@ extension GhidraHost {
                                       typeConflictsTaken: journal.typeConflictsTaken,
                                       typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
                                       staleLinks: await staleLinks(port: record.port))
-        publication.warnings = settled.warnings + refreshed.warnings + (journal.warnings ?? [])
+        let told = settled.warnings + (proposalClosings[module] ?? []) + refreshed.warnings
+        publication.warnings = told + (journal.warnings ?? []).filter { Self.isNew($0.text, after: told.map(\.text)) }
         publication.typesRefreshed = refreshed.updated
         publication.typesCameAlong = refreshed.updated.flatMap { $0.cameAlong ?? [] }
         publication.typesReturned = refreshed.returned
@@ -499,9 +525,14 @@ extension GhidraHost {
     /// Those its proposals concern told, then the journal gone: a stop between
     /// the two tells them twice rather than never.
     private func finish(_ journal: PublishJournal) async throws {
+        await noteApplied(by: journal)
+        try await store.removeJournal(id: journal.id)
+        toldApplied.subtract(journal.typeProposals ?? [])
+    }
+
+    func noteApplied(by journal: PublishJournal) async {
         await noteProposalsApplied(journal.typeProposals ?? [], module: journal.module, revision: journal.rev,
                                    version: journal.typesVersion?.version, relinked: journal.library?.relinked ?? [])
-        try await store.removeJournal(id: journal.id)
     }
 
     /// The module's stored publishes that its project has not followed, their

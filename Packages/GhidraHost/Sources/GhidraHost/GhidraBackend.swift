@@ -199,6 +199,9 @@ public struct PublishAnswer: Codable, Sendable {
     public var unpublishedWrites: Int?
     /// A done that could not give the module back, and what to do.
     public var keptInWork: String?
+    /// A done without a publish, or one that dropped the changes: the agreed
+    /// proposals that wait for the module's publish (TOOL_CONTRACTS §9.1).
+    public var proposalsWaiting: [GhidraHost.WaitingProposal]?
 
     public struct Gates: Codable, Sendable {
         public var recordsAnswered: RecordsGate?
@@ -272,6 +275,7 @@ public struct PublishAnswer: Codable, Sendable {
         case gates
         case unpublishedWrites = "unpublished_writes"
         case keptInWork = "kept_in_work"
+        case proposalsWaiting = "proposals_waiting"
     }
 }
 

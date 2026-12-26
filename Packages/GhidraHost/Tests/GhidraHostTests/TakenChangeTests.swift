@@ -21,6 +21,15 @@ final class TakenChangeTests: XCTestCase {
         try GhidraHost.takenChange(texts: texts ?? [:], hasC: texts != nil, description: one, descriptions: given, there: there)
     }
 
+    /// The type an agreed proposal is closed over as changed since.
+    private func changed(_ proposal: TypeProposalBook.Proposal, _ there: [String: GhidraHost.SharedDefinition]) -> String? {
+        var facts = GhidraHost.fateFacts(proposal)
+        facts.whole = true
+        guard case .changedSince(let name) = ProposalFate.decide(facts, .init(
+            archive: there.mapValues(\.c), descriptions: there.mapValues(\.description))) else { return nil }
+        return name
+    }
+
     private func refused(_ words: String, status: Int = 409, line: UInt = #line,
                          _ body: () throws -> GhidraHost.TakenChange) {
         XCTAssertThrowsError(try body(), line: line) { error in
@@ -56,6 +65,26 @@ final class TakenChangeTests: XCTestCase {
     func testATypeATakeRefusedForAnotherBoardIsProposed() throws {
         XCTAssertEqual(try change(say: ["KEPT_OUT": "The chip's."]).describedOnly, ["KEPT_OUT"])
         XCTAssertEqual(try change(["KEPT_OUT": "plain"]).moduleC, ["KEPT_OUT": "plain"])
+    }
+
+    private func filing(_ c: String, over archive: String) throws -> GhidraHost.TakenChange {
+        try GhidraHost.takenChange(texts: ["T": c], hasC: true, description: nil, descriptions: [:],
+                                   there: ["T": .init(c: archive, description: "What T is.", describedOn: "T")])
+    }
+
+    func testAnEnumMemberLeftOutIsRefusedByName() throws {
+        let two = "enum T {\n    A = 0x1, // first\n    B = 0x2\n}"
+        refused("T: B") { try self.filing("enum T {\n    A = 0x2\n}", over: two) }
+        let made = try filing("enum T {\n    A = 0x1,\n    C = 0x2\n}", over: two)
+        XCTAssertEqual(made.moduleC["T"], "enum T {\n    A = 0x1, // first\n    C = 0x2\n}", "renamed, the comment kept")
+        XCTAssertEqual(made.kept, ["T": ["A", "description"]])
+        refused("nothing to propose") { try self.filing("enum T {\n    A = 0x1,\n    B = 0x2\n}", over: two) }
+    }
+
+    func testAFieldDroppedIsNamedForTheVoters() throws {
+        let made = try filing("struct T {\n    /* 0x00 */ UINT32 A;\n    /* 0x04 */ UINT8 Unknown04[4];\n}",
+                              over: "struct T {\n    /* 0x00 */ UINT32 A;\n    /* 0x04 */ UINT32 B;\n}")
+        XCTAssertEqual(made.fieldsGone, ["T": ["B"]])
     }
 
     func testWhatIsRefused() {
@@ -109,18 +138,16 @@ final class TakenChangeTests: XCTestCase {
             decided: nil, applied: nil)
         proposal.descriptions = made.descriptions
         proposal.sharedDescriptions = made.sharedDescriptions
-        XCTAssertNil(GhidraHost.movedSince(proposal, there: there))
+        XCTAssertNil(changed(proposal, there))
         var now = there
         now["ONE"]?.description = "Another's words."
-        XCTAssertEqual(GhidraHost.movedSince(proposal, there: now), "ONE")
-        XCTAssertNil(GhidraHost.filedDescriptions(proposal, onlyDescribed: false)["ONE"]?["c"], "its C is to change")
-        XCTAssertTrue(GhidraHost.filedDescriptions(proposal, onlyDescribed: true).isEmpty)
+        XCTAssertEqual(changed(proposal, now), "ONE")
+        XCTAssertTrue(GhidraHost.filedDescriptions(proposal).isEmpty, "it goes with its C")
         var early = proposal
         early.sharedDescriptions = nil
-        XCTAssertNil(GhidraHost.movedSince(early, there: now), "filed before the old text was kept: not closed for that")
+        XCTAssertNil(changed(early, now), "filed before the old text was kept: not closed for that")
         proposal.describedOnly = ["ONE"]
-        XCTAssertEqual(GhidraHost.filedDescriptions(proposal, onlyDescribed: false)["ONE"]?["c"], "one", "compared first")
-        XCTAssertNil(GhidraHost.filedDescriptions(proposal, onlyDescribed: true)["ONE"]?["c"], "and not again at the write")
+        XCTAssertEqual(GhidraHost.filedDescriptions(proposal)["ONE"], ["text": "What one is.", "was": "Old one."])
     }
 
     func testACommentWrittenSinceStaysUnlessTheProposalChangedItToo() {
@@ -181,12 +208,12 @@ final class TakenChangeTests: XCTestCase {
         XCTAssertEqual(shown["descriptions"] as? [String: String], ["TWO": "What two is."])
         XCTAssertEqual(shown["shared_descriptions"] as? [String: String], ["TWO": ""])
 
-        XCTAssertNil(GhidraHost.movedSince(proposal, there: there))
+        XCTAssertNil(changed(proposal, there))
         var now = there
         now["TWO"]?.description = "Another's words."
-        XCTAssertEqual(GhidraHost.movedSince(proposal, there: now), "TWO", "a newer description is not overwritten")
+        XCTAssertEqual(changed(proposal, now), "TWO", "a newer description is not overwritten")
         now["TWO"]?.description = "What two is."
-        XCTAssertNil(GhidraHost.movedSince(proposal, there: now), "the archive has it already: a stopped publish goes on")
+        XCTAssertNil(changed(proposal, now), "the archive has it already: a stopped publish goes on")
 
         // The module takes back only what the proposal changed in it.
         _ = try await again.force(filed.id, agree: true, note: nil, by: "person")

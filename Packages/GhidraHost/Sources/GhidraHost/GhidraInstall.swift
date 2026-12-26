@@ -17,7 +17,7 @@ public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertib
 
     public let kind: Kind
     public let status: Int
-    public let message: String
+    public private(set) var message: String
     /// The rights a server's 403 names as lacking, by name — `ghidra.use` —
     /// so a client can say which without reading the sentence.
     public let rights: [String]
@@ -27,6 +27,14 @@ public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertib
     /// The names an owner's refusal lists as a field (a `taken_type`'s held
     /// types), for code to read instead of the sentence.
     public var names: [String] = []
+    /// The same refusal with more said after it.
+    func adding(_ more: [String]) -> GhidraHostError {
+        guard !more.isEmpty else { return self }
+        var error = self
+        error.message = ([message] + more).joined(separator: "; ")
+        return error
+    }
+
     /// A `taken_type` the writer's way may open (§16.1 L2).
     public var writersWay = false
     /// The revision a done stored before it was refused.

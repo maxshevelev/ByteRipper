@@ -343,6 +343,9 @@ final class Types {
     JsonObject check(JsonObject body) throws Exception {
         if (!says(body, "c")) throw new Owner.Failure(400, "invalid", "give the types' C as `c`");
         checking = true;
+        // What the C leaves out is told by the host, which compares it with the archive's.
+        boolean given = commentsAsGiven;
+        commentsAsGiven = true;
         try {
             checked.clear();
             define(body);
@@ -356,6 +359,7 @@ final class Types {
             return answer;
         } finally {
             checking = false;
+            commentsAsGiven = given;
         }
     }
 
