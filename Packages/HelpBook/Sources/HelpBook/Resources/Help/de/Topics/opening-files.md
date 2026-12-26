@@ -1,4 +1,4 @@
-@source-sha 590bb2badfbac3c92913da76ba63fdcde5ef7a62a58b476bcc0cf579a2b991b5
+@source-sha 46ae03c43b23c882af2f107482dc850514d6ee581212cad890aab9024771c2a7
 # Dateien öffnen: ein Bereich oder zwei
 
 > Ein Tab enthält zwei Dateibereiche. Eine Datei ist schlicht ein Editor; eine zweite Datei fügt den Vergleich hinzu. Bearbeiten geht in beiden Bereichen, so oder so.
@@ -15,7 +15,7 @@ Der zweite Bereich ist optional. Außer dem Vergleich selbst braucht nichts eine
 - **Ablage ▸ Öffnen…** (⌘O). Die Datei ersetzt den **aktiven** Bereich; einen zweiten Bereich legt der Befehl nicht von selbst an. Nur wenn beide Bereiche leer sind, füllen die ersten beiden gewählten Dateien sie. Was darüber hinaus gewählt ist, wird nicht geöffnet.
 - **Ablage ▸ Vergleichen mit…** (⌥⌘O) öffnet die Datei im anderen Bereich: im freien, sonst im nicht aktiven. So kommt die zweite Datei für den Vergleich hinzu. Bei **Ablage ▸ Benutzte Dokumente** wird die Zeile mit gedrückter ⌥-Taste zum selben Befehl.
 - **Ziehen und Ablegen.** Ziehen Sie eine Datei auf das Fenster; die Ablagebänder zeigen, wo sie abgelegt werden kann — diesen Bereich ersetzen, am Anfang oder am Ende anfügen, zum Vergleich öffnen oder in einem neuen Tab öffnen. Solange sich die Datei über dem Fenster befindet, sind alle Bänder halbtransparent sichtbar; das Band unter dem Zeiger ist hervorgehoben, und dort wird die Datei beim Loslassen abgelegt. Zwei Dateien auf einmal: die zweite wird im anderen Bereich geöffnet, sofern dieser frei ist. Über einem Tab ohne Dump — **Agent**, **Anmerkungen**, **Intel-CPUID-Suche**, **Analyseserver** — und über jedem Tab, solange darin ein [[topic:fragments|Fragment-Bereich]] geöffnet ist, gibt es nur eine Ablagefläche: Die Datei wird in einem neuen Tab geöffnet, zwei Dateien in den beiden Bereichen des neuen Tabs zum Vergleich.
-- **Ablage ▸ Benutzte Dokumente** — die Dumps, die Sie zuletzt offen hatten.
+- **Ablage ▸ Benutzte Dokumente** — die Dumps, die Sie zuletzt offen hatten. Ist ein Tab ohne Dump aktiv, wird die Datei in einem neuen Tab geöffnet.
 - **Aus dem Finder oder dem Dock** — ein Doppelklick oder **Öffnen mit** im Finder, wenn ByteRipper als Programm für die Endung eingetragen ist (siehe [[topic:settings|Einstellungen]]), oder Dateien, die auf das Programmsymbol im Dock gezogen werden. Eine Datei öffnet sich in einem neuen Fenster; ist sie bereits geöffnet, wird stattdessen ihr Fenster nach vorn geholt. Zwei Dateien öffnen sich in einem neuen Fenster nebeneinander, zum Vergleich. Von drei oder mehr Dateien werden die ersten zwei verglichen, die übrigen werden nicht geöffnet. Das neue Fenster ist so breit, wie sein Inhalt es braucht, und reicht weder unter die Menüleiste noch unter das Dock.
 - **Ablage ▸ Neue Datei** (⌘N) legt eine leere unbenannte Datei an — ein Ort, in den sich Bytes einsetzen lassen.
 

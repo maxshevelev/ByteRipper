@@ -71,20 +71,36 @@ extension CodeScreenState {
 
     /// The same screen for bytes that are not in a pane yet — a part being
     /// opened for the first time by a restore.
+    ///
+    /// During a restore, a server that did not answer once is not waited for
+    /// again (`ServerSilence`): what this Mac holds still opens.
     @MainActor
     func screen(bytes: [UInt8]) async -> Result<CodeScreen, CodeRestoreFailure> {
         guard let text = manifest.data(using: .utf8),
               let saved = try? JSONDecoder().decode(AnalysisManifest.self, from: text)
         else { return .failure(CodeRestoreFailure(reason: L("The saved description of the analysis could not be read."))) }
         let root = CodeAnalysisStore.root
+        let silence = ServerSilence.current
         let loaded = await Task.detached(priority: .userInitiated)
         { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact), CodeRestoreFailure> in
-            let store: ContentStore
+            var store: ContentStore
             do {
                 store = try ContentStore(root: root, create: false)
             } catch {
                 return .failure(CodeRestoreFailure(reason: L("The analysis store could not be opened: %1$@", String(describing: error)),
                                                    mayComeBack: true))
+            }
+            if let words = silence?.words { store.askNoServer(because: words) }
+            func read(_ manifest: AnalysisManifest) throws -> CodeArtifact {
+                do {
+                    return try store.artifactToShow(for: manifest)
+                } catch {
+                    if let silence, case .unreachable(let words)? = error as? RemoteStore.Failure {
+                        silence.words = words
+                        store.askNoServer(because: words)
+                    }
+                    throw error
+                }
             }
             // The analysis as the store holds it now: a review published
             // again while the session was closed is what the screen shows,
@@ -94,7 +110,7 @@ extension CodeScreenState {
             var failure: Error?
             for manifest in [current, saved].compactMap({ $0 }) {
                 do {
-                    found = (manifest, try store.artifactToShow(for: manifest))
+                    found = (manifest, try read(manifest))
                     break
                 } catch {
                     failure = error
@@ -109,7 +125,7 @@ extension CodeScreenState {
             // A later revision published through a newer exporter sits under
             // another recipe; the screen follows its reading there.
             let latest = index.latestReading(of: manifest)
-            if latest != manifest, let later = try? store.artifactToShow(for: latest) {
+            if latest != manifest, let later = try? read(latest) {
                 (manifest, artifact) = (latest, later)
             }
             return .success((manifest, artifact))
@@ -139,5 +155,33 @@ extension CodeScreenState {
     private static func isNoAnswer(_ error: Error) -> Bool {
         if case .unreachable? = error as? RemoteStore.Failure { return true }
         return false
+    }
+}
+
+/// Whether the analysis server has failed to answer during one restore. Each
+/// panel would otherwise wait for it anew, with the app held meanwhile.
+final class ServerSilence: @unchecked Sendable {
+    /// Set by the restore around its work; nil everywhere else.
+    @TaskLocal static var current: ServerSilence?
+
+    private let lock = NSLock()
+    private var why: String?
+    /// Why it did not answer, in the words of the first failure.
+    var words: String? {
+        get { lock.withLock { why } }
+        set { lock.withLock { why = why ?? newValue } }
+    }
+}
+
+private extension ContentStore {
+    /// This store reads what it holds, and says of the rest what the server's
+    /// silence said, at once.
+    mutating func askNoServer(because words: String) {
+        let failure = RemoteStore.Failure.unreachable(words)
+        if objectSource != nil { objectSource = { _ in throw failure } }
+        if partSource != nil {
+            partSource = PartSource(root: { _ in throw failure }, files: { _ in throw failure },
+                                    index: { _, _ in throw failure })
+        }
     }
 }

@@ -164,8 +164,8 @@ At restore the kept content is read back off the main thread too
 (`ContentKeeper.readBack`): before the parts, every log is read and checked by
 its chained hash and every base by its own, all at once, and a document's
 whole content rebuilt; the untitled documents open after that, before any
-part, which may come out of one of them. The same sheet as for the files'
-check shows how far it has got. Content whose kept history no longer leads
+part, which may come out of one of them. The window over the restore
+(`RestoreProgressWindow`) shows how far it has got. Content whose kept history no longer leads
 back comes back without it, and the restore warning says so
 (`RestoreIssue.historyLost`).
 
@@ -187,10 +187,10 @@ back comes back without it, and the restore warning says so
     hash is then the one read of the whole file, in the background.
   - At open, checked in the second pass of the restore, before anything is
     laid over and before any part is taken out of it; all such files at
-    once, off the main thread (`WorkspaceRestorer.settleKeptFiles`). From
-    256 MB to read on, each window with such a file shows a sheet with the
-    check's progress and no Cancel — cancelling could only mean dropping the
-    kept work — and nothing in it is edited before the changes are on.
+    once, off the main thread (`WorkspaceRestorer.settleKeptContent`). The
+    window over the restore shows the check's progress and has no Cancel —
+    cancelling could only mean dropping the kept work — and nothing is edited
+    before the changes are on.
   - A file whose date moved but whose hash matches (copied, touched) keeps its
     changes, and everything measured on it. Other bytes under the same date
     are a changed file. A workspace written without the hash falls back to

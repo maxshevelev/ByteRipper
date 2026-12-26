@@ -19,7 +19,8 @@ final class OpenRecentMenuController: NSObject, NSMenuDelegate {
     /// A row carries its path in `representedObject` and no target, so the
     /// click travels the responder chain to the key window's
     /// `MainViewController` like every other File-menu command — the same
-    /// convention the bar's other rows follow.
+    /// convention the bar's other rows follow. From a tab without one it
+    /// reaches the app delegate, which opens the file in a new tab.
     func populate(_ menu: NSMenu) {
         menu.removeAllItems()
         for path in RecentFilesStore.recent {

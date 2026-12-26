@@ -225,6 +225,16 @@ At launch, before the first empty window would be made:
    which nothing could be opened is closed rather than left empty; with
    nothing opened anywhere, the launch makes its one empty window. The
    recorder is paused for the whole restore.
+   Over all of it stands one window, modal to the app
+   (`RestoreProgressWindow`): the app's icon, the steps, the document being
+   opened and a bar. It is there for every restore, a launch's or a
+   project's, and goes by itself; only then is the app free, and only then
+   comes the warning of step 6. It offers no Cancel, but the app can be quit
+   under it; the workspace on disk is then the one that was being restored,
+   and an edit an agent made in those seconds is lost.
+   An analysis server that does not answer is waited for once: the code
+   panels after that open from what this Mac holds, or not (`ServerSilence`).
+   A project opened from the Finder meanwhile waits for the restore.
 6. **One warning after everything is open**, if anything was skipped or reset:
    a sheet on the key window listing the missing files and the files that
    changed on disk, saying what was not restored for each. Nothing to report,

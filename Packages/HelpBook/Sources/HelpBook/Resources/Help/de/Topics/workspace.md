@@ -1,4 +1,4 @@
-@source-sha 42a16c6d55f1679b076e501d75ded15ad95b5ec9bf66c32ea19429fc65377245
+@source-sha 32d7961f410290d48c5753426975d53e717436d455d114d40d1925a83e6154c9
 # Der Arbeitsbereich
 
 > Bei eingeschalteter Einstellung öffnet ByteRipper beim Start, was beim Beenden geöffnet war.
@@ -34,7 +34,9 @@ Der Arbeitsbereich liegt in `~/Library/Application Support/ByteRipper/Workspace`
 
 ## Geänderte und fehlende Dateien
 
-Beim Start wird jede Datei mit der Größe und dem Änderungsdatum verglichen, die sie hatte, als der Arbeitsbereich geschrieben wurde. Eine Datei, über der ungesicherte Änderungen aufbewahrt werden, wird zusätzlich nach ihrem Inhalt verglichen (SHA-256): Ein Kopieren oder eine Datensicherung ändert das Datum einer Datei, ohne ein Byte zu ändern. Eine Datei, bei der sich nur das Datum geändert hat, behält daher ihre Änderungen, und eine Datei mit anderen Bytes gilt als geändert, auch wenn ihr Datum gleich geblieben ist. Das Lesen einer Datei von mehreren Gigabyte dauert einige Sekunden, ebenso das Zurücklesen eines langen Verlaufs, der für sie aufbewahrt wird; währenddessen zeigt ihr Fenster den Fortschritt der Arbeit und lässt sich nicht bearbeiten, denn die Änderungen werden erst auf die Datei gelegt, wenn sie geprüft ist.
+Beim Start wird jede Datei mit der Größe und dem Änderungsdatum verglichen, die sie hatte, als der Arbeitsbereich geschrieben wurde. Eine Datei, über der ungesicherte Änderungen aufbewahrt werden, wird zusätzlich nach ihrem Inhalt verglichen (SHA-256): Ein Kopieren oder eine Datensicherung ändert das Datum einer Datei, ohne ein Byte zu ändern. Eine Datei, bei der sich nur das Datum geändert hat, behält daher ihre Änderungen, und eine Datei mit anderen Bytes gilt als geändert, auch wenn ihr Datum gleich geblieben ist. Das Lesen einer Datei von mehreren Gigabyte dauert einige Sekunden, ebenso das Zurücklesen eines langen Verlaufs, der für sie aufbewahrt wird.
+
+Bis alles wiederhergestellt ist, zeigt ein Fenster über dem Programm den aktuellen Schritt, das gerade geöffnete Dokument und den Fortschritt. Das Programm lässt sich so lange nicht bedienen. Das Fenster schließt sich von selbst.
 
 - Eine Datei, die nicht mehr unter ihrem Pfad liegt, wird nicht geöffnet.
 - Eine geänderte Datei wird geöffnet. Ist sie kürzer geworden, gehen Cursor und Bildschirm auf ihre letzte Adresse, und Lesezeichen hinter ihrem Ende werden entfernt. Ihre ungesicherten Änderungen, ihre Segmente, ihre Teile und der Zustand ihres Werkzeugbereichs werden nicht wiederhergestellt: Sie beziehen sich auf andere Bytes und würden auf falsche Stellen zeigen.

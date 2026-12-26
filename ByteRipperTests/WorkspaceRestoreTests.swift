@@ -1577,22 +1577,172 @@ final class WorkspaceRestoreTests: XCTestCase {
         XCTAssertEqual(hash(), try FileDigest.sha256(of: file).hex)
     }
 
-    /// Checking a file the changes are laid over shows its progress on the
-    /// window when there is enough to read; the sheet goes once the changes
-    /// are on.
-    func testTheCheckShowsItsProgressAndGoesWhenDone() async throws {
-        let (_, tab, folderURL, expected) = try await keptFileWorkspace()
-        let threshold = WorkspaceRestorer.progressThreshold
-        WorkspaceRestorer.progressThreshold = 0
-        addTeardownBlock { await MainActor.run { WorkspaceRestorer.progressThreshold = threshold } }
+    /// A restore says what it is doing: its steps in order, the file it
+    /// opens and checks, and each step done to its end.
+    func testARestoreReportsItsStepsAndWhatItOpens() async throws {
+        let (file, tab, folderURL, expected) = try await keptFileWorkspace()
         let target = shownWindow().mainViewController
-        let issues = await restore([(tab, target)], keeper: ContentKeeper(folder: WorkspaceFolder(url: folderURL)))
-        XCTAssertEqual(issues, [])
-        XCTAssertEqual(try target.windowModel.pane1.document?.read(at: 0, length: 0x200), expected)
-        for _ in 0..<100 where !(target.presentedViewControllers ?? []).isEmpty {
-            try await Task.sleep(nanoseconds: 20_000_000)
+        let restorer = WorkspaceRestorer(keeper: ContentKeeper(folder: WorkspaceFolder(url: folderURL)))
+        var steps: [RestoreProgress.Step] = []
+        var items: Set<String> = []
+        restorer.progress.onChange = {
+            if steps.last != restorer.progress.step { steps.append(restorer.progress.step) }
+            items.insert(restorer.progress.item)
         }
-        XCTAssertEqual(target.presentedViewControllers ?? [], [], "no sheet is left behind")
+        restorer.progress.begin(.files, total: 1)
+        restorer.openFiles(of: tab, in: target)
+        restorer.progress.advance()
+        XCTAssertEqual(restorer.progress.fraction, 1)
+        await restorer.openParts()
+        XCTAssertEqual(restorer.issues, [])
+        XCTAssertEqual(try target.windowModel.pane1.document?.read(at: 0, length: 0x200), expected)
+        XCTAssertEqual(steps, [.files, .changes, .parts])
+        XCTAssertTrue(items.contains(file.lastPathComponent), "\(items)")
+        XCTAssertEqual(restorer.progress.fraction, 1, "every tab, part and panel counted once")
+    }
+
+    /// A server that did not answer is asked once in a restore, for the
+    /// analysis itself and for a later revision of one this Mac holds.
+    func testARestoreAsksASilentServerOnce() async throws {
+        final class Calls: @unchecked Sendable {
+            private let lock = NSLock()
+            private var made = 0
+            var count: Int { lock.withLock { made } }
+            func add() { lock.withLock { made += 1 } }
+        }
+        let codeBytes = [UInt8](repeating: 0x91, count: 0x100)
+        func artifactData(_ name: String) -> Data {
+            Data(#"{"script_version":2,"ghidra":"12.1.2","functions":[{"entry":"0x0","name":"\#(name)","c":"return 0;","instructions":[{"address":"0x0","bytes":"90","mnemonic":"NOP","text":"NOP"}]}]}"#.utf8)
+        }
+        let storeRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CodeSilentStore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: storeRoot, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: storeRoot) }
+        let store = try ContentStore(root: storeRoot)
+        let module = ModuleIdentity(sha256: SHA256Digest(data: Data(codeBytes)), size: codeBytes.count,
+                                    name: "CpuPei", kind: "TE", language: "x86:LE:32:default", imageBase: "0x0")
+        func put(_ name: String, exporter: Int, rev: Int) throws -> AnalysisManifest {
+            try store.putAnalysis(module: module,
+                                  recipe: AnalysisRecipe(id: "code-v\(exporter)-ghidra-12.1.2", exporter: exporter,
+                                                         ghidra: "12.1.2", script: "ExportCode.java"),
+                                  artifact: artifactData(name), reading: AnalysisReading(project: "p", rev: rev))
+        }
+        func remove(_ manifest: AnalysisManifest) throws {
+            let name = manifest.artifact.sha256.hex
+            let files = FileManager.default.enumerator(at: storeRoot, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.lastPathComponent.hasPrefix(name) } ?? []
+            XCTAssertFalse(files.isEmpty)
+            for file in files { try FileManager.default.removeItem(at: file) }
+        }
+        let first = try put("entry", exporter: 2, rev: 1)
+        let screen = CodeScreen(manifest: first,
+                                artifact: try JSONDecoder().decode(CodeArtifact.self, from: artifactData("entry")),
+                                bytes: Data(codeBytes), selectedFunction: 0, selectedInstruction: 0, showsC: true)
+        let state = try XCTUnwrap(CodeScreenState(screen))
+        let previousRoot = UEFIToolModule.codeAnalysisRoot
+        UEFIToolModule.codeAnalysisRoot = storeRoot
+        let calls = Calls()
+        ContentStore.register(objectSource: { _ in
+            calls.add()
+            throw RemoteStore.Failure.unreachable("no answer")
+        }, forRoot: storeRoot)
+        addTeardownBlock {
+            UEFIToolModule.codeAnalysisRoot = previousRoot
+            ContentStore.register(objectSource: nil, forRoot: storeRoot)
+        }
+
+        // A later revision the mirror lists and does not hold: the one it holds opens.
+        try remove(try put("later", exporter: 3, rev: 2))
+        await ServerSilence.$current.withValue(ServerSilence()) {
+            for _ in 0..<2 {
+                guard case let .success(screen) = await state.screen(bytes: codeBytes) else {
+                    return XCTFail("what this Mac holds opens")
+                }
+                XCTAssertEqual(screen.artifact.functions.first?.name, "entry")
+            }
+        }
+        XCTAssertEqual(calls.count, 1, "the second screen did not ask")
+
+        // Nothing here: refused, and the panel may come back another time.
+        try remove(first)
+        await ServerSilence.$current.withValue(ServerSilence()) {
+            for _ in 0..<2 {
+                guard case let .failure(failure) = await state.screen(bytes: codeBytes) else {
+                    return XCTFail("nothing to show")
+                }
+                XCTAssertTrue(failure.mayComeBack)
+            }
+        }
+        XCTAssertEqual(calls.count, 2, "one more, for the whole of the second restore")
+    }
+
+    /// The window over the app holds it until it is closed, lets the main
+    /// queue go on meanwhile, and leaves the app free.
+    func testTheRestoreWindowHoldsTheAppAndLetsItGo() async throws {
+        let progress = RestoreProgress()
+        progress.begin(.files, total: 2)
+        let window = RestoreProgressWindow(title: "Restoring", progress: progress)
+        window.show()
+        window.holdTheApp()
+        for _ in 0..<200 where NSApp.modalWindow !== window.panel {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(NSApp.modalWindow === window.panel)
+        let size = window.panel.frame.size
+        progress.working(on: "dump.bin")
+        progress.advance()
+        XCTAssertEqual(progress.count, "1 of 2")
+        progress.begin(.windows)
+        window.panel.layoutIfNeeded()
+        XCTAssertEqual(window.panel.frame.size, size, "it does not change its size on the way")
+        await window.close()
+        XCTAssertNil(NSApp.modalWindow)
+        XCTAssertFalse(window.panel.isVisible)
+    }
+
+    /// An alert over the window ends by its own answer, and only then does the
+    /// window go.
+    func testAnAlertOverTheRestoreWindowKeepsItsOwnAnswer() async throws {
+        let window = RestoreProgressWindow(title: "Restoring", progress: RestoreProgress())
+        window.show()
+        window.holdTheApp()
+        for _ in 0..<200 where NSApp.modalWindow !== window.panel {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let other = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled],
+                            backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        var answer: NSApplication.ModalResponse?
+        RunLoop.main.perform(inModes: [.modalPanel]) {
+            MainActor.assumeIsolated { answer = NSApp.runModal(for: other) }
+        }
+        for _ in 0..<200 where NSApp.modalWindow !== other {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(NSApp.modalWindow === other)
+        let closing = Task { await window.close() }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(answer, "not ended by the restore")
+        XCTAssertTrue(NSApp.modalWindow === other)
+        NSApp.stopModal(withCode: .alertSecondButtonReturn)
+        NSApp.postEvent(try XCTUnwrap(NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, subtype: 0, data1: 0, data2: 0)), atStart: false)
+        await closing.value
+        other.orderOut(nil)
+        XCTAssertEqual(answer, .alertSecondButtonReturn)
+        XCTAssertNil(NSApp.modalWindow)
+    }
+
+    /// A restore over before the run loop turned: nothing is held afterwards.
+    func testARestoreWindowClosedAtOnceHoldsNothing() async throws {
+        let window = RestoreProgressWindow(title: "Restoring", progress: RestoreProgress())
+        window.show()
+        window.holdTheApp()
+        await window.close()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(NSApp.modalWindow)
+        XCTAssertFalse(window.panel.isVisible)
     }
 
     /// A snapshot hands its writing to the background and returns: the

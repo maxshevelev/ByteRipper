@@ -56,6 +56,28 @@ final class AppTabDropZoneTests: XCTestCase {
         }
     }
 
+    /// A row of Open Recent, chosen where no dump tab answers it, opens the
+    /// file in a new tab; one whose file is gone is greyed.
+    func testARecentFileOpensInANewTabFromATabWithNoDump() throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let lookup = CPUIDLookupWindowController()
+        let file = try tempFile([1])
+        defer { try? FileManager.default.removeItem(at: file) }
+        let row = NSMenuItem(title: "", action: #selector(MainViewController.openRecentFile(_:)), keyEquivalent: "")
+        row.representedObject = file.path
+        XCTAssertNil(lookup.window?.contentViewController?.supplementalTarget(forAction: row.action!, sender: row))
+        XCTAssertTrue(app.responds(to: row.action), "the chain ends at the app")
+        XCTAssertTrue(app.validateMenuItem(row))
+        let before = app.windowControllers.count
+        app.openRecentFile(row)
+        XCTAssertEqual(app.windowControllers.count, before + 1)
+        let tab = try XCTUnwrap(app.windowControllers.last)
+        defer { tab.mainViewController.windowModel.pane1.close(); tab.window?.close() }
+        XCTAssertEqual(tab.mainViewController.windowModel.pane1.document?.identity, FileIdentity(url: file))
+        row.representedObject = file.path + ".gone"
+        XCTAssertFalse(app.validateMenuItem(row))
+    }
+
     /// One new tab, in front: two files are its two panes, File A the active one.
     func testDroppedFilesOpenInOneNewTabInFront() throws {
         let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)

@@ -1839,9 +1839,12 @@
 "Their kept changes could not be read. Files were opened as they are on disk and parts as their file holds them; documents with no file were not opened:" = "Die aufbewahrten Änderungen ließen sich nicht lesen. Dateien wurden so geöffnet, wie sie auf dem Datenträger liegen, und Teile so, wie ihre Datei sie enthält; Dokumente ohne Datei wurden nicht geöffnet:";
 
 /* Restoring a workspace: the check of the files kept changes are laid over */
-"Checking the files changes are kept for" = "Prüfen der Dateien, zu denen Änderungen aufbewahrt werden";
-"Checking “%1$@”" = "„%1$@“ wird geprüft";
-"Reading the changes kept for “%1$@”" = "Die für „%1$@“ aufbewahrten Änderungen werden gelesen";
+"Opening the files" = "Dateien öffnen";
+"Reading back the unsaved changes" = "Ungesicherte Änderungen einlesen";
+"Opening the parts, the panels and the code" = "Teile, Bereiche und Code öffnen";
+"Arranging the windows" = "Fenster anordnen";
+"Opening the project “%1$@”" = "Projekt „%1$@“ wird geöffnet";
+"Restoring the workspace" = "Arbeitsbereich wird wiederhergestellt";
 "Their changes came back, but not the steps to undo them: the kept history no longer led back:" = "Die Änderungen wurden wiederhergestellt, nicht aber die Schritte, sie zu widerrufen: Der aufbewahrte Verlauf führte nicht mehr zurück:";
 "Copying the bytes of the changes" = "Die Bytes der Änderungen werden kopiert";
 "Moving the undo history of “%1$@” beside the workspace" = "Der Widerrufsverlauf von „%1$@“ wird zum Arbeitsbereich verlegt";

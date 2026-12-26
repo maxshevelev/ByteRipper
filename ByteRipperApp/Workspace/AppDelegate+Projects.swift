@@ -108,6 +108,16 @@ extension AppDelegate {
     /// anything is offered to be saved as one first.
     func openProject(at url: URL) {
         guard let recorder = workspaceRecorder else { return }
+        // One double-clicked in the Finder while another is being put back
+        // waits for it: its windows are still being filled.
+        if isRestoring {
+            let restoring = restoringParts
+            Task { @MainActor [weak self] in
+                await restoring?.value
+                self?.openProject(at: url)
+            }
+            return
+        }
         if let current = currentProject, current.standardizedFileURL == url.standardizedFileURL {
             windowControllers.last?.window?.makeKeyAndOrderFront(nil)
             return

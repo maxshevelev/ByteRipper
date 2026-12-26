@@ -13,6 +13,8 @@ import Workspace
 /// can be. A tab is laid out once all of its own panes are in.
 @MainActor final class WorkspaceRestorer {
     private let keeper: ContentKeeper?
+    /// Told what is being put back, for the window over the app.
+    let progress = RestoreProgress()
 
     /// Every pane opened so far, by the id it was written down with.
     private var panes: [String: RestoredPane] = [:]
@@ -52,6 +54,9 @@ import Workspace
         let tab = Tab(controller: controller, state: state)
         for (slot, saved) in state.panes.prefix(2).enumerated() {
             guard let saved else { continue }
+            if case let .file(stamp) = saved.document {
+                progress.working(on: (stamp.path as NSString).lastPathComponent)
+            }
             if case .part = saved.document {
                 tab.pendingSlots.append(slot)
                 continue
@@ -83,20 +88,28 @@ import Workspace
     /// soon as its own panes are in. What is still waiting when nothing more
     /// can be opened had a parent that did not come back.
     func openParts() async {
+        await ServerSilence.$current.withValue(ServerSilence()) { await openEveryPart() }
+    }
+
+    private func openEveryPart() async {
         await settleKeptContent()
-        var progress = true
-        while progress {
-            progress = false
+        // Every tab is laid out, and every part and panel opened, once.
+        progress.begin(.parts, total: tabs.reduce(0) { $0 + 1 + $1.pendingSlots.count + $1.pendingFragments.count })
+        var hasMoved = true
+        while hasMoved {
+            hasMoved = false
             for tab in tabs where !tab.isLaidOut && tab.pendingSlots.isEmpty {
                 await layOut(tab)
-                progress = true
+                hasMoved = true
             }
             for tab in tabs {
                 for slot in tab.pendingSlots {
                     guard let saved = tab.state.panes[slot], case let .part(origin) = saved.document,
                           let parent = panes[origin.parent] else { continue }
                     tab.pendingSlots.removeAll { $0 == slot }
-                    progress = true
+                    hasMoved = true
+                    progress.working(on: origin.name)
+                    defer { progress.advance() }
                     let pane = tab.controller.workspaceSlot(slot)
                     guard let opened = await tab.controller.openWorkspacePart(origin, from: parent, into: pane,
                                                                               keeper: keeper)
@@ -115,7 +128,9 @@ import Workspace
                     case let .part(origin):
                         guard let parent = panes[origin.parent] else { continue }
                         tab.pendingFragments.removeAll { $0 == index }
-                        progress = true
+                        hasMoved = true
+                        progress.working(on: origin.name)
+                        defer { progress.advance() }
                         guard let opened = await tab.controller.openWorkspacePart(origin, from: parent, into: nil,
                                                                                   keeper: keeper,
                                                                                   code: saved.code)
@@ -128,14 +143,11 @@ import Workspace
                         await openedFragment(saved, opened, index: index, in: tab)
                     case let .untitled(stamp):
                         tab.pendingFragments.removeAll { $0 == index }
-                        progress = true
-                        guard let opened = tab.controller.openWorkspaceLooseFragment(stamp, keeper: keeper) else {
-                            issues.append(.unreadable(name: stamp.name ?? L("Untitled")))
-                            continue
-                        }
-                        await openedFragment(saved, opened, index: index, in: tab)
+                        hasMoved = true
+                        await openLooseFragment(stamp, of: saved, index: index, in: tab)
                     case .file:
                         tab.pendingFragments.removeAll { $0 == index }
+                        progress.advance()
                     }
                 }
             }
@@ -147,6 +159,8 @@ import Workspace
         for tab in tabs {
             for slot in tab.pendingSlots {
                 guard let saved = tab.state.panes[slot], case let .part(origin) = saved.document else { continue }
+                progress.working(on: origin.name)
+                defer { progress.advance() }
                 if let opened = tab.controller.openWorkspaceOrphan(
                     origin, into: tab.controller.workspaceSlot(slot), keeper: keeper) {
                     register(saved, opened, in: tab, slot: slot)
@@ -158,7 +172,18 @@ import Workspace
             if !tab.isLaidOut { await layOut(tab) }
             for index in tab.pendingFragments {
                 let saved = tab.state.fragments[index]
-                guard case let .part(origin) = saved.pane.document else { continue }
+                // A tab whose own part had no parent is laid out only now, and
+                // its untitled panels open after it.
+                if case let .untitled(stamp) = saved.pane.document {
+                    await openLooseFragment(stamp, of: saved, index: index, in: tab)
+                    continue
+                }
+                guard case let .part(origin) = saved.pane.document else {
+                    progress.advance()
+                    continue
+                }
+                progress.working(on: origin.name)
+                defer { progress.advance() }
                 if let opened = tab.controller.openWorkspaceOrphan(origin, into: nil, keeper: keeper) {
                     await openedFragment(saved, opened, index: index, in: tab)
                 } else {
@@ -205,16 +230,14 @@ import Workspace
         }
         let reading = contents.reduce(0) { $0 + keeper.bytesToRead($1.content) }
         let hashing = checks.filter { $0.check.readsTheFile }.reduce(0) { $0 + $1.check.stamp.size }
-        let progress = CheckProgress(controllers: contents.map(\.controller) + checks.map(\.tab.controller),
-                                     total: reading + hashing, threshold: Self.progressThreshold)
-        defer { progress.finish() }
-        let report = progress.reporter()
+        progress.begin(.changes)
+        let report = reporter(total: reading + hashing)
 
         // Read back, off the main thread: logs by their chained hash, bases by
         // theirs, a document's whole content rebuilt.
         let names = Dictionary(contents.map { ($0.content.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        await keeper.readBack(contents.map(\.content), progress: report.map { report in
-            { @Sendable id, count in report(L("Reading the changes kept for “%1$@”", names[id] ?? ""), count) }
+        await keeper.readBack(contents.map(\.content), progress: { @Sendable id, count in
+            report(names[id] ?? "", count)
         })
 
         // The untitled documents, before any part: a part may come out of one.
@@ -236,11 +259,8 @@ import Workspace
         let same = await withTaskGroup(of: (Int, Bool).self) { group in
             for (index, entry) in checks.enumerated() {
                 let check = entry.check
-                let name = L("Checking “%1$@”", check.url.lastPathComponent)
-                let fileReport: (@Sendable (Int) -> Void)? = report.map { report in
-                    { @Sendable count in report(name, count) }
-                }
-                group.addTask { (index, await check.isTheSameFile(progress: fileReport)) }
+                let name = check.url.lastPathComponent
+                group.addTask { (index, await check.isTheSameFile(progress: { count in report(name, count) })) }
             }
             var same = [Bool](repeating: false, count: checks.count)
             for await (index, result) in group { same[index] = result }
@@ -261,10 +281,19 @@ import Workspace
         }
     }
 
-    /// How many bytes — kept content to read back, files to check — before
-    /// the windows show how far it has got; below it the work is over before a
-    /// sheet would be.
-    static var progressThreshold: UInt64 = 256 << 20
+    /// What the work off the main thread reports through: the document it
+    /// reads, and how many more bytes of it. Reaches the progress about once a
+    /// percent (`BackgroundOperation`).
+    private func reporter(total: UInt64) -> @Sendable (String, Int) -> Void {
+        let operation = BackgroundOperation(name: "") {}
+        operation.onRename = { [progress] in if progress.step == .changes { progress.working(on: $0) } }
+        operation.onProgress = { [progress] in if progress.step == .changes { progress.report($0) } }
+        let counter = ByteCounter()
+        return { name, count in
+            operation.rename(name)
+            operation.report(Double(counter.add(count)) / Double(max(total, 1)))
+        }
+    }
 
     /// What did not open, after `openParts`, as it was saved: a tab nothing
     /// of which opened whole, and of a tab that opened, the panes and panels
@@ -298,6 +327,18 @@ import Workspace
         if let id = saved.id { panes[id] = opened }
     }
 
+    /// A panel of untitled bytes.
+    private func openLooseFragment(_ stamp: UntitledStamp, of saved: FragmentState,
+                                   index: Int, in tab: Tab) async {
+        progress.working(on: stamp.name ?? L("Untitled"))
+        defer { progress.advance() }
+        guard let opened = tab.controller.openWorkspaceLooseFragment(stamp, keeper: keeper) else {
+            issues.append(.unreadable(name: stamp.name ?? L("Untitled")))
+            return
+        }
+        await openedFragment(saved, opened, index: index, in: tab)
+    }
+
     private func openedFragment(_ saved: FragmentState, _ opened: RestoredPane,
                                 index: Int, in tab: Tab) async {
         tab.fragments[index] = opened
@@ -309,6 +350,8 @@ import Workspace
     /// slot it was written from.
     private func layOut(_ tab: Tab) async {
         tab.isLaidOut = true
+        if let name = tab.opened[0]?.pane.status.fileName { progress.working(on: name) }
+        defer { progress.advance() }
         let model = tab.controller.windowModel
         if !model.pane1.isOpen, model.pane2.isOpen {
             model.swapPanes()
@@ -317,51 +360,9 @@ import Workspace
     }
 }
 
-/// How far reading back the kept content and checking the files it is laid
-/// over has got, shown on each window concerned — a sheet, so nothing is
-/// edited there before the content is in (`Design/PERSISTENT_UNDO_PLAN.md`,
-/// "Integrity"). Only when there is enough to read for it to matter.
-@MainActor private final class CheckProgress {
-    private var operations: [BackgroundOperation] = []
-    private let total: UInt64
-    private let counter = Counter()
-
-    /// Bytes read so far, from any thread.
-    private final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var read: UInt64 = 0
-        func add(_ count: Int) -> UInt64 { lock.withLock { read += UInt64(count); return read } }
-    }
-
-    // help: workspace.restore-check
-    init(controllers: [MainViewController], total: UInt64, threshold: UInt64) {
-        self.total = total
-        guard total >= threshold, total > 0 else { return }
-        var seen = Set<ObjectIdentifier>()
-        for controller in controllers where seen.insert(ObjectIdentifier(controller)).inserted {
-            guard controller.view.window != nil else { continue }
-            let operation = BackgroundOperation(name: L("Getting ready")) {}
-            BlockingOperationSheet.present(operation, title: L("Checking the files changes are kept for"),
-                                           from: controller, cancellable: false)
-            operations.append(operation)
-        }
-    }
-
-    /// What the work reports through: what it is doing now, and the bytes it
-    /// read. Nil when nothing is shown.
-    func reporter() -> (@Sendable (String, Int) -> Void)? {
-        guard !operations.isEmpty else { return nil }
-        let operations = operations, counter = counter, total = Double(total)
-        return { name, count in
-            let read = counter.add(count)
-            for operation in operations {
-                operation.rename(name)
-                operation.report(Double(read) / total)
-            }
-        }
-    }
-
-    func finish() {
-        for operation in operations { operation.finish() }
-    }
+/// Bytes read so far, from any thread.
+private final class ByteCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var read: UInt64 = 0
+    func add(_ count: Int) -> UInt64 { lock.withLock { read += UInt64(count); return read } }
 }

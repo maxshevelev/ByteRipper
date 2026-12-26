@@ -316,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // closed on the way, or a snapshot between the two passes, would
         // otherwise write a workspace of what had been rebuilt so far.
         recorder.isPaused = true
+        isRestoring = true
         let restorer = WorkspaceRestorer(keeper: recorder.keeper)
         var windows: [(saved: WindowState, group: [MainWindowController], selected: MainWindowController?)] = []
         // What an earlier restore could not open is tried again, in a window
@@ -325,6 +326,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let frame = saving.first?.frame ?? Rect(x: 120, y: 120, width: 1100, height: 760)
             saving.append(WindowState(frame: frame, tabs: unopened, selectedTab: 0))
         }
+        // Over the app until everything is back; a test has nobody to wait.
+        let progress = restorer.progress
+        progress.begin(.files, total: saving.reduce(0) { $0 + $1.tabs.count })
+        let popup = AppModal.isRunningTests || workspace.isEmpty ? nil : RestoreProgressWindow(
+            title: currentProjectName.map { L("Opening the project “%1$@”", $0) } ?? L("Restoring the workspace"),
+            progress: progress)
+        popup?.show()
         // Back to front, so the window made last — the front one — is key.
         for saved in saving.reversed() {
             var group: [MainWindowController] = []
@@ -339,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
                 }
                 restorer.openFiles(of: tab, in: controller.mainViewController)
+                progress.advance()
                 // A tab with nothing to show, and no part still to come into
                 // it, is not kept as an empty window; the warning says what
                 // it held.
@@ -355,10 +364,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // The parts, parents first, wherever in the workspace each parent
             // is: the windows are on screen meanwhile.
             await restorer.openParts()
+            progress.begin(.windows, total: windows.count)
+            var frontmost: NSWindow?
             for controller in restorer.emptyTabs {
                 controller.view.window?.close()
             }
             for (saved, group, selected) in windows {
+                defer { progress.advance() }
                 let open = group.filter { controller in
                     self?.windowControllers.contains { $0 === controller } == true
                 }
@@ -380,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if let window = front ?? first as NSWindow? {
                     window.tabGroup?.selectedWindow = window
                     window.makeKeyAndOrderFront(nil)
+                    frontmost = window
                 }
             }
             if self?.windowControllers.isEmpty == true, self?.openAppTabWindows.isEmpty == true { self?.makeWindow() }
@@ -388,9 +401,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             recorder.currentFolder.noteRestore(openedEverything: carry.isEmpty)
             recorder.isPaused = false
             self?.lastRestoreIssues = restorer.issues
+            progress.finish()
+            // Down before the warning, which is a sheet of the window in front.
+            await popup?.close()
+            self?.isRestoring = false
+            if popup != nil { frontmost?.makeKeyAndOrderFront(nil) }
             self?.reportRestoreIssues(restorer.issues, carried: !carry.isEmpty,
                                       copy: carry.isEmpty ? nil : recorder.currentFolder.copyBeforeRestoreURL)
         }
+        popup?.holdTheApp()
         return !windowControllers.isEmpty
             || workspace.windows.contains { $0.notes != nil || !($0.appTabs ?? []).isEmpty }
     }
@@ -428,6 +447,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         return restored
     }
+
+    /// True from the first window of a restore until its last part is back.
+    private(set) var isRestoring = false
 
     /// The parts still being put back after a restore, and the windows being
     /// settled after them.
@@ -595,6 +617,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func openInNewTab(_ url: URL) {
         let anchor = openAppTabWindows.first { $0.isVisible }
         MainViewController.openInNewTab([url], beside: anchor) { makeWindow(tabbedWith: anchor).mainViewController }
+    }
+
+    /// File ▸ Open Recent ▸ «file» from a tab that holds no dump — Agent,
+    /// Annotations, CPUID Lookup, Analysis Server: the row's command finds no
+    /// `MainViewController` in the responder chain and comes here. The file
+    /// opens as one dropped on that tab does.
+    @objc func openRecentFile(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String, FileManager.default.fileExists(atPath: path) else { return }
+        let inFront = openAppTabWindows.first { $0.isKeyWindow || $0.isMainWindow }
+        openDroppedFiles([URL(fileURLWithPath: path)],
+                         tabbedWith: inFront ?? frontmostWindowController()?.window)
+    }
+
+    /// Open Recent ▸ **Clear Menu** from there.
+    @objc func clearRecentFiles(_ sender: NSMenuItem) {
+        RecentFilesStore.clear()
+        sender.menu?.removeAllItems()
     }
 
     /// Files dropped on a tab that holds no dump (`AppTabDropZone`).
@@ -835,6 +874,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(checkForUpdate(_:)):
             // A build made on a developer's Mac has no feed to ask.
             return UpdateController.shared.isAvailable
+        case #selector(openRecentFile(_:)):
+            return (menuItem.representedObject as? String).map(FileManager.default.fileExists(atPath:)) ?? false
+        case #selector(clearRecentFiles(_:)):
+            return !RecentFilesStore.recent.isEmpty
         default:
             return true
         }
@@ -917,6 +960,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// is why the flows it goes through report a backed-out sheet as an answer
     /// rather than saying nothing.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Half a restore holds nothing of its own to ask about: the person had
+        // no window to edit in, and the workspace on disk is the one it reads.
+        if isRestoring { return .terminateNow }
         // A project keeps everything, the switch or not: it is a file the
         // person made to keep. The session keeps the same while the switch is
         // on. What it keeps is written first, off the main thread, and the
