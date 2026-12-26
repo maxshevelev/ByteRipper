@@ -10,6 +10,17 @@ enum MFSBuilder {
     private static let chunksPerDataPage = 122
     private static let chunksPerSystemPage = 120
 
+    /// The size a volume in a partition of `size` bytes declares in its header.
+    static func volumeSize(of size: Int, records: Int) -> Int {
+        let pages = size / MFSParser.pageSize
+        let dataChunks = max(0, pages - pages / 12 - 1) * chunksPerDataPage
+        return (systemChunks(records: records, dataChunks: dataChunks) + dataChunks) * chunk
+    }
+
+    private static func systemChunks(records: Int, dataChunks: Int) -> Int {
+        (MFSParser.volumeHeaderSize + 2 * (records + dataChunks) + chunk - 1) / chunk
+    }
+
     /// A volume of `size` bytes with the header fields of `model` and `files`
     /// in it. Nil when the files do not fit.
     static func volume(size: Int, like model: MFSVolumeInfo,
@@ -21,7 +32,11 @@ enum MFSBuilder {
         let records = model.fileRecordCount
         guard systemPages >= 1, dataPages > files.count else { return nil }
         let dataChunks = dataPages * chunksPerDataPage
-        let systemChunks = (MFSParser.volumeHeaderSize + 2 * (records + dataChunks) + chunk - 1) / chunk
+        let systemChunks = systemChunks(records: records, dataChunks: dataChunks)
+        // The format's own limits: a chunk's index is 16 bits, 14 in the log, and
+        // so is an entry of the allocation table.
+        guard systemChunks <= 0x3FFF, systemChunks + dataChunks <= 0xFFFF, records + dataChunks < 0xFFFE
+        else { return nil }
 
         var area = [UInt8](repeating: 0, count: systemChunks * chunk)
         put32(&area, 0, MFSParser.volumeTag)

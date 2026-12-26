@@ -2844,6 +2844,28 @@ final class UEFIToolFlowTests: XCTestCase {
         XCTAssertNil(state.cachedMEAnalysis(), "and the new database dropped it")
     }
 
+    /// The analysis reads the flash descriptor as well: whether End of
+    /// Manufacturing closes depends on its rights.
+    func testAnEditOfTheDescriptorDropsTheCachedAnalysis() throws {
+        let state = PaneUEFIState()
+        state.setCachedMEAnalysis(try meAnalysisFixture(), meRegion: 0x8000..<0x9000)
+        state.invalidate(.overwrite(range: 0x5000..<0x5010))
+        XCTAssertNotNil(state.cachedMEAnalysis(), "neither the descriptor nor the region")
+        state.invalidate(.overwrite(range: 0x80..<0x84))
+        XCTAssertNil(state.cachedMEAnalysis())
+        state.setCachedMEAnalysis(try meAnalysisFixture(), meRegion: 0x8000..<0x9000)
+        state.invalidate(.overwrite(range: 0x1080..<0x1084))
+        XCTAssertNil(state.cachedMEAnalysis(), "the second copy of the descriptor")
+    }
+
+    /// With no region known the analysis read the whole file.
+    func testAnyEditDropsAnAnalysisOfTheWholeFile() throws {
+        let state = PaneUEFIState()
+        state.setCachedMEAnalysis(try meAnalysisFixture(), meRegion: nil)
+        state.invalidate(.overwrite(range: 0x9_0000..<0x9_0010))
+        XCTAssertNil(state.cachedMEAnalysis())
+    }
+
     /// The UEFI panel refreshes what it is showing when the firmware database is
     /// replaced, the way the ME Analyzer re-runs its analysis: the names those
     /// rows wear came out of the file that was just superseded. The pane's cache

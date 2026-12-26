@@ -18,8 +18,22 @@ final class MEACleaningTests: XCTestCase {
     func testAnAgentIsToldEveryWarning() {
         let quiet = MEAAgentEdits.report(outcome(16), manufacturing: .willNotClose)
         XCTAssertEqual(quiet["areas"], ["MFS", "UEP"])
-        XCTAssertEqual(quiet["warnings"]?.arrayValue?.count, 1, "the fTPM keys")
+        XCTAssertEqual(quiet["warnings"]?.arrayValue?.count, 2, "the fTPM keys, and no trial on another PCH")
         let loud = MEAAgentEdits.report(outcome(13), manufacturing: .willClose)
-        XCTAssertEqual(loud["warnings"]?.arrayValue?.count, 3, "End of Manufacturing, the keys, no factory image")
+        XCTAssertEqual(loud["warnings"]?.arrayValue?.count, 4,
+                       "End of Manufacturing, the keys, no trial on another PCH, no factory image")
+    }
+
+    func testAnAgentIsToldWhatUnlockingLeaves() {
+        func outcome(_ eom: DescriptorUnlocker.EOM, initialized: Bool) -> DescriptorUnlocker.Outcome {
+            .init(major: 14, opensRights: true, eom: eom, isInitialized: initialized,
+                  descriptorWrites: [], regionWrites: [])
+        }
+        let clean = MEAAgentEdits.report(outcome(.cleared, initialized: false), analysis: nil)
+        XCTAssertEqual(clean["eom"], "cleared")
+        XCTAssertEqual(clean["warnings"], [])
+        let used = MEAAgentEdits.report(outcome(.notFound, initialized: true), analysis: nil)
+        XCTAssertEqual(used["eom"], "not_found")
+        XCTAssertEqual(used["warnings"]?.arrayValue?.count, 2, "the setting, and the board's own copy")
     }
 }

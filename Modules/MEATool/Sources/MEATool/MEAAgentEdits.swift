@@ -4,12 +4,12 @@ import MEFirmware
 import MEReads
 import ToolModuleCore
 
-/// The change the ME Analyzer works out for an agent (`Design/AGENT_PLAN.md`,
-/// "Edits"): the panel's Clear ME, by the same code. The module only computes
+/// The changes the ME Analyzer works out for an agent (`Design/AGENT_PLAN.md`,
+/// "Edits"): the panel's Clear ME and Unlock FD, by the same code. The module only computes
 /// the writes; the app applies them, if the person's edit switch allows it.
 @MainActor
 public enum MEAAgentEdits {
-    nonisolated public static var all: [ToolAgentEdit] { [clear] }
+    nonisolated public static var all: [ToolAgentEdit] { [clear, unlock] }
 
     nonisolated static let clear = ToolAgentEdit(
         name: "me_clear",
@@ -42,6 +42,49 @@ public enum MEAAgentEdits {
         }
         return ToolAgentEdit.Change(ToolTransaction(name: "Clear ME", writes: plan.writes),
                                     report: report(plan.outcome, manufacturing: analysis.manufacturingState))
+    }
+
+    nonisolated static let unlock = ToolAgentEdit(
+        name: "me_unlock_descriptor",
+        title: "Unlock the flash descriptor",
+        description: """
+            Opens the region access rights in the flash descriptor for every master it has, as Flash Image \
+            Tool's unlocked images have them, and turns EOM on first boot off in the ME configuration, as one \
+            undo step: the ME Analyzer's Unlock FD. For a whole image of CSME 11 to 16, 18 and 19. Use it only \
+            when the person asked for it: before the first boot on a new PCH, for example, so that End of \
+            Manufacturing stays open. The answer says whether the `rights` changed, what became of the setting \
+            (`eom`: `cleared`, `already_off`, `not_found`) and `warnings`: tell the person every one of them \
+            before the chip is programmed. Refused, with the reason and nothing written, when the file does \
+            not begin with a descriptor, when both are done already, for other generations, and without the \
+            person's permission to edit.
+            """,
+        undoName: L("Unlock FD")
+    ) { host, _ in
+        let analysis = try await MEAAgentQueries.analysis(host)
+        let plan: MEADescriptorUnlock.Plan
+        do {
+            plan = try await MEADescriptorUnlock.plan(try host.snapshot(), meRegion: await MEAAgentQueries.region(host))
+        } catch let refusal as DescriptorUnlocker.Refusal {
+            throw AgentToolError(MEADescriptorUnlock.explanation(refusal).text(in: .english) + " Nothing was written.")
+        }
+        return ToolAgentEdit.Change(ToolTransaction(name: "Unlock FD", writes: plan.writes),
+                                    report: report(plan.outcome, analysis: analysis))
+    }
+
+    nonisolated static func report(_ outcome: DescriptorUnlocker.Outcome,
+                                   analysis: FirmwareAnalysis?) -> [String: JSONValue] {
+        let eom: String
+        switch outcome.eom {
+        case .cleared: eom = "cleared"
+        case .alreadyOff: eom = "already_off"
+        case .notFound: eom = "not_found"
+        }
+        return [
+            "rights": .bool(outcome.opensRights),
+            "eom": .string(eom),
+            "warnings": .array(MEADescriptorUnlock.confirmation(outcome, analysis: analysis)
+                .filter(\.isWarning).map { .string($0.text.text(in: .english)) }),
+        ]
     }
 
     /// What the answer adds to the writes: the sheet's lines, in English.

@@ -3,18 +3,33 @@ import HelpUI
 import Localization
 import MEATool
 
-/// The one dialog of Clear ME: the steps while the changes are worked out, then
-/// the question in the same place, or why the region is left as it is.
-/// Nothing is written while it is up.
+/// The dialog of Clear ME and of Unlock FD: the steps while the changes are
+/// worked out, where there are any to show, then the question in the same place,
+/// or why nothing is changed. Nothing is written while it is up.
 ///
 /// An `NSAlert`, so it has the app's icon and the look of every other question
-/// the app asks. An alert's buttons cannot be added to once it is up: Clear ME
+/// the app asks. An alert's buttons cannot be added to once it is up: the action
 /// is there from the start and cannot be pressed until there is a question.
 @MainActor final class MEACleaningAlert {
     private static let width: CGFloat = 320
     private static let markSize: CGFloat = 16
 
+    struct Words {
+        let action: String
+        let question: String
+        let refusal: String
+
+        static var clean: Words {
+            Words(action: L("Clear ME"), question: L("Clear the ME region?"), refusal: L("The ME region was not changed"))
+        }
+        static var unlock: Words {
+            Words(action: L("Unlock FD"), question: L("Unlock the flash descriptor?"),
+                  refusal: L("The flash descriptor was not changed"))
+        }
+    }
+
     let alert = NSAlert()
+    private let words: Words
     private let steps: [MEACleaning.Step]
     private var isWorking = true
     private let agree: NSButton
@@ -24,9 +39,10 @@ import MEATool
     private let box = NSView()
     private let body = NSStackView()
 
-    init(steps: [MEACleaning.Step]) {
+    init(_ words: Words, steps: [MEACleaning.Step] = []) {
+        self.words = words
         self.steps = steps
-        agree = alert.addButton(withTitle: L("Clear ME"))
+        agree = alert.addButton(withTitle: words.action)
         cancel = alert.addButton(withTitle: L("Cancel"))
         cancel.keyEquivalent = "\u{1b}"
         agree.isEnabled = false
@@ -78,7 +94,7 @@ import MEATool
     func ask(_ lines: [MEACleaning.Line]) {
         isWorking = false
         agree.isEnabled = true
-        fill(title: L("Clear the ME region?"), rows: lines.map {
+        fill(title: words.question, rows: lines.map {
             row(Self.symbol($0.isWarning ? "exclamationmark.triangle" : "info.circle",
                             $0.isWarning ? .systemOrange : .secondaryLabelColor),
                 $0.text.text(in: Localization.appLanguage), .labelColor)
@@ -89,7 +105,7 @@ import MEATool
         isWorking = false
         agree.isHidden = true
         cancel.title = L("Close")
-        fill(title: L("The ME region was not changed"), rows: [label(reason, .labelColor, width: Self.width)])
+        fill(title: words.refusal, rows: [label(reason, .labelColor, width: Self.width)])
     }
 
     // MARK: - Its parts

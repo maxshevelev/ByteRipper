@@ -1067,7 +1067,7 @@ public actor MEFirmwareAnalyzer {
            info.usesFTBL {
             // Only an FTBL volume's files carry File IDs: an older volume names
             // its records the other way (`MFSConfigurationByID`'s doc comment),
-            // and the switch does not exist there at all.
+            // and its order is read from file 7 (`EOMSetting`).
             let resolution = table.resolve(platform: info.ftblPlatform,
                                            dictionary: info.ftblDictionary)
             let naming = table.records(namingFileIndices: Set(info.files.map(\.index)),
@@ -1106,6 +1106,8 @@ public actor MEFirmwareAnalyzer {
             .map(ManufacturingDecoder.lock)
         let manufacturing = ManufacturingDecoder.decide(ManufacturingDecoder.Inputs(
             imageEOMConfig: imageEOMConfig,
+            imageEOM: identity.family == .csme && (11...14).contains(identity.major)
+                ? mfsInfo.flatMap { EOMSetting.isOrdered(in: $0, major: identity.major) } : nil,
             liveEOMConfig: liveFileIDs[ManufacturingDecoder.FileID.eomConfig],
             // The descriptor's BIOS master: all ones in both masks is a
             // descriptor the host may still rewrite, which is the state the
@@ -1115,8 +1117,8 @@ public actor MEFirmwareAnalyzer {
                 .flatMap { FlashDescriptor.biosMaster(in: $0) }
                 .map { $0.read == 0xFFF && $0.write == 0xFFF },
             // CSME 11 and later decide this: their descriptors carry the v2
-            // access rights the verdict is read from, and from CSME 15 a flag
-            // may order it as well. An older family has neither, and answers
+            // access rights the verdict is read from, and the build may
+            // order it as well: file 7 of the volume to 14, FITC from 15. An older family has neither, and answers
             // `noSwitch`.
             hasSwitch: identity.family == .csme && identity.major >= 11,
             liveFilesResolved: liveFilesResolved))

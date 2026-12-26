@@ -341,8 +341,8 @@ final class EFSTests: XCTestCase {
     /// A CSME 18-shaped volume (dictionary 0B, 12 + 6 Data pages, index in
     /// order), its Data pages erased unless `written` puts metadata and bytes
     /// at a data-area offset.
-    private static func csme18Volume(written: [(offset: Int, size: Int)] = []) -> Data {
-        var out = systemPage(dictionary: 0x000B, committed: 12, reserved: 6,
+    static func csme18Volume(written: [(offset: Int, size: Int)] = [], revision: UInt32 = 1) -> Data {
+        var out = systemPage(dictionary: 0x000B, committed: 12, reserved: 6, revision: revision,
                              order: (0..<18).map { UInt8($0) })
         var pages = (0..<18).map { _ in dataPage(seed: 0, reserved: true) }
         let body = pageSize - pageHeaderSize - 0x08

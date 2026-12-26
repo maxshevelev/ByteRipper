@@ -41,6 +41,13 @@ public enum MERegionCleaner {
     public enum Refusal: Error, Sendable, Equatable {
         /// No partition table with a readable MFS volume.
         case noFileSystem
+        /// The table contradicts the region: an area to be written lies outside
+        /// the ME region or over another one, is missing, or the MFS volume
+        /// declares another size.
+        case damagedPartitionTable
+        /// The bytes hold a BIOS and no descriptor that says where the ME region
+        /// ends.
+        case unknownBounds
         /// A generation whose data areas are not worked out (§8). Nil when the
         /// firmware's version could not be read.
         case unsupported(major: Int?)
@@ -70,7 +77,7 @@ public enum MERegionCleaner {
         progress(.checking)
         let used = try examine(region)
         let source = used.source, live = used.live, mfs = used.mfs, volume = used.volume
-        let major = used.major, platform = volume.ftblPlatform, isNewVolume = used.isNewVolume
+        let major = used.major, region = used.region, platform = volume.ftblPlatform, isNewVolume = used.isNewVolume
 
         var kept: [(index: Int, content: [UInt8])] = []
         if !isNewVolume {
@@ -79,7 +86,7 @@ public enum MERegionCleaner {
             guard let intel = volume.files.first(where: { $0.index == 6 }), !intel.content.isEmpty
             else { throw Refusal.damagedFileSystem }
             guard intel.intact else { throw Refusal.damagedFileSystem }
-            guard isNamedByManifest(intel.content, in: region)
+            guard isNamedByManifest(intel.content, in: source[used.bounds])
             else { throw Refusal.foreignIntelConfiguration }
             guard let oem = volume.files.first(where: { $0.index == 7 }), !oem.content.isEmpty
             else { throw Refusal.noOEMConfiguration }
@@ -96,8 +103,8 @@ public enum MERegionCleaner {
             switch partition.name {
             case "IVBP", "FLOG", "PSVN", "FDCR":
                 erase(&image, range)
-            case "UEP" where partition.size == 0x2000:
-                try resetUEP(&image, at: partition.offset, major: major)
+            case "UEP":
+                try resetUEP(&image, partition, major: major)
             default:
                 break
             }
@@ -106,11 +113,7 @@ public enum MERegionCleaner {
         guard let rebuilt = MFSBuilder.volume(size: mfs.size, like: volume, files: kept, major: major)
         else { throw Refusal.damagedFileSystem }
         image.replaceSubrange(mfs.offset..<(mfs.offset + mfs.size), with: rebuilt)
-        if major == 11, let psvn = live.first(where: { $0.name == "PSVN" }) {
-            for distance in [0x7D, 0x57] where psvn.offset >= distance {
-                erase(&image, (psvn.offset - distance)..<(psvn.offset - distance + 5))
-            }
-        }
+        for mark in used.marks { erase(&image, mark) }
         if isNewVolume, let efs = live.first(where: { $0.name == "EFS" }) {
             progress(.buildingEFS)
             let range = efs.offset..<(efs.offset + efs.size)
@@ -120,6 +123,10 @@ public enum MERegionCleaner {
         }
 
         progress(.comparing)
+        // Whatever the rules above did, nothing outside their areas changes.
+        var outside = image
+        for area in used.areas { outside.replaceSubrange(area, with: source[area]) }
+        guard outside == source else { throw Refusal.damagedPartitionTable }
         let writes = changes(from: source, to: image)
         guard !writes.isEmpty else { throw Refusal.alreadyClean }
         let areas = live.filter { partition in
@@ -142,9 +149,21 @@ public enum MERegionCleaner {
         }
     }
 
+    /// Whether `region` holds state of a platform and could be read as such: no
+    /// claim about one that cannot be judged.
+    static func isUsed(_ region: Data) -> Bool { (try? examine(region)) != nil }
+
     /// A region a platform has run on, of a kind the cleaning is known for.
     private struct Used {
+        let region: Data
         let source: [UInt8]
+        /// The ME region in `source`.
+        let bounds: Range<Int>
+        /// Every stretch the cleaning may change: the partitions of `rewritten`
+        /// and the marks. Apart from each other and from every other partition.
+        let areas: [Range<Int>]
+        /// The two marks of CSME 11 (§3).
+        let marks: [Range<Int>]
         let live: [FPTParser.Partition]
         let mfs: FPTParser.Partition
         let volume: MFSVolumeInfo
@@ -153,36 +172,83 @@ public enum MERegionCleaner {
     }
 
     private static func examine(_ region: Data) throws -> Used {
-        let source = [UInt8](region)
-        guard let (partitions, mfs) = locate(in: region) else { throw Refusal.noFileSystem }
-        guard let volume = MFSParser.parse(in: Data(region), offset: mfs.offset, size: mfs.size),
+        let region = Data(region), source = [UInt8](region)
+        guard let (partitions, mfs, table, bounds) = locate(in: region) else { throw Refusal.noFileSystem }
+        guard let bounds = bounds ?? (holdsBIOS(source) ? nil : 0..<source.count)
+        else { throw Refusal.unknownBounds }
+        guard let volume = MFSParser.parse(in: region, offset: mfs.offset, size: mfs.size),
               volume.volumeSignatureValid else { throw Refusal.noFileSystem }
-        guard let major = majorVersion(in: source) else { throw Refusal.unsupported(major: nil) }
+        guard let major = majorVersion(in: Array(source[bounds])) else { throw Refusal.unsupported(major: nil) }
         let isNewVolume = major >= 15
         guard let platforms = platforms[major] else { throw Refusal.unsupported(major: major) }
         guard platforms.contains(volume.ftblPlatform), mfs.size / pageSize >= 12
         else { throw Refusal.unknownVariant(major: major) }
 
-        let live = partitions.filter {
-            $0.offset > 0 && $0.size > 0 && $0.offset + $0.size <= source.count
+        // An entry of FFs, in the offset or the size, is a partition that is not there.
+        let present = partitions.filter {
+            $0.isPlaced && $0.size > 0 && $0.size < 0xFFFF_FFFF
         }
-        guard isInitialized(source, live, volume: volume, keepsConfiguration: !isNewVolume)
+        // The volume says its own size, so a wrong one in the table shows.
+        guard volume.volumeSize == MFSBuilder.volumeSize(of: mfs.size, records: volume.fileRecordCount),
+              !isNewVolume || present.contains(where: { $0.name == "EFS" })
+        else { throw Refusal.damagedPartitionTable }
+        let marks = major == 11 ? present.filter { $0.name == "PSVN" }.flatMap { psvn in
+            [0x7D, 0x57].map { (psvn.offset - $0)..<(psvn.offset - $0 + 5) }
+        } : []
+        let areas = present.filter { rewritten.contains($0.name) }.map(extent) + marks
+        let others = present.filter { !rewritten.contains($0.name) }.map { partition in
+            let range = extent(partition)
+            // CSME 11 builds give DLMP, 0x2000 bytes before MFS, the size 0x3000.
+            guard major == 11, partition.name == "DLMP", partition.size == 0x3000,
+                  mfs.offset - partition.offset == 0x2000 else { return range }
+            return range.lowerBound..<mfs.offset
+        } + [table]
+        for (index, area) in areas.enumerated() {
+            guard area.lowerBound >= bounds.lowerBound, area.upperBound <= bounds.upperBound,
+                  !others.contains(where: { $0.overlaps(area) }),
+                  !areas[(index + 1)...].contains(where: { $0.overlaps(area) })
+            else { throw Refusal.damagedPartitionTable }
+        }
+
+        let live = present.filter { $0.offset + $0.size <= source.count }
+        guard isInitialized(source, live, marks: marks, volume: volume, major: major)
         else { throw Refusal.alreadyClean }
-        return Used(source: source, live: live, mfs: mfs, volume: volume, major: major,
-                    isNewVolume: isNewVolume)
+        return Used(region: region, source: source, bounds: bounds, areas: areas, marks: marks, live: live,
+                    mfs: mfs, volume: volume, major: major, isNewVolume: isNewVolume)
+    }
+
+    /// The partitions the cleaning changes (§3).
+    private static let rewritten: Set<String> = ["MFS", "EFS", "IVBP", "FLOG", "PSVN", "FDCR", "UEP"]
+
+    private static func extent(_ partition: FPTParser.Partition) -> Range<Int> {
+        partition.offset..<(partition.offset + partition.size)
+    }
+
+    /// A UEFI firmware volume's header begins a page: its signature is at 0x28.
+    private static func holdsBIOS(_ bytes: [UInt8]) -> Bool {
+        let signature = Array("_FVH".utf8)
+        return stride(from: 0x28, to: max(0x28, bytes.count - 4), by: 0x1000).contains {
+            bytes[$0..<($0 + 4)].elementsEqual(signature)
+        }
     }
 
     // MARK: - What is there
 
     static let pageSize = 0x2000
 
+    static var supportedVersions: Set<Int> { Set(platforms.keys) }
+
     /// The versions worked out, and the platforms their volumes name.
     private static let platforms: [Int: Set<Int>] = [
         11: [0x00], 12: [0x00], 13: [0x01, 0x11], 14: [0x02], 15: [0x04], 16: [0x10], 18: [0x12], 19: [0x12],
     ]
 
-    private static func locate(in region: Data) -> (all: [FPTParser.Partition], mfs: FPTParser.Partition)? {
-        let bounds = FlashDescriptor.meRegion(in: region).map { $0.base..<($0.base + $0.size) }
+    /// The partitions, the MFS volume among them, the table's own bytes, and the
+    /// ME region where a descriptor says it.
+    static func locate(in region: Data) -> (all: [FPTParser.Partition], mfs: FPTParser.Partition,
+                                            table: Range<Int>, bounds: Range<Int>?)? {
+        let bounds = FlashDescriptor.meRegion(in: region)
+            .map { $0.base..<min($0.base + $0.size, region.count) }
         var from = bounds?.lowerBound ?? 0
         let end = min(bounds?.upperBound ?? region.count, region.count)
         while from < end, let anchor = FPTParser.findAnchor(in: region, in: from..<end) {
@@ -190,7 +256,7 @@ public enum MERegionCleaner {
                let mfs = table.partitions.first(where: { $0.name == "MFS" }),
                mfs.offset > 0, mfs.size >= pageSize, mfs.offset + mfs.size <= region.count,
                MFSParser.parse(in: region, offset: mfs.offset, size: mfs.size) != nil {
-                return (table.partitions, mfs)
+                return (table.partitions, mfs, anchor..<(anchor + 0x20 * (1 + table.partitions.count)), bounds)
             }
             from = anchor + 4
         }
@@ -199,7 +265,7 @@ public enum MERegionCleaner {
 
     /// The major version in the manifest of the `FTPR` code partition; CSME 18
     /// and later have none, and carry the version in `RBEP`.
-    private static func majorVersion(in bytes: [UInt8]) -> Int? {
+    static func majorVersion(in bytes: [UInt8]) -> Int? {
         majorVersion(ofPartition: "FTPR", in: bytes) ?? majorVersion(ofPartition: "RBEP", in: bytes)
     }
 
@@ -232,15 +298,25 @@ public enum MERegionCleaner {
     }
 
     private static func isInitialized(_ bytes: [UInt8], _ live: [FPTParser.Partition],
-                                      volume: MFSVolumeInfo, keepsConfiguration: Bool) -> Bool {
-        if volume.files.contains(where: { !(keepsConfiguration && ($0.index == 6 || $0.index == 7)) }) {
+                                      marks: [Range<Int>], volume: MFSVolumeInfo, major: Int) -> Bool {
+        if volume.files.contains(where: { !(major < 15 && ($0.index == 6 || $0.index == 7)) }) {
             return true
         }
+        if marks.contains(where: { bytes[$0].contains { $0 != 0xFF } }) { return true }
         return live.contains { partition in
             var range = partition.offset..<(partition.offset + partition.size)
             switch partition.name {
-            case "IVBP", "FLOG", "FDCR": break
-            case "UEP" where partition.size == 0x2000: range = (range.lowerBound + 0x1000)..<range.upperBound
+            case "IVBP", "FLOG", "FDCR", "PSVN": break
+            case "EFS" where major >= 15:
+                // The factory's System page is the first of its kind, in order.
+                guard let efs = EFSParser.parse(in: Data(bytes[range]), offset: 0, size: range.count,
+                                                absoluteOffset: 0, mfsDictionary: volume.ftblDictionary)
+                else { return true }  // cleaning it says that it is damaged
+                return efs.revision != 1 || efs.dataPageOrder.enumerated().contains { $0.offset != Int($0.element) }
+            case "UEP":
+                // Factory tools may erase the second half and leave the bits (§7).
+                if hasPlatformBits(bytes, partition, major: major) { return true }
+                range = min(range.lowerBound + 0x1000, range.upperBound)..<range.upperBound
             default: return false
             }
             return bytes[range].contains { $0 != 0xFF }
@@ -248,8 +324,9 @@ public enum MERegionCleaner {
     }
 
     /// The manifest stores the digest in either byte order.
-    private static func isNamedByManifest(_ content: Data, in region: Data) -> Bool {
-        [Digest.sha256(content), Digest.sha384(content)].contains { digest in
+    private static func isNamedByManifest(_ content: Data, in bytes: ArraySlice<UInt8>) -> Bool {
+        let region = Data(bytes)
+        return [Digest.sha256(content), Digest.sha384(content)].contains { digest in
             region.range(of: digest) != nil || region.range(of: Data(digest.reversed())) != nil
         }
     }
@@ -284,10 +361,27 @@ public enum MERegionCleaner {
         }
     }
 
+    /// Whether the first half carries a platform's bits. Under a wrong checksum
+    /// they count as well, and cleaning refuses; another layout of CSME 13 does not.
+    private static func hasPlatformBits(_ bytes: [UInt8], _ partition: FPTParser.Partition, major: Int) -> Bool {
+        let base = partition.offset
+        guard let rule = uepRule(major: major), partition.size == 0x2000,
+              bytes[base..<(base + 4)].elementsEqual("$UEP".utf8),
+              major != 13 || rule.bits.allSatisfy({ bytes[base + $0.offset] & ~$0.mask == 0 })
+        else { return false }
+        return rule.bits.contains { bytes[base + $0.offset] & $0.mask != 0 }
+    }
+
     /// The platform's bits cleared and its second half erased (§3).
-    private static func resetUEP(_ image: inout [UInt8], at base: Int, major: Int) throws {
-        guard let rule = uepRule(major: major), Array(image[base..<(base + 4)]) == Array("$UEP".utf8),
-              image[(base + 0x1000)..<(base + 0x2000)].contains(where: { $0 != 0xFF }) else { return }
+    private static func resetUEP(_ image: inout [UInt8], _ partition: FPTParser.Partition, major: Int) throws {
+        let base = partition.offset
+        guard image[extent(partition)].contains(where: { $0 != 0xFF }) else { return }
+        guard let rule = uepRule(major: major), partition.size == 0x2000,
+              image[base..<(base + 4)].elementsEqual("$UEP".utf8)
+        else { throw Refusal.unknownVariant(major: major) }
+        // Never written and without a platform's bits: the factory's.
+        guard image[(base + 0x1000)..<(base + 0x2000)].contains(where: { $0 != 0xFF })
+                || rule.bits.contains(where: { image[base + $0.offset] & $0.mask != 0 }) else { return }
         let stored = UInt16(image[base + 4]) | UInt16(image[base + 5]) << 8
         // Another layout than the one the rule was read from ends elsewhere, or
         // (one CSME 13 dump) keeps something else at these offsets.

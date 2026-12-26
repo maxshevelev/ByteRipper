@@ -105,7 +105,7 @@ enum EFSBuilder {
             ).compactMap { table in
                 MFITFileTables.writtenFiles(table, in: Data(area)).map { (table, $0.count) }
             }
-            guard let most = fitting.map(\.1).max() else { throw MERegionCleaner.Refusal.noFileTable }
+            guard let most = fitting.map(\.1).max() else { throw MERegionCleaner.Refusal.unknownVariant(major: major) }
             return Set(fitting.filter { $0.1 == most }.flatMap { $0.0.entries.map(\.dataOffset) })
         }
         guard let fileTable else { throw MERegionCleaner.Refusal.noFileTable }

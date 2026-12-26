@@ -330,6 +330,9 @@ enum MFSParser {
             }
             var files: [MFSLowLevelFile] = []
             var intact = true
+            // No chunk belongs to two files, so all chains together visit no more
+            // than there are: chains that share a cycle would otherwise multiply it.
+            var visited = 0
             for record in 0..<info.fileRecordCount {
                 var value = fatValue(record)
                 if value == 0x0000 || value == 0xFFFE || value == 0xFFFF { continue }
@@ -342,7 +345,8 @@ enum MFSParser {
                     // exist, so bound the walk (a cyclic/corrupt FAT upstream would
                     // spin on; the engine must not).
                     steps += 1
-                    if steps > maxDataChunks + 1 {
+                    visited += 1
+                    if steps > maxDataChunks + 1 || visited > maxDataChunks {
                         fileIntact = false
                         break
                     }

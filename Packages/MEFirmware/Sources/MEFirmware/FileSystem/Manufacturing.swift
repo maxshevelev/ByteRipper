@@ -65,9 +65,10 @@ enum ManufacturingDecoder {
     enum FileID {
         /// `/home/mca/eom_config` — 2 bytes, the setting.
         static let eomConfig = 0x1001_EE00
-        /// `/home/mca/eom` — 1 byte, the board's own record that Manufacturing
-        /// has been closed. Read only to tell that the file system was read at
-        /// all; it takes no part in the verdict.
+        /// `/home/mca/eom` — 1 byte. In the build's configuration the order to
+        /// close Manufacturing on the first boot (`EOMSetting`). In the live
+        /// file system the board's own record that it has been closed: read only
+        /// to tell that the file system was read, no part of the verdict.
         static let eom = 0x1002_0000
         /// `/home/mca/manuf_lock` — 1 byte, the manufacturing lock: the
         /// platform's record that it has been through End of Manufacturing.
@@ -80,6 +81,9 @@ enum ManufacturingDecoder {
         /// The **image configuration** record for `/home/mca/eom_config` —
         /// what the build wrote and the platform applies at EOM.
         var imageEOMConfig: Int? = nil
+        /// The same order on CSME 11 to 14, whose build writes it as the one
+        /// byte of `/home/mca/eom` in file 7 of the volume.
+        var imageEOM: Bool? = nil
         /// The live `/home/mca/eom_config` record of the MFS volume.
         var liveEOMConfig: Int? = nil
         /// Whether the descriptor's BIOS master is open (`0xFFF` in both
@@ -109,16 +113,15 @@ enum ManufacturingDecoder {
     /// The verdict and what it was decided from.
     static func decide(_ inputs: Inputs) -> (state: ManufacturingState, basis: ManufacturingBasis) {
         // The flag: the image's own record first (that is the page the
-        // platform applies at End of Manufacturing), the live one as the
-        // fallback for a region handed over without its OEM Configuration.
-        let flagWord = inputs.imageEOMConfig ?? inputs.liveEOMConfig
-        let page: ManufacturingBasis.Page? = flagWord == nil
-            ? nil
-            : (inputs.imageEOMConfig != nil ? .imageConfiguration : .liveMFS)
+        // platform applies at End of Manufacturing), in either form, the live
+        // one as the fallback for a region handed over without its OEM
+        // Configuration. The word is the one of the page the flag is from.
+        let isImages = inputs.imageEOMConfig != nil || inputs.imageEOM != nil
+        let flagWord = isImages ? inputs.imageEOMConfig : inputs.liveEOMConfig
         let basis = ManufacturingBasis(
-            flag: flagWord.map { $0 & 1 != 0 },
+            flag: flagWord.map { $0 & 1 != 0 } ?? inputs.imageEOM,
             flexible: flagWord.map { ($0 >> 1) & 0x3 },
-            page: page,
+            page: isImages ? .imageConfiguration : flagWord.map { _ in .liveMFS },
             descriptorOpen: inputs.descriptorOpen,
             liveFilesResolved: inputs.liveFilesResolved)
 

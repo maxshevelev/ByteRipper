@@ -44,6 +44,12 @@ struct MEFirmwareCLI {
             return
         }
 
+        if args[1] == "--unlock" {
+            guard args.count >= 3 else { usage() }
+            unlock(args[2], to: args.count >= 4 ? args[3] : nil)
+            return
+        }
+
         let path = args[1]
         var baseOffset = 0
         var datDirectory: String? = nil
@@ -107,6 +113,27 @@ struct MEFirmwareCLI {
             if let output { try data.write(to: URL(fileURLWithPath: output)) }
             print("cleaned CSME \(outcome.major): \(outcome.areas.joined(separator: " ")), \(outcome.writes.count) writes")
         } catch let refusal as MERegionCleaner.Refusal {
+            print("refused: \(refusal)")
+        } catch {
+            fail("cannot write: \(error.localizedDescription)")
+        }
+    }
+
+    /// Runs `DescriptorUnlocker` over a whole image and says what it did.
+    private static func unlock(_ path: String, to output: String?) {
+        guard var data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+        do {
+            let outcome = try DescriptorUnlocker.unlock(
+                descriptor: Data(data.prefix(DescriptorUnlocker.descriptorLength)), region: data)
+            for write in outcome.descriptorWrites + outcome.regionWrites {
+                data.replaceSubrange(write.offset..<(write.offset + write.bytes.count), with: write.bytes)
+            }
+            if let output { try data.write(to: URL(fileURLWithPath: output)) }
+            print("unlocked CSME \(outcome.major): rights \(outcome.opensRights), EOM \(outcome.eom), "
+                + "initialized \(outcome.isInitialized), "
+                + (outcome.descriptorWrites + outcome.regionWrites)
+                    .map { String($0.offset, radix: 16) + "+" + String($0.bytes.count) }.joined(separator: " "))
+        } catch let refusal as DescriptorUnlocker.Refusal {
             print("refused: \(refusal)")
         } catch {
             fail("cannot write: \(error.localizedDescription)")
@@ -345,6 +372,7 @@ struct MEFirmwareCLI {
         Usage: MEFirmwareCLI <image> [baseOffset] [--dat <dir>]
                MEFirmwareCLI --bench <dumps-dir> [dat-dir]
                MEFirmwareCLI --clean <image> [output|-] [FileTable.dat]
+               MEFirmwareCLI --unlock <image> [output]
           <image>      engine region whose bytes start at $FPT (e.g. ME partition)
           [baseOffset] offset of <image> inside a larger dump, decimal or 0x-hex (default 0)
           --dat <dir>  read the databases off a MEAnalyzer clone instead of the

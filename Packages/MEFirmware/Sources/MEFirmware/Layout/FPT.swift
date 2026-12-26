@@ -25,6 +25,8 @@ struct FPTParser {
         /// field is NA (0 / 0xFFFFFFFF), the size is 0, or — for a bounded
         /// non-NA size — the whole content is erased to 0xFF.
         var empty: Bool
+        /// Whether the entry's own offset field names a place: neither 0 nor FFs.
+        var isPlaced = true
     }
 
     struct Result {
@@ -122,7 +124,8 @@ struct FPTParser {
                 offset: start + Int(rawOffset),
                 size: Int(rawSize),
                 flags: u32le(data, entry + 0x1C),
-                empty: empty
+                empty: empty,
+                isPlaced: rawOffset != 0 && rawOffset != 0xFFFF_FFFF
             ))
         }
         return Result(

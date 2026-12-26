@@ -10,13 +10,14 @@ final class MERegionCleanerTests: XCTestCase {
     private static let intel = [UInt8]((0..<700).map { UInt8(truncatingIfNeeded: $0 &* 7) })
     private static let oem = [UInt8]((0..<300).map { UInt8(truncatingIfNeeded: $0 &* 3 &+ 1) })
     private static let mfs = 0x4000, mfsSize = 0x18000, flog = 0x1C000, ivbp = 0x1D000, psvn = 0x1E000
-    private static let uep = 0x20000
+    private static let uep = 0x20000, efs = 0x22000, efsSize = 0x14000, end = 0x36000
 
     /// The bits a platform sets in `UEP`, and where its checksummed part ends.
     private static let uepRules: [Int: (bits: [(Int, UInt8)], end: Int)] = [
         12: ([(0xC8, 3), (0x158, 3), (0x1E8, 3)], 0x208),
         13: ([(0x7C, 3), (0x15C, 3), (0x238, 3)], 0x308),
         14: ([(0xC8, 3), (0x158, 3), (0x1E8, 3)], 0x208),
+        18: ([(0x56, 0x20), (0x58, 1), (0x9C, 1)], 0x208),
     ]
 
     private func volume(major: Int, platform: Int, files: [(index: Int, content: [UInt8])]) throws -> Data {
@@ -34,10 +35,10 @@ final class MERegionCleanerTests: XCTestCase {
                          named: [UInt8]? = MERegionCleanerTests.intel) throws -> Data {
         var out = FPTFixture.fptRegion(entries: [
             ("FTPR", 0x2000, 0x1000, 0), ("MFS", UInt32(Self.mfs), UInt32(Self.mfsSize), 1),
-            ("FLOG", UInt32(Self.flog), 0x1000, 1), ("IVBP", UInt32(Self.ivbp), 0x1000, 1),
+            ("FLOG", UInt32(Self.flog), 0x1000, 1), ("IVBP", UInt32(Self.ivbp), 0x800, 1),
             ("PSVN", UInt32(Self.psvn), 0x1000, 1), ("UEP", UInt32(Self.uep), 0x2000, 1),
-        ])
-        out.append(Data(repeating: 0xFF, count: 0x22000 - out.count))
+        ] + (major >= 15 ? [("EFS", UInt32(Self.efs), UInt32(Self.efsSize), 1)] : []))
+        out.append(Data(repeating: 0xFF, count: Self.end - out.count))
         out.replaceSubrange(0x2000..<0x2010, with: Data("$CPD".utf8) + Data(count: 8) + Data("FTPR".utf8))
         out.replaceSubrange(0x2100..<0x210A, with: Data("$MN2".utf8) + Data(count: 4) + Data([UInt8(major), 0]))
         if let named { out.replaceSubrange(0x2200..<0x2220, with: Digest.sha256(Data(named))) }
@@ -253,11 +254,160 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(refusal(region), .unknownVariant(major: 14))
     }
 
-    /// CSME 15 and later keep no configuration in the volume, so the empty one
-    /// is the factory's.
-    func testANewerVolumeIsLeftEmpty() throws {
-        let factory = try factory(major: 15, platform: 4, files: [])
-        let used = try used(factory, major: 15, platform: 4, files: [(9, [1, 2, 3])])
-        XCTAssertEqual(applied(try MERegionCleaner.clean(used, fileTable: nil), to: used), factory)
+    // MARK: - A damaged partition table
+
+    /// Row `index` of the table with other values: 1 is MFS, 2 FLOG, 4 PSVN,
+    /// 5 UEP, 6 EFS.
+    private func patched(_ region: Data, row index: Int, offset: Int? = nil, size: Int? = nil) throws -> Data {
+        var out = region
+        let entry = try XCTUnwrap(FPTParser.findAnchor(in: region)) + 0x20 * (index + 1)
+        if let offset { out.replaceSubrange((entry + 8)..<(entry + 12), with: le(offset, 4)) }
+        if let size { out.replaceSubrange((entry + 12)..<(entry + 16), with: le(size, 4)) }
+        return out
+    }
+
+    /// A larger MFS would lay the new volume over what follows it; one of
+    /// megabytes would run a chunk's index past 16 bits.
+    func testAnMFSSizeTheVolumeDoesNotDeclareIsRefused() throws {
+        let region = try used(try factory(major: 14, platform: 2), major: 14, platform: 2)
+            + Data(repeating: 0xFF, count: 0x600000)
+        for size in [0x1A000, 0x40000, 0x600000] {
+            XCTAssertEqual(refusal(try patched(region, row: 1, size: size)), .damagedPartitionTable,
+                           String(size, radix: 16))
+        }
+    }
+
+    func testTheBuilderRefusesAVolumeItsIndexesCannotAddress() {
+        let model = MFSVolumeInfo(
+            pageSize: 0x2000, systemPageCount: 1, dataPageCount: 10, volumeSignatureValid: true,
+            volumeSize: 0, computedVolumeSize: 0, fileRecordCount: 512, usedFileCount: 0, ftblDictionary: 0x0A,
+            ftblPlatform: 2, ftblReserved: 0, usesFTBL: true, files: [], fileChainsIntact: true)
+        XCTAssertNil(MFSBuilder.volume(size: 0x600000, like: model, files: [(6, [1])], major: 14))
+    }
+
+    /// An area over the code, over the table, over another area, or past the end.
+    func testAnAreaOverAnythingElseIsRefused() throws {
+        let region = try used(try factory(major: 12, platform: 0), major: 12, platform: 0)
+        for (offset, size) in [(0x2000, 0x1000), (0x1800, 0x1000), (0, 0x1000), (Self.mfs, 0x1000),
+                               (Self.ivbp - 0x800, 0x1000), (Self.end - 0x800, 0x1000), (Self.flog, 0x10_0000)] {
+            let refused = refusal(try patched(region, row: 2, offset: offset, size: size))
+            // At offset 0 the row says that there is no such partition.
+            XCTAssertEqual(refused, offset == 0 ? nil : .damagedPartitionTable, String(offset, radix: 16))
+        }
+    }
+
+    /// The marks of CSME 11 lie before PSVN, outside every partition.
+    func testMarksInsideAPartitionAreRefused() throws {
+        let region = try used(try factory(major: 11, platform: 0), major: 11, platform: 0)
+        XCTAssertEqual(refusal(try patched(region, row: 3, size: 0x1000)), .damagedPartitionTable)
+    }
+
+    /// The table of a CSME 11 build has DLMP reach 0x1000 bytes into MFS.
+    func testTheDLMPOfCSME11IsNotADamagedTable() throws {
+        let region = try used(try factory(major: 11, platform: 0), major: 11, platform: 0)
+        let entry = try XCTUnwrap(FPTParser.findAnchor(in: region)) + 0x20
+        func named(_ name: String, offset: Int, size: Int) throws -> Data {
+            var out = try patched(region, row: 0, offset: offset, size: size)
+            out.replaceSubrange(entry..<(entry + 4), with: Data(name.utf8))
+            return out
+        }
+        XCTAssertNil(refusal(try named("DLMP", offset: Self.mfs - 0x2000, size: 0x3000)))
+        XCTAssertEqual(refusal(try named("DLMP", offset: Self.mfs - 0x2000, size: 0x4000)), .damagedPartitionTable)
+        XCTAssertEqual(refusal(try named("FTPR", offset: Self.mfs - 0x2000, size: 0x3000)), .damagedPartitionTable)
+    }
+
+    /// A descriptor names the ME region: an area outside it is the BIOS's.
+    func testAnAreaOutsideTheDescriptorsRegionIsRefused() throws {
+        var page = Data(repeating: 0xFF, count: 0x1000)
+        page.replaceSubrange(0x10..<0x18, with: [0x5A, 0xA5, 0xF0, 0x0F, 3, 0, 4, 0])
+        let region = try used(try factory(major: 14, platform: 2), major: 14, platform: 2)
+        let last = Self.end / 0x1000
+        page.replaceSubrange(0x48..<0x4C, with: [1, 0, UInt8(last), 0])
+        let image = page + region + Data(repeating: 0x5A, count: 0x10000)
+        XCTAssertNil(refusal(image))
+        XCTAssertEqual(refusal(try patched(image, row: 2, offset: Self.end + 0x4000)), .damagedPartitionTable)
+    }
+
+    func testABIOSWithoutADescriptorIsRefused() throws {
+        let region = try used(try factory(major: 14, platform: 2), major: 14, platform: 2)
+        var bios = Data(repeating: 0xFF, count: 0x2000)
+        bios.replaceSubrange(0x28..<0x2C, with: Data("_FVH".utf8))
+        XCTAssertEqual(refusal(region + bios), .unknownBounds)
+    }
+
+    /// What cannot be reset is not left behind in silence.
+    func testAnAreaThatCannotBeResetIsRefused() throws {
+        let region = try used(try factory(major: 14, platform: 2), major: 14, platform: 2)
+        XCTAssertEqual(refusal(try patched(region, row: 5, size: 0x1000)), .unknownVariant(major: 14))
+        var untagged = region
+        untagged[Self.uep] = 0
+        XCTAssertEqual(refusal(untagged), .unknownVariant(major: 14))
+        let newer = try used(try factory(major: 15, platform: 4, files: []), major: 15, platform: 4, files: [(9, [1])])
+        XCTAssertEqual(refusal(try patched(newer, row: 6, offset: 0)), .damagedPartitionTable, "no EFS")
+        XCTAssertEqual(refusal(try patched(newer, row: 6, size: 0x20_0000)), .damagedPartitionTable)
+        XCTAssertEqual(refusal(newer), .damagedEFS, "an EFS without a volume")
+    }
+
+    /// A tool that erased the second half of `UEP` and left the platform's bits.
+    func testAPlatformsBitsAloneMakeARegionUsed() throws {
+        let factory = try factory(major: 14, platform: 2)
+        var region = factory
+        region[Self.uep + 0xC8] |= 1
+        sealUEP(&region, end: 0x208)
+        XCTAssertFalse(MERegionCleaner.isClean(region))
+        let outcome = try MERegionCleaner.clean(region, fileTable: nil)
+        XCTAssertEqual(outcome.areas, ["UEP"])
+        XCTAssertEqual(applied(outcome, to: region), factory)
+    }
+
+    /// What cannot be judged is not called clean.
+    func testADamagedEFSAndASealThatDoesNotHoldAreNotClean() throws {
+        XCTAssertEqual(refusal(try factory(major: 15, platform: 4, files: [])), .damagedEFS)
+        var region = try factory(major: 14, platform: 2)
+        region[Self.uep + 0xC8] |= 1
+        XCTAssertFalse(MERegionCleaner.isClean(region))
+        XCTAssertEqual(refusal(region), .unknownVariant(major: 14))
+    }
+
+    func testPSVNAndTheMarksMakeARegionUsed() throws {
+        var region = try factory(major: 12, platform: 0)
+        region[Self.psvn] = 0
+        XCTAssertFalse(MERegionCleaner.isClean(region))
+        region = try factory(major: 11, platform: 0)
+        region[Self.psvn - 0x7D] = 0
+        XCTAssertFalse(MERegionCleaner.isClean(region))
+    }
+
+    // MARK: - CSME 15 and later
+
+    /// A region of 18 whose EFS volume has `efs` in it, or a platform's `UEP`
+    /// bits, `FLOG` and the rest as well.
+    private func region18(efs: Data, used isUsed: Bool) throws -> Data {
+        var out = try factory(major: 18, platform: 0x12, files: [])
+        if isUsed { out = try used(out, major: 18, platform: 0x12, files: [(9, [1, 2, 3])]) }
+        out.replaceSubrange(Self.efs..., with: efs + Data(repeating: 0xFF, count: Self.efsSize - efs.count))
+        return out
+    }
+
+    /// The volume of 18 loses its files and its history, `UEP` the platform's
+    /// bits, and the result is what cleaning takes for a factory's.
+    func testAUsed18LosesItsEFSFiles() throws {
+        let region = try region18(efs: EFSTests.csme18Volume(written: [(0x3878, 60)], revision: 9), used: true)
+        let outcome = try MERegionCleaner.clean(region, fileTable: nil)
+        XCTAssertEqual(outcome.areas, ["MFS", "FLOG", "IVBP", "PSVN", "UEP", "EFS"])
+        let clean = applied(outcome, to: region)
+        XCTAssertTrue(MERegionCleaner.isClean(clean))
+        XCTAssertEqual(clean[..<Self.efs], try factory(major: 18, platform: 0x12, files: [])[..<Self.efs])
+        XCTAssertNil(clean[Self.efs...].range(of: Data(repeating: 0x5A, count: 8)))
+        let volume = try XCTUnwrap(EFSParser.parse(in: clean, offset: Self.efs, size: Self.efsSize,
+                                                   absoluteOffset: 0, mfsDictionary: 0x0B))
+        XCTAssertEqual(volume.revision, 1)
+        XCTAssertTrue(volume.systemHeaderCRCValid && volume.indexesCRCValid)
+    }
+
+    /// An EFS volume that was written again since the factory, beside an empty MFS.
+    func testAnEFSOfALaterRevisionMakesARegionUsed() throws {
+        XCTAssertTrue(MERegionCleaner.isClean(try region18(efs: EFSTests.csme18Volume(), used: false)))
+        XCTAssertFalse(MERegionCleaner.isClean(try region18(efs: EFSTests.csme18Volume(revision: 2), used: false)))
     }
 }

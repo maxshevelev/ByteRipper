@@ -1,4 +1,4 @@
-@source-sha d2697b697bab2aba296448b06800c24d2cd62ca4884279cda519dfb7bafa5766
+@source-sha fffd27f866bcf3ce3fc0ff208e36da2d613d866e4594bcd02475d76e95c01d24
 # Mit einem Agenten arbeiten
 
 > An ByteRipper lässt sich ein Agent anbinden: Claude Code, Claude Desktop oder ein anderes Programm, das das Protokoll MCP unterstützt. Der angebundene Agent hat Zugriff auf die in ByteRipper geöffneten Dateien, liest deren Inhalt und zeigt die betreffenden Stellen im Dump an. Die Unterhaltung mit dem Agenten selbst findet im Fenster seines eigenen Programms statt.
@@ -99,6 +99,7 @@ Ist sie eingeschaltet, kann der Agent:
 - einen Abschnitt einer der beiden Dateien eines Tabs an dieselben Adressen der anderen kopieren, wie es **Bearbeiten ▸ In den anderen Bereich kopieren** mit der Auswahl tut. Die Bytes gehen innerhalb von ByteRipper von Datei zu Datei und nicht über den Agenten, sodass sich eine ganze Region auf einmal kopieren lässt; die Antwort nennt, wie viele Bytes sich tatsächlich geändert haben. Ein Kopieren über das Ende der anderen Datei hinaus und in eine schreibgeschützt geöffnete Datei wird abgelehnt;
 - Prüfsummen korrigieren — die eines Volumes, einer Datei, eines Microcodes oder eines PSP-Verzeichnisses in **UEFI-Struktur** und die der Tabelle in **FIT-Tabelle**. Die Berechnung erfolgt mit demselben Code wie beim Befehl **Prüfsumme korrigieren** der Bereiche. In **UEFI-Struktur** kann der Agent alle falschen Prüfsummen auf einmal korrigieren, als einen Schritt des Widerrufens; eine Datei, die ein Volume enthält, wird nach den Dateien darin korrigiert. Eine Prüfsumme in einem komprimierten Abschnitt wird nicht geändert: Die Datei enthält diese Bytes komprimiert;
 - die ME-Region in den Werkszustand zurücksetzen, wie die Schaltfläche **Clear ME** in **ME Analyzer**. Der Agent erhält dieselben Warnungen, die der Dialog anzeigt;
+- den Flash-Descriptor entsperren und EOM beim ersten Start ausschalten, wie die Schaltfläche **Unlock FD** in **ME Analyzer**;
 - Microcode in der FIT hinzufügen, aktualisieren, ersetzen und entfernen, und zwar aus demselben Online-Katalog, den **FIT-Tabelle** anbietet, und mit denselben Prüfungen. Ein Update, das unter einer anderen seiner CPUIDs bereits in der Tabelle steht, wird abgelehnt. Ein Update, dessen erweiterte Signaturtabelle einen Prozessor abdeckt, für den bereits ein Eintrag zuständig ist, tritt an die Stelle dieses Eintrags. Ein Ersatz, nach dem einem Prozessor zwei Microcodes zugeordnet wären, wird abgelehnt, wobei der zu ersetzende Eintrag genannt wird;
 - ermitteln, für welche Microcodes des Images der Katalog eine neuere Revision bereithält.
 

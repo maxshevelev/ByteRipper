@@ -162,16 +162,24 @@ import ByteRipperCore
                 : subject.upperBound <= range.lowerBound
         }
 
-        if let cachedAnalysisRegion, !survives(cachedAnalysisRegion) {
+        // The analysis reads the descriptor too, and Unlock FD writes each of its
+        // copies: End of Manufacturing depends on the rights in it. An analysis
+        // with no region read the whole file.
+        let descriptor = 0..<UInt64(DescriptorUnlocker.descriptorLength)
+        func isStale(_ region: Range<UInt64>?) -> Bool {
+            guard let region else { return true }
+            return !survives(region) || !survives(descriptor)
+        }
+        if isStale(cachedAnalysisRegion) {
             cachedAnalysis = nil
-            self.cachedAnalysisRegion = nil
+            cachedAnalysisRegion = nil
         }
         // The analysis in flight goes with it: what it is reading is no longer
         // what the file holds, so a panel asking again must not join it. Its own
         // caller drops the result — this only stops anyone new waiting on it.
-        if let analysisInFlightRegion, !survives(analysisInFlightRegion) {
+        if isStale(analysisInFlightRegion) {
             analysisInFlight = nil
-            self.analysisInFlightRegion = nil
+            analysisInFlightRegion = nil
         }
     }
 

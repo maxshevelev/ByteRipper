@@ -43,6 +43,7 @@ import ToolModuleKit
     var onScreenshotCopied: (() -> Void)?
     /// Clear ME was pressed.
     var onClean: (() -> Void)?
+    var onUnlock: (() -> Void)?
 
     /// The tree as it is shown, kept from one show to the next so the data
     /// source reads the same roots the last show laid out.
@@ -96,8 +97,10 @@ import ToolModuleKit
     private let screenshotButton = NSButton()
     /// Returns the region to its factory state. In the same row, before the
     /// two copies, and on every tab; hidden on a firmware it is not for.
+    private let unlockButton = ToolBadgeButton(title: L("Unlock FD"))
     private let cleanButton = ToolBadgeButton(title: L("Clear ME"))
-    private let summaryActions = NSStackView()
+    private lazy var summaryActions = ToolButtonRow([unlockButton, cleanButton, copyButton, screenshotButton],
+                                                    spacing: 8)
     private let contentBox = NSView()
     /// The empty Summary tab: an icon over a line saying what the panel is
     /// doing, or why there is nothing to read.
@@ -459,10 +462,11 @@ import ToolModuleKit
     static let copySummaryGlyph = "doc.on.doc"
     static let copyScreenshotGlyph = "camera"
     static let cleanGlyph = "eraser"
+    static let unlockGlyph = "lock.open"
 
     /// The tab row's actions: the Summary tab's rows as text to paste and the
-    /// whole page as a picture, as icons, and on every tab cleaning the region,
-    /// a badge with the word.
+    /// whole page as a picture, as icons, and on every tab unlocking the
+    /// descriptor and cleaning the region, badges with the words.
     private func configureSummaryActions() {
         for (button, symbol, name, action) in [
             (copyButton, Self.copySummaryGlyph, L("Copy Summary"), #selector(copySummary)),
@@ -480,20 +484,16 @@ import ToolModuleKit
             ControlHelp.describe(button, name)
             button.target = self
             button.action = action
-            button.translatesAutoresizingMaskIntoConstraints = false
         }
 
-        summaryActions.orientation = .horizontal
-        summaryActions.alignment = .centerY
-        summaryActions.spacing = 10
-        summaryActions.translatesAutoresizingMaskIntoConstraints = false
+        // help: panel.me.unlock
+        unlockButton.target = self
+        unlockButton.action = #selector(unlockClicked)
+        summaryActions.setShown(unlockButton, false)
         // help: panel.me.clean
         cleanButton.target = self
         cleanButton.action = #selector(cleanClicked)
-        cleanButton.isHidden = true
-        summaryActions.addArrangedSubview(cleanButton)
-        summaryActions.addArrangedSubview(copyButton)
-        summaryActions.addArrangedSubview(screenshotButton)
+        summaryActions.setShown(cleanButton, false)
     }
 
     /// Re-reads the panel's type size and puts everything on screen at it: the
@@ -570,8 +570,8 @@ import ToolModuleKit
         if !showConfiguration { closeSettingHelp() }
         placeholder.isHidden = showSummary || showTree || showConfiguration
         // Nothing to copy and nothing to picture until the summary is up.
-        copyButton.isHidden = !showSummary
-        screenshotButton.isHidden = !showSummary
+        summaryActions.setShown(copyButton, showSummary)
+        summaryActions.setShown(screenshotButton, showSummary)
         tabs.selectedSegment = index
         // The words depend on the tab as well as on the state.
         if !placeholder.isHidden { applyPlaceholder() }
@@ -601,11 +601,26 @@ import ToolModuleKit
     /// started now: not on a clean region or a read-only file, nor while one is
     /// being worked out.
     func showClean(offered: Bool, isClean: Bool, enabled: Bool) {
-        cleanButton.isHidden = !offered
+        summaryActions.setShown(cleanButton, offered)
         cleanButton.isEnabled = enabled
         ControlHelp.describe(cleanButton, name: L("Clear ME"), tooltip: isClean
             ? L("The region is already clean: it holds no data of a board.")
             : L("Return the ME region to its factory state"))
+    }
+
+    @objc private func unlockClicked() {
+        Analytics.shared.record(tool: MEAToolModule.identifier, "unlock")
+        onUnlock?()
+    }
+
+    /// `availability` is nil until it is known.
+    func showUnlock(_ availability: MEADescriptorUnlock.Availability?, enabled: Bool) {
+        summaryActions.setShown(unlockButton, availability != nil
+                                && availability != MEADescriptorUnlock.Availability.none)
+        unlockButton.isEnabled = enabled
+        ControlHelp.describe(unlockButton, name: L("Unlock FD"), tooltip: availability == .alreadyUnlocked
+            ? L("Access to all flash regions is already open, and the ME configuration does not set EOM on First Boot.")
+            : L("Open the region access rights in the flash descriptor and turn off EOM on First Boot"))
     }
 
     // MARK: - Taking the summary away

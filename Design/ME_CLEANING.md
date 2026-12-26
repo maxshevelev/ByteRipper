@@ -26,11 +26,11 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 | CSME 11 | when file 7 is present and file 6 is the manifest's | 97 of 105, 6 more with the same files | 3 of 3 | 9 of 64 |
 | CSME 12 | the same condition | 33 of 46, 11 more with the same files | 2 of 2 | 16 of 36 |
 | CSME 13 | the same condition; **no pair** | 10 of 11, 1 more with the same files | none | 11 of 16 |
-| CSME 14 | the same condition | 47 of 61, 10 more with the same files | 12 of 12 | 29 of 39 |
-| CSME 15 | always | 73 of 74 | 15 of 15 | 44 of 44 |
-| CSME 16 | always | 120 of 122 | 14 of 16 | 60 of 60 |
-| CSME 18 | always | 12 of 13 | 1 of 1 | 20 of 20 |
-| CSME 19 | always; the one pair is **of another build** | 4 of 4 | 1 of 1 | 2 of 2 |
+| CSME 14 | the same condition | 45 of 61, 10 more with the same files | 12 of 12 | 27 of 39 |
+| CSME 15 | always, when the bounds of the region are known | 69 of 74 | 15 of 15 | 42 of 44 |
+| CSME 16 | the same | 117 of 122 | 14 of 16 | 52 of 60 |
+| CSME 18 | the same | 12 of 13 | 1 of 1 | 19 of 20 |
+| CSME 19 | the same; the one pair is **of another build** | 4 of 4 | 1 of 1 | 2 of 2 |
 | CSME 20 | not supported | | none | §8 |
 
 **No cleaned image has yet been booted on a board with another PCH.** The
@@ -75,9 +75,10 @@ CCITT (polynomial 0x1021, initial 0xFFFF).
 Not touched, because clean images carry them too: `FITC`, `CDMD`, `UTOK`,
 `HVMP`, `IMDP`, `RSTR`, `ELOG` and all code.
 
-**The first half of `UEP`** is changed only when the second half is written. In
-every pair with the same configuration an unwritten second half goes with a
-factory first half.
+**The first half of `UEP`** is changed when the second half is written or the
+platform's bits are set under a valid checksum. In every pair with the same
+configuration an unwritten second half goes with a factory first half; the bits
+without it are what a factory tool leaves in a board's dump (§7).
 
 | Version | Bits cleared (offset: mask) | Checksummed part ends |
 |---|---|---|
@@ -167,19 +168,23 @@ with initial value 0 and no final inversion.
 
 ## 5. The evidence
 
-Two independent checks, both of the shipped code.
+Two independent checks, both of the shipped code. Taken on
+2026-12-26. The pairs, and what is written into every dump at hand, are the same
+as with commit badc4ece, but for the refusals of §6 and the `UEP` bits below.
 
 **The round trip.** Four bytes are written into `FLOG` of a clean image, so that
 it counts as used, and the image is cleaned. The result has to be the original.
 This shows that the rebuilt `MFS` and `EFS` are what the factory tools write.
-Of 436 different images 396 came back byte for byte over the whole file. The
-other 40:
+Of 436 different images 387 came back byte for byte over the whole file. The
+other 49:
 
 | Images | What differs |
 |---|---|
 | 28 | CSME 11–14: another layout of the same files (§4) |
 | 7 | CSME 11, 12, 14: no file 7, refused |
 | 3 | CSME 15, 16: the "clean" image had entries in `FLOG` |
+| 8 | CSME 14, 15, 16: a board's `UEP` bits had been left in the "clean" image and are cleared (§7) |
+| 1 | CSME 15: no descriptor, refused (§6) |
 | 1 | CSME 14: `IVBP`, `FLOG` and `PSVN` of the "clean" image were not empty |
 | 1 | CSME 18.0.0, cleaned with FIT: a board's `UEP` bits and `FDCR` were left in it |
 
@@ -216,8 +221,25 @@ SHA-256. A field update of the ME replaces the code and leaves the old file: 12
 of 36 CSME 12 dumps, 4 of 16 CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested. The right file 6
 is only in a stock region of that version.
 
-In both cases a stock ME region of the same version and FIT are needed. On CSME
-15 and later neither arises: the defaults are in the signed code and the OEM
+**The partition table does not fit the region.** Nothing is written when
+
+- the size the MFS volume declares is not the one its partition has;
+- an area to be written, or a CSME 11 mark, lies outside the ME region or over
+  another partition, the table or another such area;
+- `EFS` is missing on 15 and later;
+- `UEP` has another size or no tag;
+- the bytes hold a BIOS and no descriptor says where the ME region ends.
+  17 images at hand are refused for this: they have no descriptor at the start,
+  and many of them are named as the chip of an HP board's embedded controller.
+
+One overlap is no damage: 90 CSME 11 images have a `DLMP` entry of 0x3000 bytes
+that starts 0x2000 before `MFS`.
+
+After the work the bytes outside those areas are compared with the original once
+more, independently of these checks.
+
+Without file 7 or with a foreign file 6 a stock ME region of the same version and
+FIT are needed. On CSME 15 and later neither arises: the defaults are in the signed code and the OEM
 settings in `FITC` and `CDMD`.
 
 **Not cured by cleaning:**
@@ -241,7 +263,8 @@ An inference from the dumps, not a documented reason:
   that removes files 6 and 7 with the rest, and on every version it leaves the
   `UEP` bits and the CSME 11 marks.
 - FIT is not a perfect reference either: MFIT-made clean images of a Lenovo LOQ and
-  of a ThinkPad T14s Gen 5 kept the board's `UEP` bits.
+  of a ThinkPad T14s Gen 5 kept the board's `UEP` bits, and so did eight clean
+  images of CSME 14 to 16 at hand.
 
 ## 8. Versions not supported, and what is missing
 

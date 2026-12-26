@@ -243,14 +243,14 @@ not that the fact is absent from the platform.
 
 | generation (dumps at hand) | descriptor rights | EOM flag | Boot Guard profile | OEM key hash |
 |---|---|---|---|---|
-| CSME 18 (EliteBook 630 G11) | v2 ✓ — the row's gate | **not found**: the FITC partition is there, the `eom_config` record is not | **not found** — CDMD present, no `BtGuardProfileConfig` | ✓ read — `0D7C0D45…`, the same key as its sibling at CSME 16.1.30 |
+| CSME 18 (EliteBook 630 G11) | v2 ✓ — the row's gate | ✓ the same FITC records as on 16 (28 images of 18–20, 2026-12-26); 0 in all of them | **not found** — CDMD present, no `BtGuardProfileConfig` | ✓ read — `0D7C0D45…`, the same key as its sibling at CSME 16.1.30 |
 | CSME 16.1 (Z Flow, Legion, Asus, Dell) | v2 ✓ | ✓ FITC record and the live one | ✓ CDMD JSON — 5 and 0 seen, and the **UEP bits agree on every dump that carries both** (three MFIT builds of one image, differing only in the profile, moved the bits with it) | ✓ UEP, 6 + 6 copies — **verified** for the Z Flow family |
 | CSME 16.0 (Legion) | v2 ✓ | ✓ | ✓ (5, 0) | ✓ |
 | CSME 15 (Lenovo 1.bin, 2.rom, corporate) | v2 ✓ | ✓ records present; the live page is absent on a never-booted build | ✓ **UEP bits** — 0 on the three boards, and 3/4/5 on the owner's three builds, each matching the `.xml` FIT itself wrote for that build | ✓ UEP — **unverified** |
-| CSME 14 (Lenovo Comet Lake, and five more boards) | v2 ✓ | **no such setting**, and FIT 14's own map binds none either (see "ME 14" above) | ✓ **the UEP record's flags byte** at +0x4C — 0 on the factory dump, and 0, 3, 4 and 5 on the owner's four FIT 14.0 builds of it, each matching the `.xml` FIT wrote for that build | ✓ **the 32-byte SHA-256 at `$UEP`+0x90**, read by generation — the same Acer board's second image carries the same hash |
-| CSME 12 (Dell, Lenovo, HP) | v2 ✓ | no such setting | ✓ **the same record** — 5 on the two images whose key field holds a hash, 0 on the four whose field is zeros, the container's mask agreeing with the flags' ACM bit on all six | **all zeros** on four of the six: signing disabled. The Dell Optiplex dump and `W25Q256JV.orig.bin` carry `69602F34…`, the same hash on both |
-| CSME 13 (Lenovo NM-C711, Ice Lake-U) | v2 ✓ | no such setting | ✓ **the UEP record's flags byte** at +0x64, with its own mask at +0x40 and three copies 0xDC apart — 0 on both factory dumps, and 0, 3, 4 and 5 on the owner's four FIT 13.0 builds, each matching the `.xml` FIT wrote for that build | ✓ the 32-byte SHA-256 at `$UEP`+0x90 — where the generation rule looks for it, and the same hash on both dumps |
-| CSME 11 (corporate) | v2 ✓ | no such setting | **not found** — no CDMD and no `$UEP` container at all | **layout not recognized** — no area to read the field from |
+| CSME 14 (Lenovo Comet Lake, and five more boards) | v2 ✓ | ✓ `/home/mca/eom` in file 7 of the MFS volume, where the file is there; FIT 14 binds no `eom_config` (see "ME 14" above) | ✓ **the UEP record's flags byte** at +0x4C — 0 on the factory dump, and 0, 3, 4 and 5 on the owner's four FIT 14.0 builds of it, each matching the `.xml` FIT wrote for that build | ✓ **the 32-byte SHA-256 at `$UEP`+0x90**, read by generation — the same Acer board's second image carries the same hash |
+| CSME 12 (Dell, Lenovo, HP) | v2 ✓ | ✓ `/home/mca/eom` in file 7 of the MFS volume, where the file is there | ✓ **the same record** — 5 on the two images whose key field holds a hash, 0 on the four whose field is zeros, the container's mask agreeing with the flags' ACM bit on all six | **all zeros** on four of the six: signing disabled. The Dell Optiplex dump and `W25Q256JV.orig.bin` carry `69602F34…`, the same hash on both |
+| CSME 13 (Lenovo NM-C711, Ice Lake-U) | v2 ✓ | ✓ `/home/mca/eom` in file 7 of the MFS volume, where the file is there | ✓ **the UEP record's flags byte** at +0x64, with its own mask at +0x40 and three copies 0xDC apart — 0 on both factory dumps, and 0, 3, 4 and 5 on the owner's four FIT 13.0 builds, each matching the `.xml` FIT wrote for that build | ✓ the 32-byte SHA-256 at `$UEP`+0x90 — where the generation rule looks for it, and the same hash on both dumps |
+| CSME 11 (corporate) | v2 ✓ | ✓ `/home/mca/eom` in file 7 of the MFS volume, where the file is there | **not found** — no CDMD and no `$UEP` container at all | **layout not recognized** — no area to read the field from |
 | ME 6, 7, 10 (Apple) | v1 — not read | — | — | — |
 
 Two things this table is not. It is not a claim about the generation — one dump
@@ -277,6 +277,33 @@ key hashes into the chipset's fuses and cannot be undone, which is exactly why
 the EOM on First Boot row exists. The closed side of the comparison is available
 from the factory dumps instead (Z Flow, Legion, the Lenovo service images), and
 it is the side that matters for reading an image.
+
+**Opening the descriptor** (`DescriptorUnlocker`, the panel's Unlock FD), read
+from 595 images of CSME 11–20 (2026-12-26):
+
+- *Rights.* FIT and MFIT open an image by writing ones into the word of every
+  master that has one: `FFFFFF00` on CSME 11, `FFFFFFFF` from 12 on, where the low
+  byte extends the masks. A word of zeros (the fourth; the sixth on most boards)
+  stays zero. Nothing in the descriptor is a checksum over them.
+  The words are at 0x80 in every descriptor of over 700 images, the regions at
+  0x40 and the straps from 0x100: another address is refused as damage.
+- *The second copy.* CSME 18 and later keep a copy of the descriptor at 0x1000,
+  which open images have open as well; two images have a third at 0x2000. All
+  the copies inside the descriptor region are written.
+- *The order for End of Manufacturing* is cleared with the rights. From CSME 15
+  it is in the FITC partition: `/home/mca/eom` and bit 0 of `eom_config`;
+  `FlexibleEomSettings` stays. On CSME 11–14 it is the byte of `/home/mca/eom` in
+  file 7 of the MFS volume, under the chunk's CRC-16. Of the clean images of
+  11–14 the order is in 98 of 108 with factory rights and in 1 of 71 with open
+  ones, so it is the same setting, and the panel's verdict reads it.
+- *The FITC header*, 16 bytes: revision 1; CRC-32 of the first 12 bytes with this
+  field as zeros; the length of the records; CRC-32 of the records. It held on
+  all 219 images of CSME 15 and 16 that have the partition's records.
+- *What is not changed:* the running copy in an initialized volume, which the
+  engine signs; `manuf_lock`; the fuses.
+- `FdvEnabled` is on in four images of CSME 13, one of them (ASUS E1600WKA)
+  a vendor image with an open descriptor. Whether a board with it on takes a
+  descriptor changed afterwards is not known: the dialog says so.
 
 **The cross-check to make.** The owner has MFIT's build report and ECFinder's
 capture for other generations; those name the profile and print the OEM public
@@ -674,17 +701,16 @@ Ten files and 35 settings, and two things of its own beside the offsets:
   a newer-generation fact.
 
 The NM-C711 dump reads nine of the map's ten files: `/home/mca/eom_config` is
-laid out by FIT 13 but absent from that image, which is why its EOM on First Boot row
-leans on the descriptor — the same state a CSME 14 image is in for a different
-reason.
+laid out by FIT 13 but absent from that image. Its EOM on First Boot row is read
+from `/home/mca/eom` in file 7, as on CSME 14.
 
 
 
 Two differences from the newer maps hold for the family:
 
-- **No End of Manufacturing record.** FIT 14 binds `/home/mca/eom` and no
-  `eom_config`, which is why the panel's EOM on First Boot row for an image of this
-  generation leans on the descriptor's rights instead of on the flag.
+- **One End of Manufacturing record.** FIT 14 binds `/home/mca/eom` and no
+  `eom_config`. The panel's EOM on First Boot row reads it from file 7 of the MFS
+  volume; without that file the row leans on the descriptor's rights.
 - **Its own iunit files.** `iunit/port_cfg`, `iunit/sec_ctl`, `iunit/sec_touch`
   and `iunit/camera_mask` are in the 14 map and in neither of the newer two,
   where `iunit_oem_cfg` and `iunit_privacy_mode` stand instead.
@@ -1022,13 +1048,6 @@ placement reads 0x00 there, which is "profile 0" and also what an area with no
 bits gives. One FIT 14 build at a known profile settles it, the way three builds
 settled 15 and 16 — and the tool refuses a non-zero profile without an OEM key
 hash in the project, so a key has to be put in first.
-
-**Where CSME 15 and 18 keep the EOM flag.** The flag was found in the FITC
-partition on CSME 15 and 16 and *not* on CSME 18, whose MFS volume also could
-not be read by the engine. Either CSME 18 names the record differently, or its
-FITC holds it under another File ID, or the setting is not CSME 15's any more.
-The same MFIT experiment answers it: build two images differing only in `EOM on
-first boot` and diff.
 
 **The rest of the UEP entry.** One field of it is measured — the key hash at
 +0xA0 — and the window, the 32-bit sum and the `0x4FE` word beside it are not.

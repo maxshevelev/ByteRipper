@@ -42,7 +42,7 @@ public enum MEAToolModule: ToolModule {
     /// or not (`MEAAgentQueries`, `Design/AGENT_PLAN.md`).
     public static var agentQueries: [ToolAgentQuery] { MEAAgentQueries.all }
 
-    /// The panel's Clear ME for an agent (`MEAAgentEdits`).
+    /// The panel's Clear ME and Unlock FD for an agent (`MEAAgentEdits`).
     public static var agentEdits: [ToolAgentEdit] { MEAAgentEdits.all }
 
     /// Two dumps' MFS and EFS files compared by what they hold
@@ -193,6 +193,7 @@ struct MEAParkedState: PersistableToolSessionState {
         controller.onTabChanged = { [weak self] tab in self?.selectTab(tab) }
         controller.onRetry = { [weak self] in self?.reparse() }
         controller.onClean = { [weak self] in self?.cleanRegion() }
+        controller.onUnlock = { [weak self] in self?.unlockDescriptor() }
         controller.onOpen = { [weak self] path in self?.open(path) }
         // A copy is confirmed over the window rather than in the status row: it
         // is an answer about the whole panel, and the user is looking away from
@@ -601,12 +602,14 @@ struct MEAParkedState: PersistableToolSessionState {
 
     // MARK: - Cleaning
 
-    /// A cleaning is being worked out or confirmed.
+    /// A cleaning or an unlocking is being worked out or confirmed.
     private var isCleaning = false
     private var cleaningTask: Task<Void, Never>?
     /// Whether the region on screen is clean already. Nil until it is known.
     private var regionIsClean: Bool?
     private var cleanCheck: Task<Void, Never>?
+    /// Whether the descriptor can be unlocked. Nil until it is known.
+    private var unlockAvailability: MEADescriptorUnlock.Availability?
 
     private var canBeCleaned: Bool {
         analysis.map { $0.family == .csme && $0.version.major >= 11 } ?? false
@@ -615,6 +618,8 @@ struct MEAParkedState: PersistableToolSessionState {
     private func showClean() {
         controller.showClean(offered: canBeCleaned, isClean: regionIsClean == true,
                              enabled: regionIsClean == false && !host.isReadOnly && !isCleaning)
+        controller.showUnlock(canBeCleaned ? unlockAvailability : nil,
+                              enabled: unlockAvailability == .available && !host.isReadOnly && !isCleaning)
     }
 
     /// The bytes are others: what was known of them is dropped.
@@ -622,6 +627,7 @@ struct MEAParkedState: PersistableToolSessionState {
         cleanCheck?.cancel()
         cleanCheck = nil
         regionIsClean = nil
+        unlockAvailability = nil
     }
 
     private func checkWhetherClean() {
@@ -629,10 +635,13 @@ struct MEAParkedState: PersistableToolSessionState {
               let snapshot = try? host.snapshot() else { return }
         let meRegion = treeProvider?.uefiTree()?.region(.me)
         cleanCheck = Task { [weak self] in
+            async let unlock = MEADescriptorUnlock.availability(snapshot, meRegion: meRegion)
             let isClean = await MEACleaning.isClean(snapshot, meRegion: meRegion)
+            let availability = await unlock
             guard !Task.isCancelled, let self else { return }
             self.cleanCheck = nil
             self.regionIsClean = isClean
+            self.unlockAvailability = availability
             self.showClean()
         }
     }
@@ -649,7 +658,7 @@ struct MEAParkedState: PersistableToolSessionState {
         isCleaning = true
         showClean()
 
-        let dialog = MEACleaningAlert(steps: MEACleaning.steps(major: major))
+        let dialog = MEACleaningAlert(.clean, steps: MEACleaning.steps(major: major))
         var plan: MEACleaning.Plan?
         dialog.present(on: window) { [weak self] agreed in
             self?.cleaningTask?.cancel()
@@ -695,6 +704,59 @@ struct MEAParkedState: PersistableToolSessionState {
                             lines: [L("ME Region Cleaned"), L("⌘Z takes it back.")])
         } catch {
             host.report(title: L("The ME region was not changed"),
+                        message: L("Could not write: %1$@", error), isProblem: true)
+        }
+    }
+
+    // MARK: - Unlocking the descriptor
+
+    /// Works out the open rights and the setting without the order for End of
+    /// Manufacturing, asks, and writes both as one step to undo.
+    // help: panel.me.unlock
+    private func unlockDescriptor() {
+        guard !isCleaning, !host.isReadOnly, let window = controller.view.window,
+              let snapshot = try? host.snapshot() else { return }
+        let meRegion = treeProvider?.uefiTree()?.region(.me)
+        let version = host.contentVersion
+        isCleaning = true
+        showClean()
+        cleaningTask = Task { [weak self] in
+            // Quick enough to need no steps: the dialog opens with the question.
+            let dialog = MEACleaningAlert(.unlock)
+            var plan: MEADescriptorUnlock.Plan?
+            do {
+                let ready = try await MEADescriptorUnlock.plan(snapshot, meRegion: meRegion)
+                guard let self else { return }
+                plan = ready
+                dialog.ask(MEADescriptorUnlock.confirmation(ready.outcome, analysis: self.analysis))
+            } catch {
+                dialog.refuse((error as? DescriptorUnlocker.Refusal).map {
+                    MEADescriptorUnlock.explanation($0).text(in: Localization.appLanguage)
+                }
+                    ?? L("Could not read the file: %1$@", error))
+            }
+            dialog.present(on: window) { agreed in
+                self?.cleaningTask = nil
+                self?.finishUnlocking(agreed ? plan : nil, workedOutFor: version)
+            }
+        }
+    }
+
+    private func finishUnlocking(_ plan: MEADescriptorUnlock.Plan?, workedOutFor version: AnyHashable?) {
+        isCleaning = false
+        showClean()
+        guard let plan else { return }
+        guard host.contentVersion == version else {
+            host.report(title: L("The flash descriptor was not changed"),
+                        message: L("The file was changed in the meantime. Try again."), isProblem: true)
+            return
+        }
+        do {
+            try host.apply(ToolTransaction(name: L("Unlock FD"), writes: plan.writes))
+            host.showNotice(symbol: MEAToolViewController.unlockGlyph,
+                            lines: [L("Flash Descriptor Unlocked"), L("⌘Z takes it back.")])
+        } catch {
+            host.report(title: L("The flash descriptor was not changed"),
                         message: L("Could not write: %1$@", error), isProblem: true)
         }
     }

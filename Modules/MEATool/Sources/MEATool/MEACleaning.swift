@@ -103,6 +103,8 @@ public enum MEACleaning {
         }
         lines.append(Line(text: L("The fTPM keys are lost: BitLocker will ask for its recovery key."),
                           isWarning: true))
+        lines.append(Line(text: L("A cleaned region has not been tested on a board with another PCH. Keep the original dump."),
+                          isWarning: true))
         if outcome.isUnproven {
             lines.append(Line(text: L("CSME %1$@: not compared with a factory image.", String(outcome.major)),
                               isWarning: true))
@@ -115,6 +117,10 @@ public enum MEACleaning {
         switch refusal {
         case .noFileSystem:
             return L("No readable MFS file system was found in the ME region.")
+        case .damagedPartitionTable:
+            return L("The partition table of the ME region is damaged: its entries contradict the region. Use a clean ME region of the same version.")
+        case .unknownBounds:
+            return L("The bounds of the ME region are not known: the file has a BIOS and no readable flash descriptor.")
         case .unsupported(let major?):
             return L("Cleaning is not supported for this firmware (version %1$@). It is available for CSME 11 to 16, 18 and 19.",
                      String(major))
