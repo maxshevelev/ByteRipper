@@ -1123,8 +1123,8 @@ public actor MEFirmwareAnalyzer {
 
         // The ME configuration, file by file: the map's paths, and for each
         // one both copies an image carries of it — the OEM Configuration
-        // (FITC) partition's record of the file, which is what the build
-        // wrote, and the MFS volume's own file, which is what the platform
+        // (FITC) partition's record of the file, or on CSME 11 to 14 the one in
+        // the volume's own files 6 and 7, which is what the build wrote, and the MFS volume's own file, which is what the platform
         // holds now. Neither is dropped in favour of the other: the panel
         // shows them side by side, because a setting the platform rewrote and
         // one the build chose answer different questions. A setting the map
@@ -1257,6 +1257,36 @@ public actor MEFirmwareAnalyzer {
                 let start = region.startIndex + at
                 imageConfigurationBytes[path] = region.subdata(in: start..<(start + record.size))
             }
+        }
+        // CSME 11 to 14 have no such record in the partition: the build put the
+        // files into the volume itself, as the streams of low-level files 6
+        // (intel.cfg) and 7 (fitc.cfg). The OEM's record of a file replaces
+        // Intel's, so 7 is read after 6.
+        if let map = configurationMap, let info = mfsInfo {
+            var built: [String: Data] = [:]
+            func keep(_ path: String, owner: Int, offset: Int, size: Int) {
+                guard map.file(at: path) != nil,
+                      let stream = info.files.first(where: { $0.index == owner })?.content,
+                      size > 0, offset >= 0, offset + size <= stream.count else { return }
+                let start = stream.startIndex + offset
+                built[path] = stream.subdata(in: start..<(start + size))
+            }
+            for stream in (mfsVolume?.configurations ?? []).sorted(by: { $0.owningFile < $1.owningFile }) {
+                for file in stream.files {
+                    keep(file.path, owner: stream.owningFile, offset: file.record.offset, size: file.record.size)
+                }
+            }
+            if let streams = mfsVolume?.configurationsByID, let table = fileTable {
+                let resolution = table.resolve(platform: info.ftblPlatform, dictionary: info.ftblDictionary)
+                for stream in streams.sorted(by: { $0.owningFile < $1.owningFile }) {
+                    for record in stream.records {
+                        guard let path = table.record(withFileID: record.fileID, platform: resolution.platform,
+                                                      dictionary: resolution.dictionary)?.path else { continue }
+                        keep(path, owner: stream.owningFile, offset: record.offset, size: record.size)
+                    }
+                }
+            }
+            imageConfigurationBytes.merge(built) { partition, _ in partition }
         }
         // Where the live file system does not carry the pin file — an empty
         // copy, or an image never through its first boot — the build's own copy

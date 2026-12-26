@@ -24,6 +24,12 @@ public enum MERegionCleaner {
         public let writes: [Write]
         /// No clean image of the same build was at hand to compare with (§1).
         public var isUnproven: Bool { major == 13 || major == 19 }
+
+        public init(major: Int, areas: [String], writes: [Write]) {
+            self.major = major
+            self.areas = areas
+            self.writes = writes
+        }
     }
 
     /// What `clean` is doing, in this order. A volume without an EFS partition

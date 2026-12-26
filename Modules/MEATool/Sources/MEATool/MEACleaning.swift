@@ -1,20 +1,21 @@
 import Foundation
-import Localization
+import LocalizedText
 import MEFirmware
 import MEReads
 import ToolModuleCore
 
 /// Clear ME: what `MERegionCleaner` works out, as one step to undo, and
-/// what the user is told before it is written or instead of it
-/// (`Design/ME_CLEANING.md`).
-enum MEACleaning {
-    struct Plan: Sendable {
-        let transaction: ToolTransaction
-        let outcome: MERegionCleaner.Outcome
+/// what the reader is told before it is written or instead of it
+/// (`Design/ME_CLEANING.md`). The panel's Clear ME and an agent's `me_clear`
+/// both work from it.
+public enum MEACleaning {
+    public struct Plan: Sendable {
+        public let writes: [ToolTransaction.Write]
+        public let outcome: MERegionCleaner.Outcome
     }
 
     /// What the sheet lists while the changes are worked out, in this order.
-    enum Step: Sendable {
+    public enum Step: Sendable {
         case reading, layoutTable, checking, erasing, buildingMFS, buildingEFS, comparing
 
         init(_ stage: MERegionCleaner.Stage) {
@@ -27,7 +28,7 @@ enum MEACleaning {
             }
         }
 
-        var title: String {
+        public var title: LocalizedText {
             switch self {
             case .reading: return L("Read the ME region")
             case .layoutTable: return L("Load the EFS layout table")
@@ -43,14 +44,14 @@ enum MEACleaning {
     /// Only CSME 15 and 16 need the EFS layout table, and it may be a download.
     private static func needsLayoutTable(_ major: Int) -> Bool { major == 15 || major == 16 }
 
-    static func steps(major: Int) -> [Step] {
+    public static func steps(major: Int) -> [Step] {
         [.reading] + (needsLayoutTable(major) ? [.layoutTable] : [])
             + [.checking, .erasing, .buildingMFS] + (major >= 15 ? [.buildingEFS] : []) + [.comparing]
     }
 
     /// Off the main actor. Throws a `MERegionCleaner.Refusal`, or what reading
     /// the file threw. `major` is the analysis's version of the firmware.
-    static func plan(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?, major: Int,
+    public static func plan(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?, major: Int,
                      source: any MEADataSource,
                      progress: @escaping @Sendable (Step) -> Void) async throws -> Plan {
         try await Task.detached(priority: .userInitiated) {
@@ -66,27 +67,26 @@ enum MEACleaning {
             let writes = outcome.writes.map {
                 ToolTransaction.Write(offset: base + UInt64($0.offset), bytes: [UInt8]($0.bytes))
             }
-            return Plan(transaction: ToolTransaction(name: L("Clear ME"), writes: writes),
-                        outcome: outcome)
+            return Plan(writes: writes, outcome: outcome)
         }.value
     }
 
     /// Whether the region holds nothing of a board. Off the main actor; false
     /// when it cannot be read, so that the button is there to say why.
-    static func isClean(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?) async -> Bool {
+    public static func isClean(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?) async -> Bool {
         await Task.detached(priority: .userInitiated) {
             (try? MEReads.regionBytes(snapshot, meRegion)).map(MERegionCleaner.isClean) ?? false
         }.value
     }
 
     /// One line of the question asked before anything is written.
-    struct Line {
-        let text: String
-        var isWarning = false
+    public struct Line: Sendable {
+        public let text: LocalizedText
+        public var isWarning = false
     }
 
-    static func confirmation(_ outcome: MERegionCleaner.Outcome,
-                             manufacturing: ManufacturingState?) -> [Line] {
+    public static func confirmation(_ outcome: MERegionCleaner.Outcome,
+                                    manufacturing: ManufacturingState?) -> [Line] {
         var lines = [
             Line(text: L("Areas that change: %1$@.", outcome.areas.joined(separator: ", "))),
             Line(text: L("The firmware and the OEM settings are kept.")),
@@ -111,7 +111,7 @@ enum MEACleaning {
     }
 
     /// Why the region is left as it is.
-    static func explanation(_ refusal: MERegionCleaner.Refusal) -> String {
+    public static func explanation(_ refusal: MERegionCleaner.Refusal) -> LocalizedText {
         switch refusal {
         case .noFileSystem:
             return L("No readable MFS file system was found in the ME region.")

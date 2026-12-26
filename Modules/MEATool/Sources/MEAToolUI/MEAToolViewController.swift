@@ -94,8 +94,8 @@ import ToolModuleKit
     /// its own ways out (a zone, a reveal) and no one page to hand over.
     private let copyButton = NSButton()
     private let screenshotButton = NSButton()
-    /// Returns the region to its factory state. In the same row, after the two
-    /// copies, and on every tab; hidden on a firmware it is not for.
+    /// Returns the region to its factory state. In the same row, before the
+    /// two copies, and on every tab; hidden on a firmware it is not for.
     private let cleanButton = ToolBadgeButton(title: L("Clear ME"))
     private let summaryActions = NSStackView()
     private let contentBox = NSView()
@@ -491,10 +491,9 @@ import ToolModuleKit
         cleanButton.target = self
         cleanButton.action = #selector(cleanClicked)
         cleanButton.isHidden = true
+        summaryActions.addArrangedSubview(cleanButton)
         summaryActions.addArrangedSubview(copyButton)
         summaryActions.addArrangedSubview(screenshotButton)
-        // Last, so it keeps its place when the two copies go with their tab.
-        summaryActions.addArrangedSubview(cleanButton)
     }
 
     /// Re-reads the panel's type size and puts everything on screen at it: the

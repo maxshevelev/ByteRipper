@@ -321,9 +321,9 @@ final class AgentEditTools {
         desk.bringForward(place)
         controller.recordJump(in: place.pane)
         controller.revealForTool(covered, in: place.pane, select: false)
-        return [
+        var answer: [String: JSONValue] = [
             "document": .string(place.id),
-            "written": .array(zip(checked.writes, before).map { write, before in
+            "written": .array(zip(checked.writes, before).prefix(Self.writtenLimit).map { write, before in
                 var members: [String: JSONValue] = [
                     "start": .string(write.offset.hexNumber),
                     "end": .string(write.range.upperBound.hexNumber),
@@ -335,7 +335,12 @@ final class AgentEditTools {
             "undo": .string(checked.name),
             "saved": false
         ]
+        if checked.writes.count > Self.writtenLimit { answer["written_total"] = .count(checked.writes.count) }
+        return .object(answer)
     }
+
+    /// The most writes an answer lists: a cleaned ME region is some two hundred.
+    static let writtenLimit = 32
 
     /// The most bytes of what was there an answer repeats.
     static let beforeLimit = 64

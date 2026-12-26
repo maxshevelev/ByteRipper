@@ -121,6 +121,22 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertFalse(MERegionCleaner.isClean(Data(repeating: 0xFF, count: 0x1000)))
     }
 
+    /// A legacy stream is a flat list: a folder's row opens it, ".." leaves it.
+    func testAConfigurationStreamsFilesHaveTheirWholePaths() {
+        func record(_ name: String, folder: Bool = false) -> MFSConfigRecord {
+            MFSConfigRecord(name: name, isFolder: folder, size: folder ? 0 : 1, offset: 0, unixRights: 0,
+                            integrityProtection: false, encryptionProtection: false, antiReplayProtection: false,
+                            oemConfigurable: false, mcaConfigurable: false, reserved: 0,
+                            ownerUserID: 0, ownerGroupID: 0)
+        }
+        let stream = MFSConfiguration(owningFile: 7, records: [
+            record("home", folder: true), record("amt", folder: true), record("acl", folder: true),
+            record("tnf0"), record("..", folder: true), record("wol"), record("..", folder: true),
+            record("mca", folder: true), record("eom"), record("..", folder: true), record("..", folder: true),
+        ])
+        XCTAssertEqual(stream.files.map(\.path), ["/home/amt/acl/tnf0", "/home/amt/wol", "/home/mca/eom"])
+    }
+
     func testTheStagesAreToldInOrder() throws {
         var used = try factory(major: 12, platform: 0)
         used[Self.flog] = 0

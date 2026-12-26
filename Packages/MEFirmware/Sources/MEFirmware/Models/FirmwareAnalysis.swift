@@ -630,8 +630,9 @@ public struct ConfigurationFile: Codable, Sendable, Equatable, Identifiable {
     /// MFIT's own name for the file, as its panel's file list shows it.
     public var alias: String
     /// The build's copy: the OEM Configuration partition's record for this
-    /// file. Nil where the image has no such partition, the partition no such
-    /// record, or the record is shorter than the map's first field.
+    /// file, or on CSME 11 to 14 the one in the volume's file 7 (fitc.cfg) or 6
+    /// (intel.cfg). Nil where the image has neither,
+    /// or the record is shorter than the map's first field.
     public var fitc: Page?
     /// The file system's copy: the state in force. Nil where the volume holds
     /// no such file, or its File IDs could not be resolved.
@@ -1953,6 +1954,23 @@ public struct MFSConfiguration: Codable, Sendable, Equatable {
     public init(owningFile: Int, records: [MFSConfigRecord]) {
         self.owningFile = owningFile
         self.records = records
+    }
+
+    /// The stream's files under their whole paths (`/home/mca/eom`): the list
+    /// is flat, a folder's row opens it and ".." leaves it.
+    public var files: [(path: String, record: MFSConfigRecord)] {
+        var folders: [String] = []
+        var files: [(path: String, record: MFSConfigRecord)] = []
+        for record in records {
+            if record.name == ".." {
+                _ = folders.popLast()
+            } else if record.isFolder {
+                folders.append(record.name)
+            } else {
+                files.append(("/" + (folders + [record.name]).joined(separator: "/"), record))
+            }
+        }
+        return files
     }
 }
 

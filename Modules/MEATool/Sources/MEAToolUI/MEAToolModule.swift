@@ -42,6 +42,9 @@ public enum MEAToolModule: ToolModule {
     /// or not (`MEAAgentQueries`, `Design/AGENT_PLAN.md`).
     public static var agentQueries: [ToolAgentQuery] { MEAAgentQueries.all }
 
+    /// The panel's Clear ME for an agent (`MEAAgentEdits`).
+    public static var agentEdits: [ToolAgentEdit] { MEAAgentEdits.all }
+
     /// Two dumps' MFS and EFS files compared by what they hold
     /// (`MEAAgentFiles`).
     public static var agentComparisons: [ToolAgentComparison] { MEAAgentFiles.comparisons }
@@ -635,10 +638,10 @@ struct MEAParkedState: PersistableToolSessionState {
     }
 
     /// Works out the region's factory state, asks, and writes it as one step
-    /// to undo — or says why it cannot be done. One sheet shows all of it.
+    /// to undo — or says why it cannot be done. One dialog shows all of it.
     // help: panel.me.clean
     private func cleanRegion() {
-        guard !isCleaning, !host.isReadOnly, controller.view.window != nil,
+        guard !isCleaning, !host.isReadOnly, let window = controller.view.window,
               let major = analysis?.version.major, let snapshot = try? host.snapshot() else { return }
         let meRegion = treeProvider?.uefiTree()?.region(.me)
         let version = host.contentVersion
@@ -646,29 +649,30 @@ struct MEAParkedState: PersistableToolSessionState {
         isCleaning = true
         showClean()
 
-        let sheet = MEACleaningSheet(steps: MEACleaning.steps(major: major))
+        let dialog = MEACleaningAlert(steps: MEACleaning.steps(major: major))
         var plan: MEACleaning.Plan?
-        sheet.onAnswer = { [weak self] agreed in
+        dialog.present(on: window) { [weak self] agreed in
             self?.cleaningTask?.cancel()
             self?.cleaningTask = nil
             self?.finishCleaning(agreed ? plan : nil, workedOutFor: version)
         }
-        controller.presentAsSheet(sheet)
-        cleaningTask = Task { [weak self, weak sheet] in
+        cleaningTask = Task { [weak self] in
             do {
                 let ready = try await MEACleaning.plan(
                     snapshot, meRegion: meRegion, major: major, source: source
                 ) { step in
                     // The main queue keeps the steps in the order they are told.
-                    DispatchQueue.main.async { MainActor.assumeIsolated { sheet?.showStep(step) } }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { dialog.showStep(step) } }
                 }
                 guard !Task.isCancelled, let self else { return }
                 plan = ready
-                sheet?.ask(MEACleaning.confirmation(
+                dialog.ask(MEACleaning.confirmation(
                     ready.outcome, manufacturing: self.analysis?.manufacturingState))
             } catch {
                 guard !Task.isCancelled else { return }
-                sheet?.refuse((error as? MERegionCleaner.Refusal).map(MEACleaning.explanation)
+                dialog.refuse((error as? MERegionCleaner.Refusal).map {
+                    MEACleaning.explanation($0).text(in: Localization.appLanguage)
+                }
                     ?? L("Could not read the file: %1$@", error))
             }
         }
@@ -686,7 +690,7 @@ struct MEAParkedState: PersistableToolSessionState {
             return
         }
         do {
-            try host.apply(plan.transaction)
+            try host.apply(ToolTransaction(name: L("Clear ME"), writes: plan.writes))
             host.showNotice(symbol: MEAToolViewController.cleanGlyph,
                             lines: [L("ME Region Cleaned"), L("⌘Z takes it back.")])
         } catch {
