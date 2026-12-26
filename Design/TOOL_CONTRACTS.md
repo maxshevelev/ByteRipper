@@ -99,7 +99,7 @@ with the registry. It answers with the facts of §7.1.
 
 | State | Meaning |
 |---|---|
-| `absent` | no project here and none in the store |
+| `absent` | no project here and none in the store; published revisions may exist |
 | `kept` | a project exists, nobody holds it |
 | `in_work(holder)` | one holder writes and publishes |
 | `closed(holder)` | an administrator closed the lease, the holder has not taken the module again |
@@ -112,8 +112,47 @@ in_work(h) --take(other)-->    refused, names h and since when
 in_work(h) --done-->           kept            publishes first; a refusal, and writes made after its snapshot (§8.6), keep in_work(h)
 in_work(h) --administrator closes--> closed(h) the unpublished changes go to the Trash
 closed(h)  --take(any)-->      in_work(any)    from the last published revision
-kept    --forget-->            absent, or kept in the store alone; the project goes to the Trash
+kept    --forget-->            absent          the project and the store's copy of it go to the Trash
+in_work(h) --forget(h)-->      absent          for a module never published, or when h is an administrator
+closed(h) --forget-->          absent
 ```
+
+**Letting a kept project go (`forget`)** takes more than the unpublished changes. With a published
+revision the next open makes a new analysis, and nothing of the published review is written into it
+but the links to library functions: its names, types and comments stay readable in the revisions, and
+would have to be written again. To drop unpublished changes only, `ghidra_done` with `discard` or a
+close of the lease goes back to the last published revision.
+
+- *A module with a published revision* is let go by an administrator only (the person, 2026-12-24).
+  Anyone else is refused with `administrator_only`, the module's holder too.
+- *A module with none* is let go by its holder, or by anyone with the right to write while nobody
+  holds it.
+- An administrator is a caller whose own right is the administration: over HTTP and MCP a token with
+  `admin`, in the console a session with `console.manage`. The role of the account a token belongs to
+  gives no such right. On the analysis server a caller through the local socket is nobody's
+  administrator and is refused: the console is the way. The app's own host on a Mac has one user, who
+  may.
+- The console offers it beside the close of a lease; the server's own check is the boundary.
+- While somebody else holds the module, whoever else may is refused with `held_by_another`; for an
+  administrator its `next` is to close the lease in the console, which tells the holder (the person,
+  2026-12-26).
+- A module kept in the store alone, as after a close, is let go the same way. "Nothing to forget" is
+  only for `absent`: so for a module never published, of which a close leaves nothing. A holder whose
+  lease was closed is still told `lease_closed` at the next call.
+- A stored publish counts as a published revision, though a step of it is still to follow (§8.2).
+- The right is asked first, before `held_by_another` and `publish_running`; all of it before anything
+  is stopped, and again in the module's turn, just before the move, once what a stored publish has
+  still to write into the store is written; its steps on the project fall away with the project.
+- A refusal changes nothing of the program, the lease or the store. One at the first question has not
+  stopped the owner either. One in the turn, because a revision was stored or a lease taken meanwhile,
+  finds the owner stopped and its program saved, and the next call starts it again. Where the owner
+  did not end by itself its last writes may be gone: then §2.2, W3 holds, and the refusal names
+  `writes_lost`.
+- Where the store cannot be read, the answer is `store_unreadable` and nothing is let go.
+- §8.6 holds for an administrator's forget as well.
+- The server's log says who let which module go — the login and the token's name, or the console's
+  login —, how many unpublished changes went with it, or that the number is not known, and where in
+  the Trash the project and the store's copy are. The server's answer names no path.
 
 A lease does not end by time: `done` or an administrator ends it. A module with an
 unfinished publish (§8.2) keeps its state; what it allows meanwhile is said there.
@@ -182,7 +221,7 @@ has lost.
 **W3. Nothing is built on a loss unseen.** From then on the holder's writes, `ghidra_publish`, its dry
 run and `ghidra_done` are refused (`writes_lost`) with the number, the time and the places: what the
 agent has read is newer than the program. Not refused are reads, which carry the number and the
-time; `ghidra_done` with `discard`, `ghidra_forget` and an administrator's close, which give the work
+time; `ghidra_done` with `discard`, `ghidra_forget` where §2.1 allows it, and an administrator's close, which give the work
 up knowingly and take the loss with the project; and the open steps of a publish, which are the
 host's and stand on saved writes. A take of the module, by its holder too, answers every loss not yet
 told and marks it told: that ends the refusal, for all who share the holder's name. Each take repeats
@@ -762,6 +801,7 @@ was stored.
 | Code | When | `next` |
 |---|---|---|
 | `not_in_work`, `held_by_another`, `lease_closed` | §2.1 | `ghidra_take` |
+| `administrator_only` | `ghidra_forget` of a module with a published revision (§2.1) | ask an administrator; to drop unpublished changes only, `ghidra_done` with `discard` |
 | `publish_running` | this module is being published (§8.6) | repeat the same call |
 | `older_tools` | the project was made with a patch this build lacks | report |
 | `short_of_bar` | an offer is not finished; the gaps are named | finish it, or remove the candidate |
@@ -1022,6 +1062,7 @@ and refusal codes that no case names, and fails when there is one.
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |
 | Lost writes (§2.2, W1–W3) | saved 10 s after the first change and not put off by further ones; no save without a change; after a slow save, after a long call; a save and a record that fail, told. At a start: many saved writes and one lost, only that one named and gone from `ghidra_unpublished`; killed between the save and the emptying of the record, and between the steps of the start; a loss that cannot be put down; a second loss before the first was told; a project of an earlier build. A write, a publish, a dry run and a done refused, a read marked; a take tells it, a second one too, a write ends it, a refused write and a dry run do not; two agents under one holder; the server restarted in between. `discard`, forget and a close not refused, the next holder sees no loss. A write marked as outside the program. A write during the packing, the pack opened elsewhere: of one moment, no loss, and unpublished without an owner. Killed in the commit with a write after the snapshot, saved and not saved. A kept dry run dropped, a kept revision given. The server's jobs pass over. A stop saves first |
 | Leases | every row of §2.1; the owner's token lapsed |
+| Letting a project go (§2.1) | each caller — the holder, another, a `review` token of an administrator's account, an administrator, the server's local socket — by published or not, by held by the caller, by another, by nobody, closed; a close, then a forget, then an open; a revision stored between the first question and the turn; a first publish in its journal; an owner that does not end, then a refusal in the turn; a store that cannot be read; an `admin` token whose account has lost the administrator's role or is disabled; the console's route refused to an observer by the server |
 | Schema | each call with a field missing, unknown, of another type |
 | Stored forms | each older version of marks, journals and revisions |
 
