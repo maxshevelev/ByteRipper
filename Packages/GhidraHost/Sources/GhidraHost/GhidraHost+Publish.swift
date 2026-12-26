@@ -86,6 +86,22 @@ extension GhidraHost {
         }
     }
 
+    /// Several writes of one call as one: a snapshot is taken before the first of
+    /// them or after the last, and so is the module given back (M15).
+    func asOneWrite<T>(_ module: SHA256Digest, allowedBy allowed: WorkLease?, _ body: () async throws -> T) async throws -> T {
+        try await beginOneWrite(module, allowedBy: allowed)
+        defer { writesRunning[module, default: 1] -= 1 }
+        return try await Self.$passesHold.withValue(true) { try await body() }
+    }
+
+    /// Apart and never inlined, as `takeTurn` is, for the same fault.
+    @inline(never)
+    private func beginOneWrite(_ module: SHA256Digest, allowedBy allowed: WorkLease?) async throws {
+        try await waitForHold(module)
+        if let allowed { try requireSameLease(module, allowed) }
+        writesRunning[module, default: 0] += 1
+    }
+
     /// The program and everything said of it, changing nothing. Only the
     /// module's holder keeps the writes out: anyone else's dry run reads a
     /// program its holder goes on writing, and its answer says so.

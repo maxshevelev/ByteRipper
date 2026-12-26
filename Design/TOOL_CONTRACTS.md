@@ -432,6 +432,27 @@ half a minute and gigabytes, and several at once ended the server on 2026-12-24 
    publish, a `ghidra_done` that publishes and a dry run, and at their end — after a failure and
    after work ended by a close (P16) too.
 
+**M15. A call its client gave up runs to its end at the owner.** When a client cancels a call
+or hangs up, each request already sent to the module's owner is still waited for: a write is
+done or refused as if nobody had cancelled, and is recorded and saved (§2.2, W1). What the call
+held is let go when that ends, the owner's lease included. The client gets no answer; for a
+publish and a done, P16 rule 4 says what becomes of theirs.
+
+1. **Whole.** A write the server has begun is finished with all its steps, also one that sends
+   several requests: the writes of `ghidra_sibling_transfer`, a write that first takes an
+   entry's text, a library call with what it gives back. So a cancel leaves no part of a call
+   done and the rest not. A publish, a done and the holder's dry run take such a call as one
+   write: they read the program before its first or after its last. A `ghidra_create` records
+   the module's source with the making; past its 40 s M13 holds. A write that waits for the
+   module to be made, and what a transfer reads before it writes, end at a cancel, with
+   nothing written.
+2. **Putting a project away.** A discard, a forget and an administrator's close, once the owner
+   is being stopped, are finished. A cancel does not shorten a wait for an owner's end: what
+   stops an owner gives it the same time as without one, since it saves first.
+3. **Afterwards.** A holder whose write was cancelled reads every place the call named before
+   it writes there again. A transfer may still be writing then: its places are final once a
+   publish or a dry run by the holder has answered. A publish or a done it repeats, as P16 says.
+
 ## 5. One schema between the parts
 
 Today the host reads the owner's answers with 363 unchecked casts, and the owner
@@ -1057,6 +1078,7 @@ and refusal codes that no case names, and fails when there is one.
 | Failures | each store and owner call failing once, and always |
 | An agreed proposal's end (§16.1 L2, §9.1) | each line of the list, by a pure decision; an amendment applied; held already, closed by a publish that is refused, and named by it; a dry run foretells and closes nothing; a done without writes and a take name the one that waits; an enum member left out refused by name, a comment left out kept; a registry field the registry took meanwhile, and one that shows no difference; a stored publish that has not finished: its proposal applied, not closed, and in no list of those that wait; a comment of one type with a description of another; a dropped field the next one moved up over |
 | Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish, one that ran before it and two that come after it; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; a close, a forget, a count of writes and a read of `ghidra_unpublished` while the owner is silent; a library call and a `ghidra_ec_reapply` whose module was given back, and taken by another, before the write; an owner's record that names another process; two puttings away at once; a discard whose client hung up, and its repeat; another's dry run ended by a close; an owner that does not end, for a close, a discard and a forget; the making of the module and the publish within one 40 s |
+| A call given up (M15) | a write cancelled while the owner answers: it is done once, and the next write, a take and a done go through; a transfer cancelled at its first write: all are written; a publish and a done during it read the program after its last write; a discard and a forget cancelled while the owner saves: it ends by itself, the project is put away, the discard's answer is kept; many reads cancelled as their answers come, and the owner still answers |
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |

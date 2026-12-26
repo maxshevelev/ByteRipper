@@ -235,24 +235,30 @@ enum GhidraRoutes {
                 return phase
             }
             let source = ProjectState.Source(path: nil, document: request.query["document"], node: request.query["node"])
-            let state = try await answer {
-                try await host.create(module: image, name: name, source: source, phase: phase,
-                                      uefi: request.query["uefi"] != "0", patience: await host.makingPatience)
-            }
+            let uefi = request.query["uefi"] != "0", caller = request.principal?.name
             let module = GhidraHost.moduleDigest(of: image)
+            // Made, it has its source too, whatever becomes of the call (M15).
             // The owner's hello, as a host on this Mac answers `ghidra_create`:
             // the program, its functions, `changed`, `writes_lost`, the
             // language patch. What the project adds goes beside it.
-            let hello = try await answer { try await host.read(module, "/v1/hello") }
+            let (state, hello, catalog) = try await GhidraHost.toItsEnd {
+                let state = try await answer {
+                    try await host.create(module: image, name: name, source: source, phase: phase,
+                                          uefi: uefi, patience: await host.makingPatience)
+                }
+                let hello = try await answer { try await host.read(module, "/v1/hello") }
+                guard let origin else { return (state, hello, Data?.none) }
+                let catalog = await GhidraHost.$caller.withValue(caller) {
+                    await host.recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
+                }
+                return (state, hello, try catalog.map { try JSONSerialization.data(withJSONObject: $0, options: [.fragmentsAllowed]) })
+            }
             let opened = try JSONEncoder().encode(Opened(module: module.hex, name: state.module.name, kind: state.module.kind,
                                                          phase: state.module.phase, reviewed: state.reviewed,
                                                          published: state.published))
             var merged = (try? JSONSerialization.jsonObject(with: hello)) as? [String: Any] ?? [:]
-            if let origin {
-                let catalog = await GhidraHost.$caller.withValue(request.principal?.name) {
-                    await host.recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
-                }
-                merged["catalog"] = catalog ?? NSNull()
+            if origin != nil {
+                merged["catalog"] = try catalog.map { try JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) } ?? NSNull()
             }
             for (key, value) in (try JSONSerialization.jsonObject(with: opened)) as? [String: Any] ?? [:]
             where merged[key] == nil {

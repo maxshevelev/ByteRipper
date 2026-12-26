@@ -277,7 +277,12 @@ extension GhidraHost {
 
     /// The working project let go, its owner stopped first: to the Trash,
     /// recoverable. The store's copy stays, and the next open unpacks it.
+    /// Once begun it is finished, whatever becomes of the call (M15).
     func discardWorkingProject(_ module: SHA256Digest) async throws {
+        try await Self.toItsEnd { try await self.putAwayWorkingProject(module) }
+    }
+
+    private func putAwayWorkingProject(_ module: SHA256Digest) async throws {
         let project = self.project(module)
         try await endOwner(module)
         guard project.exists else { return }

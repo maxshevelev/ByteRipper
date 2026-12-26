@@ -298,6 +298,12 @@ extension GhidraHost: GhidraBackend {
 
     public func openImage(_ image: Data, name: String, document: String?, node: String?,
                           origin: CatalogOrigin?) async throws -> Data {
+        // Made, it has its source too, whatever becomes of the call (M15).
+        try await Self.toItsEnd { try await self.openImageSteps(image, name: name, document: document, node: node, origin: origin) }
+    }
+
+    private func openImageSteps(_ image: Data, name: String, document: String?, node: String?,
+                                origin: CatalogOrigin?) async throws -> Data {
         let state = try await create(module: image, name: name, source: .init(document: document, node: node),
                                      patience: makingPatience)
         let module = Self.moduleDigest(of: image)

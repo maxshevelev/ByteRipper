@@ -170,8 +170,9 @@ extension GhidraHost {
             var told = PublishAnswer(nil)
             told.proposalsWaiting = await waitingOrNil(module)
             let answer = try Self.encode(told)
-            // The lease is gone with it: a repeat would hear only that.
-            if Self.callerGone?() == true {
+            // The lease is gone with it: a repeat would hear only that. Not when the
+            // holder has taken the module again meanwhile: its next discard is another.
+            if Self.callerGone?() == true || Task.isCancelled, leaseBook.leases[module.hex]?.holder != holder {
                 keptAnswers[key] = KeptAnswer(call: .discard, result: .success(answer), planned: begun, ended: Date())
             }
             return answer
@@ -453,7 +454,7 @@ extension GhidraHost {
     /// The works of the module that still run have ended, their owner gone.
     func untilWorkEnded(_ module: SHA256Digest) async {
         while publishing[module] != nil || publishes[module] != nil || dryRuns.keys.contains(where: { $0.module == module }) {
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            await Self.pause(nanoseconds: 50_000_000)
         }
     }
 

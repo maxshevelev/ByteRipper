@@ -58,7 +58,7 @@ extension GhidraHost {
             }
             let deadline = Date().addingTimeInterval(wait)
             while Subprocess.isAlive(orphan.pid), Date() < deadline {
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                await Self.pause(nanoseconds: 200_000_000)
             }
             if Subprocess.isAlive(orphan.pid) {
                 kill(orphan.pid, SIGKILL)

@@ -59,10 +59,15 @@ extension GhidraHost {
         try refuseWhenPuttingAway(module)
         puttingAway[module] = .discarded
         defer { puttingAway[module] = nil }
-        try await endOwner(module)
+        // Once begun it is finished, whatever becomes of the call (M15).
+        return try await Self.toItsEnd { try await self.endAndForget(project, by: caller) }
+    }
+
+    private func endAndForget(_ project: GhidraProject, by caller: ForgetCaller) async throws -> Forgotten {
+        try await endOwner(project.module)
         // In the module's turn: an earlier publish that is being finished may
         // still write the store's copy.
-        return try await takingTurn(module) { try await forgetProject(project, by: caller) }
+        return try await takingTurn(project.module) { try await forgetProject(project, by: caller) }
     }
 
     private func forgetProject(_ project: GhidraProject, by caller: ForgetCaller) async throws -> Forgotten {

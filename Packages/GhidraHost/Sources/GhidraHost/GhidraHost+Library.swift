@@ -217,6 +217,17 @@ extension GhidraHost {
     /// The registry against the module: an answer for `ghidra_library` and
     /// `ghidra_library_apply`, and what `ghidra_create` applies.
     public func library(_ module: SHA256Digest, _ request: LibraryRequest, holder: String? = nil) async throws -> Data {
+        switch request.action {
+        case .apply, .decline, .candidate:
+            guard request.dryRun != true else { break }
+            // Every step of it, whatever becomes of the call (M15).
+            return try await Self.toItsEnd { try await self.librarySteps(module, request, holder: holder) }
+        case .status, .entry, .cite: break
+        }
+        return try await librarySteps(module, request, holder: holder)
+    }
+
+    private func librarySteps(_ module: SHA256Digest, _ request: LibraryRequest, holder: String?) async throws -> Data {
         // What writes the module's program needs it in work; the registry's
         // own entries and a read do not.
         switch request.action {
@@ -351,8 +362,21 @@ extension GhidraHost {
             // c6aea112).
             if request.dryRun == true { answer["dry_run"] = true }
             // What the registry gave back goes with a plain apply and an open.
+            // Two writes then, which a publish takes as one.
             if request.address == nil, !plan.released.isEmpty, request.dryRun != true {
-                answer["released"] = try await releaseGivenBack(module, plan: plan, index: index, allowedBy: allowed)
+                let linking = steps
+                return try await asOneWrite(module, allowedBy: allowed) {
+                    answer["released"] = try await releaseGivenBack(module, plan: plan, index: index, allowedBy: allowed)
+                    answer["results"] = [Any]()
+                    if !linking.isEmpty {
+                        let body = try JSONSerialization.data(withJSONObject: [
+                            "items": try await linkItems(linking, index: index, request: request)])
+                        let applied = try JSONSerialization.jsonObject(
+                            with: try await write(module, "/v1/library/apply", body: body, byHost: true, allowedBy: allowed))
+                        answer["results"] = (applied as? [String: Any])?["items"] as? [[String: Any]] ?? []
+                    }
+                    return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+                }
             }
             guard !steps.isEmpty else {
                 answer["results"] = []

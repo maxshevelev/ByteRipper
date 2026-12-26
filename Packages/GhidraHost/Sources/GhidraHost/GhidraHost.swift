@@ -618,6 +618,19 @@ public actor GhidraHost {
                       byHost: Bool = false, allowedBy: WorkLease? = nil) async throws -> Data {
         let began = Date()
         try await untilMade(module)
+        // Every step of it, whatever becomes of the call (M15). A transfer reads
+        // for long before it writes, and does the same for its writes (`carry`);
+        // the host's own write is a step of a call that is seen through already.
+        if byHost || path == Self.siblingTransferPath {
+            return try await writeSteps(module, path, body: body, holder: holder, byHost: byHost, allowedBy: allowedBy, began: began)
+        }
+        return try await Self.toItsEnd {
+            try await self.writeSteps(module, path, body: body, holder: holder, byHost: byHost, allowedBy: allowedBy, began: began)
+        }
+    }
+
+    private func writeSteps(_ module: SHA256Digest, _ path: String, body: Data, holder: String?,
+                            byHost: Bool, allowedBy: WorkLease?, began: Date) async throws -> Data {
         beginCall(module)
         defer { endCall(module) }
         if !byHost { try await settleWritesOf(holder, module) }
@@ -1167,7 +1180,7 @@ public actor GhidraHost {
                 return .some(hello.writes)
             }
             guard Date() < end else { return .some(nil) }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            await Self.pause(nanoseconds: 100_000_000)
         }
         return nil
     }
@@ -1214,7 +1227,7 @@ public actor GhidraHost {
             Self.signal(SIGTERM, record, of: project)
         }
         for _ in 0..<100 where Subprocess.isAlive(record.pid) {
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            await Self.pause(nanoseconds: 100_000_000)
         }
         // One still alive keeps its record: a second owner in its folder would
         // find the project locked, or write beside it.
@@ -1235,7 +1248,7 @@ public actor GhidraHost {
             leases[module] = nil
             for (signal, tenths) in [(SIGTERM, 300), (SIGKILL, 50)] where Subprocess.isAlive(silent.pid) {
                 guard signalOwner(signal, silent, project) else { break }
-                for _ in 0..<tenths where Subprocess.isAlive(silent.pid) { try? await Task.sleep(nanoseconds: 100_000_000) }
+                for _ in 0..<tenths where Subprocess.isAlive(silent.pid) { await Self.pause(nanoseconds: 100_000_000) }
             }
         }
         // Before the works are waited for: they wait for this owner, and go on
@@ -1375,7 +1388,7 @@ public actor GhidraHost {
         guard running?.build != current || running?.schema != OwnerCalls.schema else { return record }
         _ = try? await Self.ask(record.port, OwnerCalls.stop, timeout: 60)
         for _ in 0..<120 where Subprocess.isAlive(record.pid) {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            await Self.pause(nanoseconds: 500_000_000)
         }
         // One that still exports keeps its record, as in `stop`: a second owner
         // would find the project locked and end it with its writes.
@@ -1473,6 +1486,21 @@ public actor GhidraHost {
 
     // MARK: - The bridge
 
+    /// A request that a cancel of the caller does not reach (`Design/TOOL_CONTRACTS.md`
+    /// §4, M15). On Linux (Swift 6.2.4) a cancel about when the answer comes can
+    /// leave `URLSession` waiting for ever, and then no request of the process is
+    /// answered, on any session. Also for work of several steps that is done
+    /// whole or not at all: nor does it stop because its client has gone.
+    public static func toItsEnd<Answer: Sendable>(_ request: @escaping @Sendable () async throws -> Answer) async throws -> Answer {
+        try await Task { try await $callerGone.withValue(nil, operation: request) }.value
+    }
+
+    /// A wait that a cancel of the caller does not shorten: for an owner's end,
+    /// which saves its project first and would be killed meanwhile (M15).
+    static func pause(nanoseconds: UInt64) async {
+        await Task { try? await Task.sleep(nanoseconds: nanoseconds) }.value
+    }
+
     /// One call of an owner on loopback; a refusal is a `GhidraHostError`
     /// with the owner's status and words.
     static func call(_ port: Int, _ method: String, _ path: String, body: Data? = nil, lease: String? = nil,
@@ -1494,7 +1522,8 @@ public actor GhidraHost {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            let asked = request
+            (data, response) = try await Self.toItsEnd { try await URLSession.shared.data(for: asked) }
         } catch {
             throw GhidraHostError(.owner, "the owner on port \(port) does not answer: \(error.localizedDescription)")
         }

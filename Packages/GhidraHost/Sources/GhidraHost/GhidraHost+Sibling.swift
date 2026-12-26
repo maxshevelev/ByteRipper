@@ -659,9 +659,23 @@ extension GhidraHost {
     }
 
     /// The writes made, comments and variables a function's worth at a time;
-    /// one refused is listed and the rest go on.
+    /// one refused is listed and the rest go on, to the last one whatever becomes
+    /// of the call (M15).
     func carry(_ writes: [SiblingTransfer.Write], into target: SHA256Digest,
                holder: String?) async throws -> (Int, [[String: Any]]) {
+        try requireLease(target, holder: holder)
+        let allowed = leaseBook.leases[target.hex]
+        let carried = try await Self.toItsEnd {
+            try await self.asOneWrite(target, allowedBy: allowed) {
+                try await self.carryEach(writes, into: target, holder: holder)
+            }
+        }
+        return (carried.written, carried.failures)
+    }
+
+    private struct Carry: @unchecked Sendable { let written: Int, failures: [[String: Any]] }
+
+    private func carryEach(_ writes: [SiblingTransfer.Write], into target: SHA256Digest, holder: String?) async throws -> Carry {
         var written = 0
         var failures: [[String: Any]] = []
         /// `refused`: the owner answered for this item, not for the call.
@@ -706,7 +720,7 @@ extension GhidraHost {
             }
             index += 1
         }
-        return (written, failures)
+        return Carry(written: written, failures: failures)
     }
 
     /// The answer with each list given as its count, and the reasons a

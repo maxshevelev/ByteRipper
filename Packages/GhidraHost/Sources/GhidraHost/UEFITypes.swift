@@ -112,7 +112,7 @@ public enum UEFITypes {
     /// Refused rather than done without: the table is kept, and every module
     /// made with one that lacks the catalogue would lack its names.
     static func fetchCatalogue(to target: URL) async throws {
-        let (file, response) = try await URLSession.shared.download(from: guidsURL)
+        let (file, response) = try await GhidraHost.toItsEnd { try await URLSession.shared.download(from: guidsURL) }
         defer { try? FileManager.default.removeItem(at: file) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GhidraHostError(.install, "\(guidsURL) could not be downloaded; is GitHub reachable?")
@@ -121,7 +121,7 @@ public enum UEFITypes {
     }
 
     static func fetchEDK2(into target: URL) async throws {
-        let (file, response) = try await URLSession.shared.download(from: edk2Tarball)
+        let (file, response) = try await GhidraHost.toItsEnd { try await URLSession.shared.download(from: edk2Tarball) }
         defer { try? FileManager.default.removeItem(at: file) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GhidraHostError(.install, "\(edk2Tarball) could not be downloaded; is GitHub reachable?")
@@ -148,7 +148,7 @@ public enum UEFITypes {
     /// sources are OpenSSL's glue and larger than all the rest, and `files.txt`:
     /// every path the tag has. About 26 MB.
     public static func fetchLibrarySources(into target: URL) async throws {
-        let (file, response) = try await URLSession.shared.download(from: edk2Tarball)
+        let (file, response) = try await GhidraHost.toItsEnd { try await URLSession.shared.download(from: edk2Tarball) }
         defer { try? FileManager.default.removeItem(at: file) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GhidraHostError(.install, "\(edk2Tarball) could not be downloaded; is GitHub reachable?")

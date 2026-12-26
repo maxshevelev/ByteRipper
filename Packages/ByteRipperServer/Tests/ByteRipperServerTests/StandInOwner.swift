@@ -18,6 +18,10 @@ final class StandInOwner: @unchecked Sendable {
     private var counting = true
     private var port: UInt16 = 0
     private var asked: [String] = []
+    private var waited: String?
+    private var came: [String] = []
+    private var endsItself = false
+    private var endedItself: Bool?
 
     var busy: Bool {
         get { lock.withLock { silent } }
@@ -33,6 +37,20 @@ final class StandInOwner: @unchecked Sendable {
         get { lock.withLock { counting } }
         set { lock.withLock { counting = newValue } }
     }
+    /// Told to stop, it ends a second later, as an owner that saves first.
+    var savesBeforeItEnds: Bool {
+        get { lock.withLock { endsItself } }
+        set { lock.withLock { endsItself = newValue } }
+    }
+    /// Whether it was still there when its second was over; nil before that.
+    var savedInTime: Bool? { lock.withLock { endedItself } }
+    /// The one call it leaves unanswered while this names it.
+    var holds: String? {
+        get { lock.withLock { waited } }
+        set { lock.withLock { waited = newValue } }
+    }
+    /// The calls that have reached it, answered or not, `hello` left out.
+    var arrived: [String] { lock.withLock { came } }
     /// The calls it got, `hello` left out.
     var calls: [String] { lock.withLock { asked } }
 
@@ -58,6 +76,15 @@ final class StandInOwner: @unchecked Sendable {
             try await turn(request.parameters["call"] ?? "")
             var answer = try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
                                         "image_base": "0x0", "token": "t", "expires_in": 3600])
+            if request.parameters["call"] == "stop", savesBeforeItEnds {
+                Task { [self] in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    let there = process.isRunning
+                    lock.withLock { endedItself = there }
+                    process.terminate()
+                }
+                return try Self.json(["stopping": true])
+            }
             if counts { answer.headers["X-Wrote"] = "1" }
             return answer
         }
@@ -117,7 +144,8 @@ final class StandInOwner: @unchecked Sendable {
     }
 
     private func turn(_ call: String?) async throws {
-        while busy {
+        if let call { lock.withLock { came.append(call) } }
+        while busy || (call != nil && call == holds) {
             // A process that ends takes its connections with it.
             guard process.isRunning else {
                 server.stop()
@@ -130,6 +158,7 @@ final class StandInOwner: @unchecked Sendable {
 
     func end() {
         busy = false
+        holds = nil
         if process.isRunning { process.terminate() }
         server.stop()
     }

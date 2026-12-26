@@ -54,6 +54,8 @@ extension LinuxPlatform {
         return output
     }
 
+    /// Not for the server's process: a cancel ends the request here, and on Linux
+    /// (Swift 6.2.4) that can leave every `URLSession` of the process without answers.
     public static func lines(of request: URLRequest, in session: URLSession) async throws
         -> (lines: AsyncThrowingStream<String, any Error>, response: URLResponse) {
         let reader = LineReader()
