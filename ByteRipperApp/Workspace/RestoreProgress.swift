@@ -78,6 +78,7 @@ import HelpUI
     private static let textWidth: CGFloat = 380
     private static let iconSize: CGFloat = 56
     private static let markSize: CGFloat = 16
+    private static let margin: CGFloat = 20
 
     let panel: NSPanel
     private let progress: RestoreProgress
@@ -253,13 +254,15 @@ import HelpUI
         let row = NSStackView(views: [icon, text])
         row.alignment = .top
         row.spacing = 16
-        row.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        row.edgeInsets = NSEdgeInsets(top: Self.margin, left: Self.margin, bottom: Self.margin, right: Self.margin)
         row.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(row)
         NSLayoutConstraint.activate([
             row.topAnchor.constraint(equalTo: content.topAnchor),
             row.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            // A row aligned at the top does not hold its bottom inset.
+            text.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -Self.margin),
             row.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             icon.widthAnchor.constraint(equalToConstant: Self.iconSize),

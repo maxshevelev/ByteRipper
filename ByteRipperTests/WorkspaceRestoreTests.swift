@@ -1676,6 +1676,22 @@ final class WorkspaceRestoreTests: XCTestCase {
         XCTAssertEqual(calls.count, 2, "one more, for the whole of the second restore")
     }
 
+    /// The restore window keeps the same margin under its last line as over
+    /// its first.
+    func testTheRestoreWindowKeepsItsMarginAtTheBottom() throws {
+        let window = RestoreProgressWindow(title: "Restoring", progress: RestoreProgress())
+        let content = try XCTUnwrap(window.panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        func labels(_ view: NSView) -> [NSView] {
+            view is NSTextField ? [view] : view.subviews.flatMap(labels)
+        }
+        let frames = labels(content).map { $0.convert($0.bounds, to: content) }
+        let bottom = try XCTUnwrap(frames.map(\.minY).min())
+        let top = try XCTUnwrap(frames.map(\.maxY).max())
+        XCTAssertEqual(bottom, content.bounds.maxY - top, accuracy: 1)
+        XCTAssertGreaterThan(bottom, 10)
+    }
+
     /// The window over the app holds it until it is closed, lets the main
     /// queue go on meanwhile, and leaves the app free.
     func testTheRestoreWindowHoldsTheAppAndLetsItGo() async throws {
