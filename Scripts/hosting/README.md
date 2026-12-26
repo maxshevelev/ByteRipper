@@ -123,6 +123,11 @@ BYTERIPPER_VERSION=<version> docker compose up -d     # or :latest
 owners to write their programs out. Tell the reviewers before: a module in
 work is written out, not lost, but its owner is restarted.
 
+`build-image.sh` installs Ubuntu's packages once and keeps them. Take their
+updates with `build-image.sh --fresh-packages` once a month, and at once for a
+serious hole in Java, libc or curl; the script says so when they are older than
+30 days.
+
 ## Moving an existing server here
 
 Stop the server on the old machine, then copy its three folders:

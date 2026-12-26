@@ -1,0 +1,20 @@
+# What the analysis server's image starts from: Ubuntu, a JDK and the packages
+# the server calls. An image of its own, so that a changed patch of Ghidra does
+# not install them again: `build-image.sh` builds it when this file changes, or
+# when it is told `--fresh-packages`, which takes the distribution's updates.
+
+# Loaded by `Scripts/linux/ubuntu-image.sh`.
+ARG UBUNTU_IMAGE=byteripper-ubuntu:24.04
+FROM ${UBUNTU_IMAGE}
+# A JDK, not a JRE: the server compiles its owner against the Ghidra it runs.
+# curl answers the health check; tar and gzip unpack EDK2 into the cache;
+# zip and unzip pack a module's kept project with each revision and restore it;
+# libsqlite3 holds the accounts.
+# The upgrade first: the Ubuntu under this is a file kept since the day it was
+# taken, and an install leaves alone what it already holds (libc, perl, dpkg).
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl gzip libsqlite3-0 openjdk-25-jdk-headless tar tzdata unzip zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --user-group --home-dir /data/home --no-create-home byteripper
