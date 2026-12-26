@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ByteRipper – BIOS and EC dump editor</title>
+<meta name="description" content="Free BIOS and EC dump editor for repair shops and anyone learning how firmware works: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.">
+<link rel="canonical" href="https://maxshevelev.github.io/ByteRipper/">
+<link rel="alternate" hreflang="en" href="https://maxshevelev.github.io/ByteRipper/">
+<link rel="alternate" hreflang="ru" href="https://maxshevelev.github.io/ByteRipper/ru/">
+<link rel="alternate" hreflang="x-default" href="https://maxshevelev.github.io/ByteRipper/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ByteRipper">
+<meta property="og:title" content="ByteRipper – BIOS and EC dump editor">
+<meta property="og:description" content="Free BIOS and EC dump editor for repair shops and anyone learning how firmware works: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.">
+<meta property="og:url" content="https://maxshevelev.github.io/ByteRipper/">
+<meta property="og:image" content="https://maxshevelev.github.io/ByteRipper/poster-inside-en.jpg">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="max-image-preview:large,max-video-preview:-1">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://maxshevelev.github.io/ByteRipper/#site","name":"ByteRipper","url":"https://maxshevelev.github.io/ByteRipper/","inLanguage":["en","ru"]},{"@type":"SoftwareApplication","@id":"https://maxshevelev.github.io/ByteRipper/#app","name":"ByteRipper","description":"Free BIOS and EC dump editor for repair shops and anyone learning how firmware works: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.","url":"https://maxshevelev.github.io/ByteRipper/","image":"https://maxshevelev.github.io/ByteRipper/icon.png","screenshot":"https://maxshevelev.github.io/ByteRipper/poster-inside-en.jpg","isAccessibleForFree":true,"license":"https://github.com/maxshevelev/ByteRipper/blob/main/LICENSE","offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"applicationCategory":"UtilitiesApplication","operatingSystem":"Windows, macOS 14+, Web","downloadUrl":["https://github.com/maxshevelev/ByteRipperWeb/releases/latest","https://github.com/maxshevelev/ByteRipper/releases/latest"],"author":{"@type":"Person","name":"Maxim Shevelev","url":"https://github.com/maxshevelev"}}]}</script>
+<script>{const T={"en":"en","ru":"ru","uk":"ru","be":"ru","kk":"ru"},A=["en","ru"];let k;try{k=localStorage.getItem('lang')}catch{}
+if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='en'){let h='';try{h=document.referrer?new URL(document.referrer).host:'direct'}catch{}const q=new URLSearchParams(location.search);if(h&&h!==location.host)q.set('from',h);location.replace(k+'/'+(q.size?'?'+q:'')+location.hash)}}</script>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,300..600&family=Newsreader:opsz,wght@6..72,300..600&family=Onest:wght@400;500;600&display=swap">
+<style>
+:root{--serif:"Source Serif 4",Georgia,serif;color-scheme:dark;--bg:#0d2b29;--deep:#092120;--up:#143a37;--line:#ffffff21;--ink:#eef4ef;--soft:#b5cbc4;--hot:#ff9f0a}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:76px}#get{scroll-margin-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 Onest,system-ui,sans-serif;overflow-x:clip}
+/* Newsreader has no Cyrillic, so it sets the English page only */
+html[lang=en]{--serif:Newsreader,Georgia,serif}html[lang=en] h1,html[lang=en] h2{font-weight:400}
+a{color:inherit}.w{width:min(1120px,100% - 40px);margin-inline:auto}
+header{position:sticky;top:0;z-index:2;background:#0d2b29f2;border-bottom:1px solid var(--line)}
+header .w{display:flex;align-items:center;gap:26px;height:64px;font-size:15px}
+header a{text-decoration:none;color:var(--soft);padding-block:10px}header a:hover{color:var(--ink)}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto;font:600 22px var(--serif);color:var(--ink)}.logo img{width:34px}
+button{font:inherit;cursor:pointer}header #lang{display:grid;place-content:center;padding:0;border:1px solid var(--line);border-radius:8px;color:var(--ink);height:40px;min-width:48px}
+h1,h2,h3{font-family:var(--serif);font-weight:350;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,7.7vw,94px);line-height:1.06;letter-spacing:-.025em}h2{font-size:clamp(32px,4.6vw,52px);line-height:1.1;letter-spacing:-.015em}h3{font-size:23px;line-height:1.25;font-weight:450}
+.hero{padding:clamp(44px,8vw,92px) 0 0}.hero p{max-width:39em;margin:28px 0 0;font-size:clamp(17px,1.9vw,20px);color:var(--soft)}
+.go{display:grid;grid-template-columns:repeat(3,minmax(0,250px));gap:22px;margin:34px 0 0}.go .b{width:100%;justify-content:center;padding-inline:12px}.go small{display:block;margin-top:10px;line-height:1.45}
+.b{display:inline-flex;align-items:center;min-height:54px;padding:8px 24px;border-radius:10px;text-decoration:none;font-weight:600;border:1px solid #ffffff4d}.b:hover{background:var(--up)}
+.b.hot{background:var(--hot);border-color:var(--hot);color:#1c1300}.b.hot:hover{background:#ffb13b}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}small{font-size:14px;color:var(--soft)}
+/* The program's window fills 1160 of the film's 1280 px: the film is wider than the column by as much, so that the window stands on the column's edges. */
+/* On a low screen the film is narrowed so that it fits whole between the header and the bottom edge, its button included. 100vh is for browsers without svh. */
+.film{--h:100vh;width:min(1120px,100% - 40px,max(435px,(var(--h) - 146px)*16/9*1160/1280));margin-top:clamp(36px,5vw,64px)}@supports(height:1svh){.film{--h:100svh}}
+#again{grid-column:1/-1;grid-row:1;place-self:end center;z-index:1;margin-bottom:2.5%;min-height:clamp(34px,5vw,48px);padding:4px 22px;background:var(--bg);color:var(--ink);font-size:clamp(14px,1.5vw,16px);cursor:pointer}#again:hover{background:var(--up)}#again[hidden]{display:none}@media(max-width:900px){#again{margin-bottom:0}}
+#v{width:calc(100%*1280/1160);margin-left:calc(-100%*60/1160)}video{display:block;width:100%;aspect-ratio:16/9;border-radius:14px}#v{border-radius:0;--e:transparent,#000 3%,#000 97%,transparent;-webkit-mask:linear-gradient(90deg,var(--e)),linear-gradient(transparent,#000 1%,#000 97%,transparent);-webkit-mask-composite:source-in;mask:linear-gradient(90deg,var(--e)),linear-gradient(transparent,#000 1%,#000 97%,transparent);mask-composite:intersect}#fv{background:var(--bg)}.film{display:grid;grid-template-columns:1fr auto auto;align-items:center}#v{grid-column:1/-1;grid-row:1;max-width:none}.film small{grid-column:1;grid-row:2;margin:0 0 0 94px;text-align:center}#rs{grid-column:2;margin-right:6px}#pp{grid-column:3}#rs,#pp{grid-row:2;width:44px;height:44px;border:0;border-radius:50%;background:#0009;color:#fff;font:600 15px/1 Onest,sans-serif;cursor:pointer;opacity:.75}#rs:hover,#rs:focus-visible,#pp:hover,#pp:focus-visible{opacity:1}dialog{width:min(1180px,100% - 24px,max(320px,(100vh - 84px)*16/9));padding:0;border:0;background:none;color:var(--ink);overflow:visible}dialog::backdrop{background:#061413e6}dialog form{text-align:right}#cl{width:48px;height:48px;border:0;background:none;color:#fff;font:400 34px/1 Onest,sans-serif;cursor:pointer}.tasks .go{margin-top:auto;padding-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}.tasks .snd{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--soft)}.tasks .snd svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.tasks button{padding:0;border:0;background:none;font:inherit;color:var(--hot);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.film small{display:block;padding:14px 8px 0;text-align:center}@media(max-width:900px){.film small{margin:0;padding:0 10px 0 0;text-align:left}}main{overflow-x:clip}
+section{padding:clamp(64px,9vw,120px) 0 0}.band section{padding:0}.lead{max-width:40em;color:var(--soft);margin:18px 0 0}
+.tasks{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tasks li{background:var(--bg);padding:26px 24px 24px;display:flex;flex-direction:column;gap:10px}.tasks p{margin:0;color:var(--soft);font-size:16px}
+.tasks small,.tasks a{margin-top:auto;padding-top:10px;font-size:15px}.tasks li.on{background:var(--up)}.tasks a{color:var(--hot);font-weight:600}
+.two{display:grid;grid-template-columns:5fr 6fr;gap:clamp(28px,5vw,72px);align-items:center}.two img{width:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.band{background:var(--deep);margin-top:clamp(64px,9vw,120px);padding:clamp(56px,7vw,96px) 0}
+dl{margin:36px 0 0}dl>div{display:grid;grid-template-columns:5fr 6fr;gap:8px clamp(28px,5vw,72px);padding:24px 0;border-top:1px solid var(--line)}dt{font:450 22px/1.3 var(--serif)}dd{margin:0;color:var(--soft)}
+footer{border-top:1px solid var(--line);margin-top:80px;padding:30px 0 50px;color:var(--soft);font-size:15px}.own{margin:12px 0 0}.friend{display:flex;align-items:center;gap:clamp(20px,3vw,32px);margin-top:36px;padding:26px 24px;background:var(--up);border:1px solid var(--line);border-radius:14px;text-decoration:none}.friend:hover{border-color:#ffffff4d}.friend img{width:clamp(72px,9vw,104px);flex:none}.friend p{margin:8px 0 0;max-width:40em;color:var(--soft)}.friend u{display:inline-block;margin-top:10px;color:var(--hot);font-weight:600;font-size:15px;text-underline-offset:3px}
+@media(max-width:680px){.go{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){header .n{display:none}.two,dl>div{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* Phones and tablets get no desktop builds. By the device, not the width: a narrow window on a computer keeps them. */
+.go .ph{display:none}@media(hover:none) and (pointer:coarse){.go .pc,nav a[href="#get"],a[href="#get"]{display:none!important}.go .ph{display:block}}
+/* A film's own page */
+.tasks h3 a{font:inherit;color:inherit;margin:0;padding:0;text-decoration:underline;text-decoration-color:#ffffff59;text-underline-offset:5px}.tasks h3 a:hover{text-decoration-color:var(--hot)}
+.art{padding-top:clamp(36px,5vw,64px)}.art h1{font-size:clamp(34px,5vw,60px);max-width:17em}.art video{margin:36px 0 12px;background:var(--deep);box-shadow:0 0 0 1px var(--line)}.art section{padding:40px 0 0;max-width:44em}.art h2{font-size:clamp(23px,2.6vw,30px);line-height:1.2;letter-spacing:0}.art section p,.art aside p{margin:10px 0 0;color:var(--soft)}.art code{font:500 .92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+.art section button{margin-top:10px;padding:6px 0;border:0;background:none;color:var(--hot);text-decoration:underline;text-underline-offset:3px}.art aside{margin-top:64px;padding:30px 28px;background:var(--up);border:1px solid var(--line);border-radius:14px}.art aside .b{margin-top:20px}.art nav{margin-top:56px}.art nav ul{margin:14px 0 0;padding:0;list-style:none}.art nav li{padding:6px 0}.art nav a{color:var(--hot);text-underline-offset:3px}
+</style></head><body>
+<header><div class="w"><a class="logo" href="#top"><img src="icon.png" alt="">ByteRipper</a>
+<a class="n" href="#tasks">Tasks</a><a class="n" href="#get">Download</a><a class="n" href="#faq">Questions</a><a class="n" href="https://github.com/maxshevelev/ByteRipperWeb">GitHub</a>
+<a id="lang" lang="ru" hreflang="ru" href="ru/" aria-label="Русская версия">RU</a></div></header>
+<main id="top"><div class="hero w">
+<h1>A hex editor that knows how firmware is built</h1>
+<p>ByteRipper is a BIOS and EC dump editor for repair shops and for anyone who wants to understand how UEFI works. It breaks an image down into regions, volumes, modules and variables, finds the serial number and the Windows key, checks the Intel ME region, updates microcode and compares two dumps. It is free and open source.</p>
+<div class="go" id="get"><div class="pc"><a class="b hot" data-dl="win" href="https://github.com/maxshevelev/ByteRipperWeb/releases/latest">Download for Windows</a><small>Installer for Windows x64. A <a href="https://github.com/maxshevelev/ByteRipperWeb/releases/latest">portable version</a> is also available</small></div><div class="pc"><a class="b hot" data-dl="mac" href="https://github.com/maxshevelev/ByteRipper/releases/latest">Download for macOS</a><small>macOS 14 or later, Apple silicon and Intel</small></div><div><a class="b" target="_blank" rel="noopener" href="https://maxshevelev.github.io/ByteRipperWeb/">Open in the browser</a><small class="pc">Works best in Chrome or Edge, which save changes straight to the file</small><small class="ph">ByteRipper is made for a computer: there are apps for Windows and macOS</small></div></div></div>
+<div class="w film" id="film"><video id="v" poster="poster-hero-en.jpg" src="hero-en.mp4" aria-label="ME region check, Lenovo board data, comparison with the minimap, search inside compressed sections, microcode update" muted playsinline preload="auto"></video><button id="again" class="b" hidden>↻&ensp;Watch again</button><button id="rs" title="Start over" aria-label="Start over">↻</button><button id="pp"></button><small>The Lenovo board data shown is fictional.</small></div>
+<dialog id="dlg"><form method="dialog"><button id="cl" aria-label="Close">×</button></form><video id="fv" controls muted playsinline></video></dialog>
+<section id="tasks" class="w"><h2>Common repair shop tasks</h2>
+<p class="lead">Each task is a short video.</p><ul class="tasks" id="list"><li class="on"><h3>What is inside a dump</h3><p>Regions, volumes and modules as a tree, compressed and encoded data, fragment panels.</p><div class="go"><button data-film="inside" data-voice>Watch, 4 min 5 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>with voice-over</span></div></li>
+<li class="on"><h3><a href="serial-number-windows-key/">Serial number and Windows key</a></h3><p>Where the board’s data is stored in dumps of Lenovo, ASUS, Acer, HP, Huawei, Panasonic and Apple.</p><div class="go"><button data-film="dmi" data-voice>Watch, 4 min 46 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>with voice-over</span></div></li>
+<li><h3>Is the dump intact?</h3><p>A minimap of the whole chip, with wrong checksums marked.</p><small>Video coming soon</small></li>
+<li class="on"><h3><a href="intel-me-region/">What to check in the ME region</a></h3><p>The version, file system state, EOM, Boot Guard, RPMC and the configuration.</p><div class="go"><button data-film="me" data-voice>Watch, 2 min 38 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>with voice-over</span></div></li>
+<li><h3>Compare two dumps and copy a block</h3><p>Step through the differences, copy to the same addresses.</p><small>Video coming soon</small></li>
+<li class="on"><h3>BIOS on two chips</h3><p>Join two dumps, edit the image and save a file for each chip.</p><div class="go"><button data-film="segments">Watch, 2 min 35 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>no sound</span></div></li>
+<li class="on"><h3>Update, add or remove microcode</h3><p>The FIT table and a catalogue of Intel microcodes.</p><div class="go"><button data-film="microcode" data-voice>Watch, 3 min 28 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>with voice-over</span></div></li>
+<li class="on"><h3>Smart search</h3><p>Text in any encoding, hex and GUIDs, in the dump and inside compressed modules. History and a shared pattern library.</p><div class="go"><button data-film="search" data-voice>Watch, 5 min 40 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>with voice-over</span></div></li>
+<li><h3>Edit a compressed section</h3><p>Unpack it, change it and write it back to the dump.</p><small>Video coming soon</small></li>
+<li class="on"><h3>The EC event log</h3><p>Why the board switched off: the controller’s own records, in a dump read from the EC itself.</p><div class="go"><button data-film="eclog">Watch, 2 min 18 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>no sound</span></div></li>
+<li class="on"><h3>Work through a dump with AI</h3><p>Claude finds the damage in a board’s dump and repairs the BIOS, keeping the board’s own data.</p><div class="go"><button data-film="agent">Watch, 4 min 17 s</button><span class="snd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>no sound</span></div></li>
+<li><h3>Don’t see your task?</h3><p>Tell us what you do with dumps, and it may become the next feature.</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">Tell us on GitHub</a></li></ul></section>
+<section id="faq" class="w"><h2>Questions</h2><dl><div><dt>How does the app differ from the browser version?</dt><dd>All versions show the firmware structure, the ME region and the FIT table. The Windows and macOS apps add tabs, projects and a connection for an AI agent. In the browser, Chrome and Edge save changes straight to the file, while Firefox and Safari download an edited copy.</dd></div>
+<div><dt>Are dumps sent anywhere?</dt><dd>No. The program reads the file on your computer. If you connect an AI agent yourself, what it reads from the dump goes to the model behind it.</dd></div>
+<div><dt>What does the program send its author?</dt><dd>Anonymous statistics: which commands and tools are used, the settings in force, the size class of files, the program and system versions, the country and error reports. File names and contents, addresses in the dump and typed text are never sent. You can switch it off in Settings.</dd></div>
+<div><dt>Why does Windows show a warning?</dt><dd>The Windows build is not code-signed yet, so SmartScreen warns on the first launch. Choose More info, then Run anyway.</dd></div>
+<div><dt>Can I damage the original file?</dt><dd>Changes reach the file only when you save. Until then they are shown in red and can be undone step by step.</dd></div></dl></section>
+<section id="friends" class="w"><h2>Our friends’ project</h2>
+<a class="friend" href="https://www.ripperdoc.de/boardripper/"><img src="boardripper.png" alt="" width="104" height="104"><div><h3>BoardRipper</h3><p>A boardview viewer in the browser, with the PDF schematic beside the board. Opens files of fifteen formats and uploads none of them. Free.</p><u>Visit BoardRipper</u></div></a></section></main>
+<footer><div class="w">Format support builds on the work of <a href="https://github.com/LongSoft/UEFITool">UEFITool</a>, <a href="https://github.com/platomav/MEAnalyzer">MEAnalyzer</a> and <a href="https://github.com/platomav/CPUMicrocodes">CPUMicrocodes</a>.<p class="own">This site counts visits, video views and downloads anonymously: without cookies, with PostHog on servers in the EU. An approximate location is determined from the IP address; the address itself is not stored.</p><p class="own">© 2026 Maxim Shevelev, author of ByteRipper</p></div></footer>
+<script>{
+const $=i=>document.getElementById(i);
+// The animation plays once, from the moment half of it is on the screen, waits while it is scrolled away, and ends on its last frame with an offer to watch it again.
+// With less motion asked for by the system it waits for the button.
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;let seen=false,wants=false;
+const state=()=>{const v=$('v'),p=v.paused;$('again').hidden=!v.ended;$('rs').style.visibility=$('pp').style.visibility=v.ended?'hidden':'';$('pp').textContent=p?'▶':'❚❚';$('pp').setAttribute('aria-label',p?'Play':'Pause')};
+const start=()=>{wants=!seen;if(seen)$('v').play().catch(()=>{})};
+for(const n of['play','pause','ended','emptied','seeked'])$('v').addEventListener(n,state);
+$('pp').onclick=()=>$('v').paused?$('v').play():$('v').pause();$('rs').onclick=()=>{$('v').currentTime=0;$('v').play()};$('again').onclick=()=>{$('v').play();$('pp').focus({preventScroll:true})};
+new IntersectionObserver(([x])=>{seen=x.intersectionRatio>=.5;if(seen){if(wants)start()}else if(!$('v').paused){$('v').pause();wants=true}},{threshold:[0,.5]}).observe($('v'));
+let resume=false;$('list').onclick=ev=>{const f=ev.target.dataset.film;if(!f)return;resume=!$('v').paused;$('v').pause();const v='voice' in ev.target.dataset;$('fv').muted=!v;$('fv').poster=`poster-${f}-en.jpg`;$('fv').src=`${f}${v?'-voice':''}-en.mp4`;$('dlg').showModal();$('fv').play().catch(()=>{})};
+$('dlg').onclose=()=>{$('fv').pause();if(resume)$('v').play()};$('dlg').onclick=ev=>{if(ev.target===$('dlg'))$('dlg').close()};
+state();if(!still)start();
+// A choice made with the button is kept, and the front page follows it.
+$('lang').onclick=()=>{try{localStorage.setItem('lang',$('lang').lang)}catch{}};
+// The buttons hold the latest release's page; its installer takes the place once GitHub names it. Never an old version.
+for(const[k,repo,end]of[['win','ByteRipperWeb','-setup.exe'],['mac','ByteRipper','.dmg']])
+fetch(`https://api.github.com/repos/maxshevelev/${repo}/releases/latest`).then(r=>r.ok?r.json():Promise.reject()).then(r=>{const u=r.assets.find(a=>a.name.endsWith(end))?.browser_download_url;
+if(u?.startsWith(`https://github.com/maxshevelev/${repo}/releases/download/`))for(const a of document.querySelectorAll(`[data-dl=${k}]`)){a.href=u;a.title=u.split('/').pop()}}).catch(()=>{});
+}</script>
+<script src="stat.js" defer></script></body></html>
