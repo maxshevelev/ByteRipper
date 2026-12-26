@@ -2490,6 +2490,7 @@
 "The flash descriptor was not changed" = "Дескриптор флеш-памяти не изменён";
 "Flash Descriptor Unlocked" = "Дескриптор открыт";
 "Show Descriptor" = "Показать дескриптор";
+"The change can be undone." = "Изменение можно отменить.";
 "ME configuration" = "Конфигурация ME";
 "EOM on First Boot: Enabled → Disabled" = "EOM on First Boot: Enabled → Disabled";
 "No changes: EOM on First Boot was already off." = "Изменений нет: настройка EOM on First Boot уже была выключена.";

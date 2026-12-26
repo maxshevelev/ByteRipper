@@ -701,7 +701,7 @@ struct MEAParkedState: PersistableToolSessionState {
         do {
             try host.apply(ToolTransaction(name: L("Clear ME"), writes: plan.writes))
             host.showNotice(symbol: MEAToolViewController.cleanGlyph,
-                            lines: [L("ME Region Cleaned"), L("⌘Z takes it back.")])
+                            lines: [L("ME Region Cleaned"), L("The change can be undone.")])
         } catch {
             host.report(title: L("The ME region was not changed"),
                         message: L("Could not write: %1$@", error), isProblem: true)
@@ -763,7 +763,7 @@ struct MEAParkedState: PersistableToolSessionState {
     /// What has changed, with the rights read back from the file.
     private func showUnlocked(_ outcome: DescriptorUnlocker.Outcome) {
         guard let window = controller.view.window else {
-            host.showNotice(symbol: "lock.open", lines: [L("Flash Descriptor Unlocked"), L("⌘Z takes it back.")])
+            host.showNotice(symbol: "lock.open", lines: [L("Flash Descriptor Unlocked"), L("The change can be undone.")])
             return
         }
         let length = min(UInt64(DescriptorUnlocker.descriptorLength), host.contentSize)

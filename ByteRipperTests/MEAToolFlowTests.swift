@@ -156,6 +156,7 @@ final class MEAToolFlowTests: XCTestCase {
         XCTAssertTrue(texts.contains("EOM on First Boot: Enabled → Disabled"), "\(texts)")
         XCTAssertTrue(texts.contains("Region access settings"), "\(texts)")
         XCTAssertTrue(texts.contains("BIOS access table"), "\(texts)")
+        XCTAssertTrue(texts.contains("The change can be undone."), "\(texts)")
         XCTAssertEqual(descendants(of: box, DetailTableView.self).count, 2)
     }
 

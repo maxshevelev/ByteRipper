@@ -55,6 +55,15 @@ import UEFIImage
             body.addArrangedSubview(grids)
         }
 
+        if let last = body.arrangedSubviews.last {
+            body.setCustomSpacing(16, after: last)
+        }
+        // No key named: it differs between the systems the app runs on.
+        let undo = NSTextField(labelWithString: L("The change can be undone."))
+        undo.font = ToolPanelFont.body()
+        undo.textColor = .secondaryLabelColor
+        body.addArrangedSubview(undo)
+
         // An alert places its accessory by its frame.
         let box = NSView()
         box.addSubview(body)

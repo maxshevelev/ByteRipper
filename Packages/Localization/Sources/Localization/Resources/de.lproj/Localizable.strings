@@ -2490,6 +2490,7 @@
 "The flash descriptor was not changed" = "Der Flash-Descriptor wurde nicht geändert";
 "Flash Descriptor Unlocked" = "Flash-Descriptor entsperrt";
 "Show Descriptor" = "Descriptor anzeigen";
+"The change can be undone." = "Die Änderung kann rückgängig gemacht werden.";
 "ME configuration" = "ME-Konfiguration";
 "EOM on First Boot: Enabled → Disabled" = "EOM on First Boot: Enabled → Disabled";
 "No changes: EOM on First Boot was already off." = "Keine Änderungen: EOM on First Boot war bereits deaktiviert.";
