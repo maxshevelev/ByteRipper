@@ -4,8 +4,9 @@ import Localization
 import MEATool
 
 /// The dialog of Clear ME and of Unlock FD: the steps while the changes are
-/// worked out, where there are any to show, then the question in the same place,
-/// or why nothing is changed. Nothing is written while it is up.
+/// worked out, where there are any to show, then the question under them, or why
+/// nothing is changed. The steps stay: they are often done before they can be
+/// read. Nothing is written while it is up.
 ///
 /// An `NSAlert`, so it has the app's icon and the look of every other question
 /// the app asks. An alert's buttons cannot be added to once it is up: the action
@@ -32,6 +33,8 @@ import MEATool
     private let words: Words
     private let steps: [MEACleaning.Step]
     private var isWorking = true
+    /// How many of the steps are done; the next one is running, or failed.
+    private var stepsDone = 0
     private let agree: NSButton
     private let cancel: NSButton
     /// The accessory, one for the alert's whole life: an alert keeps an earlier
@@ -72,27 +75,13 @@ import MEATool
     /// `step` is running: the ones before it are done.
     func showStep(_ step: MEACleaning.Step?) {
         guard isWorking, let step, let current = steps.firstIndex(of: step) else { return }
-        let language = Localization.appLanguage
-        fill(title: L("Working out the changes…"), rows: steps.enumerated().map { index, step in
-            let title = step.title.text(in: language)
-            let mark: NSView
-            if index == current {
-                let spinner = NSProgressIndicator()
-                spinner.style = .spinning
-                spinner.controlSize = .small
-                spinner.startAnimation(nil)
-                ControlHelp.describe(spinner, title)
-                mark = spinner
-            } else {
-                mark = Self.symbol(index < current ? "checkmark" : "circle.dotted",
-                                   index < current ? .secondaryLabelColor : .tertiaryLabelColor)
-            }
-            return row(mark, title, index > current ? .tertiaryLabelColor : .labelColor)
-        })
+        stepsDone = current
+        fill(title: L("Working out the changes…"), rows: [])
     }
 
     func ask(_ lines: [MEACleaning.Line]) {
         isWorking = false
+        stepsDone = steps.count
         agree.isEnabled = true
         fill(title: words.question, rows: lines.map {
             row(Self.symbol($0.isWarning ? "exclamationmark.triangle" : "info.circle",
@@ -110,13 +99,43 @@ import MEATool
 
     // MARK: - Its parts
 
+    /// The steps as they stand, and `rows` under them.
     private func fill(title: String, rows: [NSView]) {
         alert.messageText = title
-        rows.forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
-        body.setViews(rows, in: .leading)
+        var views = stepRows()
+        if let last = views.last, !rows.isEmpty {
+            let line = NSBox()
+            line.boxType = .separator
+            line.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+            views.append(line)
+            body.setViews(views + rows, in: .leading)
+            body.setCustomSpacing(10, after: last)
+            body.setCustomSpacing(10, after: line)
+        } else {
+            body.setViews(views + rows, in: .leading)
+        }
         // An alert places its accessory by its frame.
         box.setFrameSize(NSSize(width: Self.width, height: body.fittingSize.height))
         alert.layout()
+    }
+
+    private func stepRows() -> [NSView] {
+        steps.enumerated().map { index, step in
+            let title = step.title.text(in: Localization.appLanguage)
+            guard index >= stepsDone else {
+                return row(Self.symbol("checkmark", .secondaryLabelColor), title, .labelColor)
+            }
+            guard index == stepsDone else {
+                return row(Self.symbol("circle.dotted", .tertiaryLabelColor), title, .tertiaryLabelColor)
+            }
+            guard isWorking else { return row(Self.symbol("xmark", .systemRed), title, .labelColor) }
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            ControlHelp.describe(spinner, title)
+            return row(spinner, title, .labelColor)
+        }
     }
 
     private func row(_ mark: NSView, _ text: String, _ color: NSColor) -> NSView {

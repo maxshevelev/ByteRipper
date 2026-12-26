@@ -2507,9 +2507,9 @@
 "Read the ME region" = "Читання ME-регіону";
 "Load the EFS layout table" = "Завантаження таблиці розташування файлів EFS";
 "Check the firmware version and the file system" = "Перевірка версії прошивки та файлової системи";
-"Erase the board's data outside the file system" = "Видалення даних плати поза файловою системою";
-"Rebuild the MFS volume" = "Повторне створення тому MFS";
-"Rebuild the EFS volume" = "Повторне створення тому EFS";
+"Find the board's data outside the file system" = "Пошук даних плати поза файловою системою";
+"Prepare a clean MFS volume" = "Підготовка чистого тому MFS";
+"Prepare a clean EFS volume" = "Підготовка чистого тому EFS";
 "Compare with the original" = "Порівняння з початковим регіоном";
 "Areas that change: %1$@." = "Зміняться області: %1$@.";
 "The firmware and the OEM settings are kept." = "Прошивка й налаштування OEM збережуться.";

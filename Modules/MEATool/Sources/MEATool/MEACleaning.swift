@@ -15,6 +15,8 @@ public enum MEACleaning {
     }
 
     /// What the sheet lists while the changes are worked out, in this order.
+    /// Worded as what they are, preparation: nothing is written to the file
+    /// before the user agrees, and the steps stay in sight beside the question.
     public enum Step: Sendable {
         case reading, layoutTable, checking, erasing, buildingMFS, buildingEFS, comparing
 
@@ -33,9 +35,9 @@ public enum MEACleaning {
             case .reading: return L("Read the ME region")
             case .layoutTable: return L("Load the EFS layout table")
             case .checking: return L("Check the firmware version and the file system")
-            case .erasing: return L("Erase the board's data outside the file system")
-            case .buildingMFS: return L("Rebuild the MFS volume")
-            case .buildingEFS: return L("Rebuild the EFS volume")
+            case .erasing: return L("Find the board's data outside the file system")
+            case .buildingMFS: return L("Prepare a clean MFS volume")
+            case .buildingEFS: return L("Prepare a clean EFS volume")
             case .comparing: return L("Compare with the original")
             }
         }

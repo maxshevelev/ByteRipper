@@ -2507,9 +2507,9 @@
 "Read the ME region" = "ME-Region lesen";
 "Load the EFS layout table" = "EFS-Belegungstabelle laden";
 "Check the firmware version and the file system" = "Firmware-Version und Dateisystem prüfen";
-"Erase the board's data outside the file system" = "Daten der Platine außerhalb des Dateisystems löschen";
-"Rebuild the MFS volume" = "MFS-Volume neu aufbauen";
-"Rebuild the EFS volume" = "EFS-Volume neu aufbauen";
+"Find the board's data outside the file system" = "Daten der Platine außerhalb des Dateisystems ermitteln";
+"Prepare a clean MFS volume" = "Sauberes MFS-Volume vorbereiten";
+"Prepare a clean EFS volume" = "Sauberes EFS-Volume vorbereiten";
 "Compare with the original" = "Mit dem Original vergleichen";
 "Areas that change: %1$@." = "Geänderte Bereiche: %1$@.";
 "The firmware and the OEM settings are kept." = "Firmware und OEM-Einstellungen bleiben erhalten.";
