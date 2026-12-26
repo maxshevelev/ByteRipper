@@ -152,6 +152,85 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(applied(try MERegionCleaner.clean(image, fileTable: nil), to: image), padding + factory)
     }
 
+    /// A sensor configuration: its tag, its length, a second tag, the content.
+    private func sensors(_ length: Int, fill: UInt8, tag: UInt8 = 0x1B) -> [UInt8] {
+        [5, 0, UInt8(length & 0xFF), UInt8(length >> 8), 0, tag, 0, 4]
+            + [UInt8](repeating: fill, count: length - 8)
+    }
+
+    private func le(_ value: Int, _ count: Int) -> [UInt8] {
+        (0..<count).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
+    }
+
+    /// File 7 with the sensor configuration between two other files: named
+    /// records on CSME 12, numbered ones on 14.
+    private func oemStream(major: Int, _ body: [UInt8]) -> [UInt8] {
+        let before: [UInt8] = [1, 2, 3], after: [UInt8] = [4, 5]
+        if major >= 13 {
+            let start = 4 + 3 * 12
+            return le(3, 4)
+                + le(0x1003_A080, 4) + le(start, 4) + le(before.count, 2) + le(1, 2)
+                + le(0x1000_2100, 4) + le(start + 3, 4) + le(body.count, 2) + le(1, 2)
+                + le(0x1003_A100, 4) + le(start + 3 + body.count, 4) + le(after.count, 2) + le(1, 2)
+                + before + body + after
+        }
+        func record(_ name: String, folder: Bool = false, size: Int = 0, offset: Int = 0) -> [UInt8] {
+            [UInt8](name.utf8) + [UInt8](repeating: 0, count: 12 - name.utf8.count)
+                + le(0, 2) + le(folder ? 0x1000 : 0, 2) + le(1, 2) + le(size, 2) + le(0, 4) + le(offset, 4)
+        }
+        let start = 4 + 7 * 28
+        return le(7, 4) + record("home", folder: true) + record("first", size: 3, offset: start)
+            + record("ish_srv", folder: true) + record("INTC_pdt", size: body.count, offset: start + 3)
+            + record("..", folder: true) + record("last", size: 2, offset: start + 3 + body.count)
+            + record("..", folder: true) + before + body + after
+    }
+
+    /// The files a platform adds, its own copy of the configuration among them.
+    private func runningFiles(major: Int, _ body: [UInt8]) -> [(index: Int, content: [UInt8])] {
+        let table = [UInt8](repeating: 0x77, count: 0x28)
+        if major >= 13 { return [(257, body + table)] }
+        func row(_ index: Int, _ name: String, folder: Bool = false) -> [UInt8] {
+            le(index, 4) + le(0x200 | (folder ? 0x4000 : 0), 2) + le(0, 10)
+                + [UInt8](name.utf8) + [UInt8](repeating: 0, count: 12 - name.utf8.count)
+        }
+        return [
+            (8, row(8, ".", folder: true) + row(8, "..", folder: true) + row(30, "ish_srv", folder: true) + table),
+            (30, row(30, ".", folder: true) + row(8, "..", folder: true) + row(31, "INTC_pdt") + table),
+            (31, body + table),
+        ]
+    }
+
+    private func cleaned(major: Int, platform: Int, oem: [UInt8], running: [UInt8]) throws -> Data {
+        let factory = try factory(major: major, platform: platform, files: [(6, Self.intel), (7, oem)])
+        let used = try used(factory, major: major, platform: platform,
+                            files: [(6, Self.intel), (7, oem)] + runningFiles(major: major, running))
+        return applied(try MERegionCleaner.clean(used, fileTable: nil), to: used)
+    }
+
+    /// The board's own sensor configuration survives, and nothing else of file
+    /// 7 moves.
+    func testTheRunningSensorConfigurationIsKept() throws {
+        for (major, platform) in [(12, 0), (14, 2)] {
+            let built = sensors(150, fill: 1), running = sensors(150, fill: 2)
+            XCTAssertEqual(
+                try cleaned(major: major, platform: platform, oem: oemStream(major: major, built), running: running),
+                try factory(major: major, platform: platform,
+                            files: [(6, Self.intel), (7, oemStream(major: major, running))]), "CSME \(major)")
+        }
+    }
+
+    /// Another length or another form is not put in the built one's place.
+    func testASensorConfigurationOfAnotherFormIsLeftAsBuilt() throws {
+        for (major, platform) in [(12, 0), (14, 2)] {
+            let oem = oemStream(major: major, sensors(150, fill: 1))
+            for running in [sensors(140, fill: 2), sensors(160, fill: 2), sensors(150, fill: 2, tag: 0x14), [5, 0]] {
+                XCTAssertEqual(try cleaned(major: major, platform: platform, oem: oem, running: running),
+                               try factory(major: major, platform: platform, files: [(6, Self.intel), (7, oem)]),
+                               "CSME \(major), \(running.count) bytes")
+            }
+        }
+    }
+
     func testWhatCannotBeCarriedOverIsRefused() throws {
         let factory = try factory(major: 14, platform: 2)
         XCTAssertEqual(refusal(try used(factory, major: 14, platform: 2, files: [(6, Self.intel), (9, [1])])),

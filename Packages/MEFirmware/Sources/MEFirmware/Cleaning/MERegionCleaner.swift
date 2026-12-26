@@ -84,7 +84,9 @@ public enum MERegionCleaner {
             guard let oem = volume.files.first(where: { $0.index == 7 }), !oem.content.isEmpty
             else { throw Refusal.noOEMConfiguration }
             guard oem.intact else { throw Refusal.damagedFileSystem }
-            kept = [(6, [UInt8](intel.content)), (7, [UInt8](oem.content))]
+            kept = [(6, [UInt8](intel.content)),
+                    (7, SensorConfiguration.carried(into: [UInt8](oem.content), from: volume.files,
+                                                    major: major, platform: platform))]
         }
 
         progress(.erasing)

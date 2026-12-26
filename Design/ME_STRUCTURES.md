@@ -164,6 +164,7 @@ and the shape had to be found before it could be read:
 | +0x04 | the container's checksum (a u16, the two bytes above it zero) |
 | +0x28 … +0x37 | its policy words |
 | +0x34 | the mask: `0xCC` where the ACM is not forced, `0xFF` where it is |
+| +0x35, low half | CSME 12: `FdvEnabled` (0 unset, `0xC` no, `0xF` yes), not part of the mask; `0xC` on 21 of 75 images |
 | +0x48, +0xE4, +0x174 | the record's source pointer, one per copy |
 | +0x4C, +0xE8, +0x178 | the flags byte of each copy — the four settings in the same bits as 15's |
 | +0x90 | the OEM public key hash (the 32-byte record above) |
@@ -208,7 +209,7 @@ it.** The two `Lenovo NM-C711` dumps (13.0.21.1319 and 13.0.32.1478, both Ice
 Lake-U, in the schematic collection on Google Drive) keep the four settings in
 the container's record as CSME 12 and 14 do, at their own offsets: the policy
 words `FF FF CF 0C` / `FF C0 0C 00` at +0x34, the ACM mask at **+0x40** (its low
-byte 0xCC or 0xFF, with 0xC0 above it — where the 12–14 container keeps the same
+byte 0xCC or 0xFF, with 0xC0 above it, which is `FdvEnabled` at "no" — where the 12–14 container keeps the same
 byte with zeroes above), the record's source pointer at **+0x60**, and its flags
 byte at **+0x64**, in three copies 0xDC apart (+0x150, +0x22C) where 12–14 has
 three 0x9C apart.

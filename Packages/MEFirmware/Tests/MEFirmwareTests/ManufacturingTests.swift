@@ -312,6 +312,24 @@ final class BootGuardReaderTests: XCTestCase {
                                                major: 12), .noFVME)
     }
 
+    /// `FdvEnabled` sits beside the mask on CSME 12 (+0x35) and 13 (+0x41): "no"
+    /// and "yes" leave the profile readable. On 14 nothing is known there.
+    func testDescriptorVerificationBesideTheMaskIsNotTheMask() {
+        for fdv: UInt32 in [0x000, 0xC00, 0xF00] {
+            XCTAssertEqual(BootGuardReader.profile(inRecordUEPArea:
+                earlierUEPArea(flags: 0x79, mask: 0xFF | fdv), major: 12), .fvme)
+            XCTAssertEqual(BootGuardReader.profile(inRecordUEPArea:
+                earlierUEPArea(flags: 0x40, mask: 0xCC | fdv), major: 12), .noFVME)
+        }
+        XCTAssertNil(BootGuardReader.profile(inRecordUEPArea:
+            earlierUEPArea(flags: 0x79, mask: 0xCFF), major: 14))
+        XCTAssertNil(BootGuardReader.profile(inRecordUEPArea:
+            earlierUEPArea(flags: 0x79, mask: 0x10FF), major: 12))
+        var on = iceLakeUEPArea(flags: 0x79)
+        on[0x20 + 0x41] = 0xF0
+        XCTAssertEqual(BootGuardReader.profile(inRecordUEPArea: on, major: 13), .fvme)
+    }
+
     /// What the earlier reader refuses. None of it is a profile, and none of it
     /// becomes the nearest one.
     func testTheEarlierContainerIsNotGuessedAt() {

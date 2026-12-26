@@ -120,8 +120,9 @@ its CRC is computed as if it had.
 **CSME 15 and later:** no files; one System chunk, the volume header. On CSME 18
 some volumes are 0x7D000 long, 62 pages and half a page: the half page is zero.
 
-**CSME 11–14:** files 6 (`intel.cfg`) and 7 (`fitc.cfg`), copied unchanged from
-the dump. FIT places them as follows, and so does the rebuild:
+**CSME 11–14:** files 6 (`intel.cfg`) and 7 (`fitc.cfg`), copied from
+the dump; one file inside file 7 is taken from the board, below. FIT places them
+as follows, and so does the rebuild:
 
 - CSME 11: the chunks of both files follow each other from Data chunk 0.
 - CSME 12–14: the first 122 chunks of each file fill the last free Data page, the
@@ -129,6 +130,24 @@ the dump. FIT places them as follows, and so does the rebuild:
 - The System page is a log: chunk 0; for each file its allocation-table chunks,
   in the order they are touched writing the chain from its tail to its head; then
   chunk 0 with the file's record.
+
+**The sensor configuration.** Of the files in file 7 the running copy of
+`/home/ish_srv/INTC_pdt` goes back in place of the built one (record 0x10002100
+and low-level file 257 on CSME 13 and 14). It is not encrypted. In the used dumps
+of 11–14 that still have file 7 the two differ on five: two Getac V110, two HP
+ZBook Studio x360 G5, one Surface Pro 7. The two Getac boards of one model differ from
+each other as well, so it is probably a calibration; that is an inference. The
+evidence that the factory tool keeps it is one build: a V110 image rebuilt with
+FIT 12.0.85 from the board's dump holds the running copy. It is carried only when
+its first 8 bytes and its length are the built one's. On the ZBook they are not,
+and the built copy stays: what FIT does then is not known. (At hand the rule acts on
+the two V110 only: the ZBook and Surface dumps are refused for their file 6, §6.)
+
+That build also took the running `/home/mca/eom` (1 for the built 0) and wrote
+"no" into the unset `FdvEnabled` of `UEP`. The cleaning does neither. The rest of
+its `MFS` differs from the cleaned dump by checksums only, and the data partitions
+other than `MFS` and `UEP` are identical. Cleaned without this rule, the two Getac
+boards gave the same ME region, byte for byte.
 
 Older FIT versions lay the same files out differently: 28 of the clean 11–14
 volumes. In all of them the header, the set of files and the content of files 6

@@ -63,8 +63,9 @@ enum MFSBuilder {
                 }
             }
             log += touched.map(systemChunk)
-            put16(&area, MFSParser.volumeHeaderSize + 2 * file.index, records + places[0])
-            log.append(systemChunk(0))
+            let record = MFSParser.volumeHeaderSize + 2 * file.index
+            put16(&area, record, records + places[0])
+            log.append(systemChunk(record / chunk))
         }
         guard log.count <= chunksPerSystemPage else { return nil }
 

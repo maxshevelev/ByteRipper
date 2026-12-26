@@ -177,7 +177,12 @@ enum BootGuardReader {
     /// checked as well: a disagreement means these offsets are not this image's
     /// layout, and nothing is claimed.
     static func profile(inRecordUEPArea uep: Data, major: Int) -> BootGuardProfile? {
-        let layout = major == 13 ? iceLakeRecordLayout : earlierRecordLayout
+        let layout: RecordLayout
+        switch major {
+        case 12: layout = cannonLakeRecordLayout
+        case 13: layout = iceLakeRecordLayout
+        default: layout = earlierRecordLayout
+        }
         guard let container = containerOffset(in: uep), container >= 0 else { return nil }
         func block(at offset: Int, length: Int) -> Data? {
             let start = container + offset
@@ -192,7 +197,7 @@ enum BootGuardReader {
             }
         }
         // The container's word for the ACM: 0xCC without it, 0xFF with it.
-        guard let mask = word(at: layout.maskOffset),
+        guard let mask = word(at: layout.maskOffset).map({ $0 & ~layout.descriptorVerification }),
               mask == layout.maskWithoutACM || mask == layout.maskWithACM else { return nil }
         // A record never written points nowhere: a zero body and an erased one
         // both answer here, before the flags — whose all-ones an erased body
@@ -230,21 +235,31 @@ enum BootGuardReader {
         let maskOffset: Int
         let maskWithoutACM: UInt32
         let maskWithACM: UInt32
+        /// The bits beside the mask that hold another setting, `FdvEnabled`
+        /// (Flash Descriptor Verification): 0 unset, 0xC no, 0xF yes. They say
+        /// nothing about the profile or the layout.
+        let descriptorVerification: UInt32
         let sourceOffset: Int
         let flagOffsets: [Int]
     }
 
-    /// CSME 12 and 14: mask 0xCC/0xFF at +0x34 with zeroes above it, the
-    /// record's source at +0x48, the flags byte at +0x4C, +0xE8 and +0x178.
-    private static let earlierRecordLayout = RecordLayout(
-        maskOffset: 0x34, maskWithoutACM: 0xCC, maskWithACM: 0xFF,
+    /// CSME 12: as 14 below, with `FdvEnabled` in the bits above the mask. Of 75
+    /// images at hand 21 have it at "no", the others leave it unset.
+    private static let cannonLakeRecordLayout = RecordLayout(
+        maskOffset: 0x34, maskWithoutACM: 0xCC, maskWithACM: 0xFF, descriptorVerification: 0xF00,
         sourceOffset: 0x48, flagOffsets: [0x4C, 0xE8, 0x178])
 
-    /// CSME 13: the same facts 0x18 further in — the mask at +0x40, whose ACM
-    /// byte keeps 0xC0 above it, the record's source at +0x60, and the flags
+    /// CSME 14: mask 0xCC/0xFF at +0x34 with zeroes above it, the
+    /// record's source at +0x48, the flags byte at +0x4C, +0xE8 and +0x178.
+    private static let earlierRecordLayout = RecordLayout(
+        maskOffset: 0x34, maskWithoutACM: 0xCC, maskWithACM: 0xFF, descriptorVerification: 0,
+        sourceOffset: 0x48, flagOffsets: [0x4C, 0xE8, 0x178])
+
+    /// CSME 13: the same facts 0x18 further in — the mask at +0x40, with
+    /// `FdvEnabled` above it (0xC0, "no", on every image at hand), the record's source at +0x60, and the flags
     /// byte at +0x64, +0x150 and +0x22C, a copy every 0xDC.
     private static let iceLakeRecordLayout = RecordLayout(
-        maskOffset: 0x40, maskWithoutACM: 0xC0CC, maskWithACM: 0xC0FF,
+        maskOffset: 0x40, maskWithoutACM: 0xCC, maskWithACM: 0xFF, descriptorVerification: 0xF000,
         sourceOffset: 0x60, flagOffsets: [0x64, 0x150, 0x22C])
 
     /// How far into the `$UEP` container the first bit array's flags byte sits,
