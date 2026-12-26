@@ -8,6 +8,20 @@ public enum ServedStoreProtocol {
     public static let version = 1
     public static let prefix = "/cas/v1"
 
+    /// The tools the account's level gives an agent that asks through the app
+    /// (`Design/SERVER_ACCOUNTS.md` §8).
+    public enum AgentTools: String, Sendable {
+        /// None that gives an agent code.
+        case none
+        /// Published analyses, read, and the reports about tools.
+        case reading
+        /// Every one.
+        case review
+
+        /// A server's word; one this build does not know gives nothing.
+        public init(word: String) { self = Self(rawValue: word) ?? .none }
+    }
+
     public struct Hello: Codable, Equatable, Sendable {
         public var protocolVersion: Int
         /// The served store's `identity()`.
@@ -16,9 +30,12 @@ public enum ServedStoreProtocol {
         /// only within one epoch.
         public var epoch: String
         public var seq: Int
+        /// `AgentTools`, in its word. Nil from a server that predates it.
+        public var agentTools: String?
 
         public init(protocolVersion: Int = ServedStoreProtocol.version, store: String,
-                    epoch: String, seq: Int) {
+                    epoch: String, seq: Int, agentTools: AgentTools? = nil) {
+            self.agentTools = agentTools?.rawValue
             self.protocolVersion = protocolVersion
             self.store = store
             self.epoch = epoch
@@ -28,6 +45,7 @@ public enum ServedStoreProtocol {
         private enum CodingKeys: String, CodingKey {
             case protocolVersion = "protocol"
             case store, epoch, seq
+            case agentTools = "agent_tools"
         }
     }
 
@@ -141,6 +159,13 @@ public enum ServedStoreProtocol {
         /// app's catalogue reads it again. A module's own change is in
         /// `modules`. Nil when it did not, and from a server that predates it.
         public var catalogue: Bool?
+        /// As in `Hello`: the level as it is at this request. Nil changes nothing.
+        public var agentTools: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case store, epoch, seq, modules, resync, library, guids, registers, catalogue
+            case agentTools = "agent_tools"
+        }
 
         public init(store: String, epoch: String, seq: Int, modules: [SHA256Digest], resync: Bool,
                     library: Bool? = nil, guids: Bool? = nil, registers: [String]? = nil,

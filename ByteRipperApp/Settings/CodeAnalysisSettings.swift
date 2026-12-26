@@ -47,6 +47,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     private let newMarksCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var reviewCheck: Task<Void, Never>?
     private var observer: NSObjectProtocol?
+    private var accessObserver: NSObjectProtocol?
 
     override func loadView() {
         let root = NSView()
@@ -156,12 +157,19 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // The account's level can change while the connection stays.
+        accessObserver = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.agentAccessDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkReviewAgents() }
+        }
         addressField.stringValue = location.serverAddress
         refresh()
     }
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let accessObserver { NotificationCenter.default.removeObserver(accessObserver) }
         reviewCheck?.cancel()
     }
 

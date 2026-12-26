@@ -36,6 +36,13 @@ public struct CASService: Sendable {
         }
     }
 
+    /// What the app may list for an agent: the account's level, and at the level
+    /// that reviews the token's rights (`Design/SERVER_ACCOUNTS.md` §8).
+    static func agentTools(_ principal: HTTPPrincipal) -> ServedStoreProtocol.AgentTools {
+        guard principal.mayAnalyse else { return .none }
+        return principal.allows(.ghidraUse) && principal.allows(.casWrite) ? .review : .reading
+    }
+
     /// Every route names its right (`Design/SERVER_HEADLESS_PLAN.md` §5):
     /// `cas.read` for what only reads, `admin` for what writes the store past
     /// a publish and for what reads all of it (`verify`, `export`).
@@ -48,8 +55,9 @@ public struct CASService: Sendable {
         let wholeStore = self.wholeStore
         let heartbeatInterval = self.heartbeatInterval
 
-        router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { _ in
-            .json(ServedStoreProtocol.Hello(store: feed.storeID, epoch: feed.epoch, seq: await feed.current))
+        router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { request in
+            .json(ServedStoreProtocol.Hello(store: feed.storeID, epoch: feed.epoch, seq: await feed.current,
+                                            agentTools: request.principal.map(Self.agentTools)))
         }
 
         router.add("GET", "\(prefix)/objects/:sha", access: .rights([.casRead])) { request in
@@ -226,7 +234,9 @@ public struct CASService: Sendable {
         router.add("GET", "\(prefix)/changes", access: .rights([.casRead])) { request in
             let since = Int(request.query["since"] ?? "") ?? 0
             let wait = min(TimeInterval(request.query["wait"] ?? "") ?? 0, maxWait)
-            return .json(await feed.changes(since: since, epoch: request.query["epoch"], wait: wait))
+            var changes = await feed.changes(since: since, epoch: request.query["epoch"], wait: wait)
+            changes.agentTools = request.principal.map { Self.agentTools($0).rawValue }
+            return .json(changes)
         }
 
         // Pushed, not asked for: a client that stops hearing it knows the

@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         desk: AgentDesk(
             controllers: { [weak self] in self?.tabsFrontmostFirst() ?? [] },
             keyController: { [weak self] in self?.tabsFrontmostFirst().first }),
-        defaults: AppDefaults.store)
+        defaults: AppDefaults.store, location: .shared)
 
     /// Every tab that holds documents (`tabsWithPanels`), the one in front
     /// first — the order an agent is told about them in. A tab that is not the selected one of its window is

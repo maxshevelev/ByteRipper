@@ -13,7 +13,7 @@ import Foundation
 /// answered in the order it arrived. A call the client cancels is told to stop
 /// and is never answered, as the protocol requires.
 public actor AgentConnection {
-    public let server: AgentServer
+    public private(set) var server: AgentServer
     private let send: @Sendable (Data) -> Void
     private let observer: @Sendable (AgentCallRecord) -> Void
     private let onFirstMessage: @Sendable () -> Void
@@ -66,6 +66,25 @@ public actor AgentConnection {
         self.onFirstMessage = onFirstMessage
         self.onCallStarted = onCallStarted
         self.framer = LineFramer(maxLineBytes: server.limits.maxLineBytes)
+    }
+
+    /// The last change `serve` took.
+    private var lastTurn = 0
+
+    /// Serves `server` from here on, and tells the client to ask for the lists
+    /// again. Calls that run go on. The limits stay the first server's: the
+    /// framer has them already. `turn` counts the changes: one that comes after
+    /// a later one is let go.
+    public func serve(_ server: AgentServer, turn: Int) {
+        guard !closed, turn > lastTurn else { return }
+        lastTurn = turn
+        let content = self.server.content != nil || server.content != nil
+        self.server = server
+        // A client that has not shaken hands yet has no list to be stale.
+        guard hasSpoken else { return }
+        for list in content ? [RelayStandIn.Lists.tools, .prompts, .resources] : [.tools] {
+            send(RelayStandIn.listsChanged(list))
+        }
     }
 
     /// The next piece of what the client wrote.
@@ -250,10 +269,10 @@ public actor AgentConnection {
         return .object(result)
     }
 
-    /// What this server serves. The lists can change: the server's own do
-    /// not while it runs, but the relay in front of it (`RelayStandIn`)
-    /// answers for it while it is away, with empty lists, and says
-    /// `list_changed` when it comes — the client then asks this server.
+    /// What this server serves. The lists can change: by `serve`, and by the
+    /// relay in front of it (`RelayStandIn`), which answers for it while it is
+    /// away, with empty lists, and says `list_changed` when it comes — the
+    /// client then asks this server.
     private func capabilities(legacy: Bool) -> JSONValue {
         RelayStandIn.capabilities(legacy: legacy, lists: server.content == nil ? .tools : .all)
     }
@@ -266,8 +285,8 @@ public actor AgentConnection {
     /// A modern `server/discover` and `tools/list` must also say how long the
     /// answer may be kept and by whom — the specification requires it, and a
     /// client that validates the result refuses one without (Claude Code
-    /// 2.1.292 does, and then has no tools). The list does not change while
-    /// the app runs, and is the same for whoever asks.
+    /// 2.1.292 does, and then has no tools). When the list changes before
+    /// that, `list_changed` says so.
     private func wrap(_ result: JSONValue, era: MCPEra, cacheable: Bool = false) -> JSONValue {
         guard case .modern = era, case .object(var members) = result else { return result }
         members["resultType"] = "complete"
@@ -351,7 +370,7 @@ public actor AgentConnection {
             throw RPCError.invalidParams("name is required")
         }
         guard let tool = server.tool(named: name) else {
-            throw RPCError.invalidParams("Unknown tool: \(name)")
+            throw RPCError.invalidParams(server.leftOut(name) ?? "Unknown tool: \(name)")
         }
         let arguments: [String: JSONValue]
         switch params["arguments"] {

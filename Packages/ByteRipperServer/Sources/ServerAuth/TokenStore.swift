@@ -120,19 +120,20 @@ public final class TokenStore: @unchecked Sendable {
     public func principal(for secret: String) throws -> HTTPPrincipal? {
         guard !secret.isEmpty, let token = try live(Self.hash(secret)) else { return nil }
         var rights = token.granted
-        var readOnly = false
+        var readOnly = false, mayAnalyse = true
         var login: String?
         if let id = token.account {
             guard let account = try AccountStore.account(id, in: database), !account.disabled else { return nil }
             rights.formIntersection(account.permissions.tokenRights)
             readOnly = !account.permissions.contains(.review)
+            mayAnalyse = account.permissions.contains(.analyse)
             login = account.login
         }
         noteUse(of: token.id)
         // An administrator's token drives the console's API from a script.
         let permissions: Set<Permission> = rights.contains(.admin) ? Set(Permission.allCases) : []
         return HTTPPrincipal(id: token.id, name: token.name, rights: rights, account: token.account, login: login,
-                             permissions: Set(permissions.map(\.rawValue)), readOnly: readOnly)
+                             permissions: Set(permissions.map(\.rawValue)), readOnly: readOnly, mayAnalyse: mayAnalyse)
     }
 
     /// Whether a live token has this secret — a check, not a use.

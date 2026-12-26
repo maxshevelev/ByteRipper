@@ -133,21 +133,25 @@ enum GhidraRoutes {
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
+        // Open to an account at `analyse` too (`mayReport`).
         // A report about a tool, by whoever the token is; an administrator
         // lists them and marks one resolved (`IssueBook`).
-        router.add("POST", "\(prefix)/issues", maxBodyBytes: 256 << 10, access: .rights([.ghidraUse])) { request in
+        router.add("POST", "\(prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
+            try mayReport(request)
             let report = try request.json(IssueBook.Report.self)
             let data = try await answer { try await host.reportIssue(report, by: holder(request)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
         // The token's own reports, open and resolved, with the answers.
-        router.add("GET", "\(prefix)/issues/mine", access: .rights([.ghidraUse])) { request in
+        router.add("GET", "\(prefix)/issues/mine", access: .token) { request in
+            try mayReport(request)
             let limit = Int(request.query["limit"] ?? "") ?? 50
             let data = try await answer { try await host.myIssues(by: holder(request), limit: min(max(limit, 1), 200)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
         // The reporter's answer to a fix: only the token that reported it.
-        router.add("POST", "\(prefix)/issues/:id/confirm", maxBodyBytes: 32 << 10, access: .rights([.ghidraUse])) { request in
+        router.add("POST", "\(prefix)/issues/:id/confirm", maxBodyBytes: 32 << 10, access: .token) { request in
+            try mayReport(request)
             let confirmation = try request.json(IssueBook.Confirmation.self)
             let data = try await answer {
                 try await host.confirmIssue(request.parameters["id"] ?? "", works: confirmation.works,
@@ -555,6 +559,14 @@ enum GhidraRoutes {
               let publish = object["publish"] else { return data }
         object["publish"] = hidden(publish)
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? data
+    }
+
+    /// Who may report a problem with a tool: an account at `analyse` and above,
+    /// and a token of nobody's with `ghidra.use` (`Design/SERVER_ACCOUNTS.md` §8).
+    static func mayReport(_ request: HTTPRequest) throws {
+        guard let principal = request.principal else { throw HTTPError(.unauthorized, "a token is needed") }
+        if principal.account != nil, principal.mayAnalyse { return }
+        try principal.require(.ghidraUse)
     }
 
     /// Who a request holds a module as: its token's name.

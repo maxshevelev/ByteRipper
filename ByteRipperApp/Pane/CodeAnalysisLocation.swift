@@ -1,3 +1,4 @@
+import AgentDocuments
 import CodeAnalysis
 import Foundation
 import Localization
@@ -40,6 +41,18 @@ final class CodeAnalysisLocation {
     /// which reads the catalogue again at once.
     static let catalogueMayHaveChanged = Notification.Name("CodeAnalysisLocationCatalogueMayHaveChanged")
 
+    /// Posted when `agentAccess` changes: the tools an agent is given follow it.
+    static let agentAccessDidChange = Notification.Name("CodeAnalysisLocationAgentAccessDidChange")
+
+    /// Which of the tools of the code an agent is given through the app, by the
+    /// account on the server (`Design/SERVER_ACCOUNTS.md` §8).
+    private(set) var agentAccess: AgentAccess = .local {
+        didSet {
+            guard agentAccess != oldValue else { return }
+            NotificationCenter.default.post(name: Self.agentAccessDidChange, object: self)
+        }
+    }
+
     enum State: Equatable {
         /// No token: the copy on this Mac, and no server asked.
         case local
@@ -57,6 +70,39 @@ final class CodeAnalysisLocation {
 
     private static let serverKey = "CodeAnalysisServer"
     private static let storeKey = "CodeAnalysisServerStore"
+    /// The server's last word on `agentAccess`, for when it is away: whose it
+    /// is, and the word, absent where the server is one that does not say.
+    private static let accessKey = "CodeAnalysisAgentTools"
+
+    /// Whose the kept word is: the server and the token, as a hash alone.
+    private static func accessOwner(_ server: (url: URL, token: String)) -> String {
+        SHA256Digest(data: Data("\(server.url.absoluteString)\n\(server.token)".utf8)).hex
+    }
+
+    /// Counts `apply`: which server and token an answer belongs to.
+    private var timesApplied = 0
+
+    /// The access before the server has answered: its last word to this token,
+    /// or none, and another server's or token's word goes.
+    private func restoreAccess(for server: (url: URL, token: String)?) {
+        let kept = AppDefaults.store.dictionary(forKey: Self.accessKey) as? [String: String]
+        guard let server, let kept, kept["owner"] == Self.accessOwner(server) else {
+            AppDefaults.store.removeObject(forKey: Self.accessKey)
+            agentAccess = server == nil ? .local : .unknown
+            return
+        }
+        agentAccess = AgentAccess(word: kept["word"])
+    }
+
+    /// The server's word, from the mirror that follows it.
+    private func told(_ word: String?, asked: Int, of server: (url: URL, token: String)) {
+        // An answer to the server or the token before this one says nothing.
+        guard asked == timesApplied else { return }
+        var kept = ["owner": Self.accessOwner(server)]
+        kept["word"] = word
+        AppDefaults.store.set(kept, forKey: Self.accessKey)
+        agentAccess = AgentAccess(word: word)
+    }
 
     private(set) var state: State = .local {
         didSet {
@@ -117,13 +163,19 @@ final class CodeAnalysisLocation {
         remote = nil
         mirror = nil
         let lastStore = AppDefaults.store.string(forKey: Self.storeKey)
+        let server = self.server
+        timesApplied += 1
+        restoreAccess(for: server)
         guard let server else {
             UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
             state = .local
             return
         }
         let remote = RemoteStore(base: server.url, token: server.token)
-        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot)
+        let asked = timesApplied
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot) { [weak self] word in
+            await self?.told(word, asked: asked, of: server)
+        }
         self.remote = remote
         self.mirror = mirror
         state = .connecting
@@ -262,6 +314,12 @@ final class CodeAnalysisLocation {
             } catch {
                 guard !Task.isCancelled else { return }
                 state = Self.state(for: error)
+                // Not away: the token is revoked, or its account disabled. A
+                // 403 is a right the token lacks, and says nothing of the level.
+                if case .refused(status: 401, _, _)? = error as? RemoteStore.Failure {
+                    AppDefaults.store.removeObject(forKey: Self.accessKey)
+                    agentAccess = .told(.none)
+                }
                 try? await Task.sleep(nanoseconds: pause * 1_000_000_000)
                 pause = min(pause * 2, 60)
             }

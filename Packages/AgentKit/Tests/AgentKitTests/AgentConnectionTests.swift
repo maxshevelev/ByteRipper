@@ -389,6 +389,47 @@ final class AgentConnectionTests: XCTestCase {
         XCTAssertEqual(byID[6]?["error"]?["code"], .int(MCPProtocol.ErrorCode.invalidParams))
     }
 
+    /// The host serves another list in the middle of a session: the client is
+    /// told, the call that runs goes on, and a tool left out is refused in the
+    /// same words whether it was ever listed or not.
+    func testAnotherListIsToldAndALeftOutToolIsRefusedAlike() async throws {
+        let gate = Gate(), wire = Wire()
+        func tool(_ name: String) -> AgentTool {
+            AgentTool(name: name, title: name, description: name, inputSchema: AgentSchema.object([:]),
+                      annotations: .init(readOnly: true, idempotent: true)) { _ in
+                await gate.wait()
+                return .json(["done": .string(name)])
+            }
+        }
+        func server(_ names: [String]) -> AgentServer {
+            AgentServer(info: AgentServerInfo(name: "t", version: "1"), tools: names.map(tool)) { name in
+                ["read", "publish", "never"].contains(name) ? "Not for this account." : nil
+            }
+        }
+        let connection = AgentConnection(server: server(["read", "publish"]), send: wire.send)
+        await connection.serve(server(["read", "publish"]), turn: 1)
+        XCTAssertEqual(wire.messages, [], "nobody has asked for a list yet")
+        func ask(_ line: String) async { await connection.receive(Data((line + "\n").utf8)) }
+        await ask(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"publish"}}"#)
+        await connection.serve(server(["read"]), turn: 3)
+        // A change that comes late, after a newer one, is let go.
+        await connection.serve(server(["read", "publish"]), turn: 2)
+        await ask(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        for (id, name) in [(3, "publish"), (4, "never"), (5, "nonsense")] {
+            await ask(#"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"\#(name)"}}"#)
+        }
+        await gate.release()
+        await connection.waitUntilIdle()
+        XCTAssertEqual(wire.malformed, 0)
+        XCTAssertEqual(wire.messages.compactMap { $0["method"]?.stringValue }, ["notifications/tools/list_changed"])
+        func answer(_ id: Int64) -> JSONValue? { wire.messages.first { $0["id"] == .int(id) } }
+        XCTAssertNotNil(answer(1)?["result"], "the call that ran is answered")
+        XCTAssertEqual(answer(2)?["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue }, ["read"])
+        XCTAssertEqual(answer(3)?["error"]?["message"], "Not for this account.")
+        XCTAssertEqual(answer(3)?["error"], answer(4)?["error"])
+        XCTAssertEqual(answer(5)?["error"]?["message"], "Unknown tool: nonsense")
+    }
+
     func testAModernClientDiscoversPromptsAndResourcesAndMayKeepTheLists() async throws {
         let (connection, wire) = connection(content: Kit())
         await send(connection,

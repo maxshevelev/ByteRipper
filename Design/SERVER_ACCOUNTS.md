@@ -121,7 +121,7 @@ The server filters; a record that is not the account's is answered as not found.
 
 > Built: the levels on the server and in the console, with the move of the
 > database. The store's references are changed with `admin`.
-> Not built: `agent_tools` and the app's part, the public card. Points marked *open* wait
+> Not built: the public card. Points marked *open* wait
 > for the person's word.
 
 Module descriptions and facts are for everybody; decompiled code, and agents'
@@ -161,7 +161,8 @@ one before it.
 ### What an agent sees through the app
 
 > The person, 2026-12-24: a tool the account may not use is not in the list at
-> all, so it neither shows nor takes the agent's context. *Not built.* The
+> all, so it neither shows nor takes the agent's context. Built on 2026-12-26
+> (`AgentAccess`); it works from the first server that sends the word. The
 > server's own `/mcp` is not changed by this.
 
 - The list is a convenience; the boundary is the server's check of every call

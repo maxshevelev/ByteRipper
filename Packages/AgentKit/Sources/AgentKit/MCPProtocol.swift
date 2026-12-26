@@ -21,7 +21,7 @@ public enum MCPProtocol {
     public static var supportedVersions: [String] { modernVersions + legacyVersions }
 
     /// How long a client may keep the answer to `server/discover` and
-    /// `tools/list` before asking again. The list is fixed while the app runs;
+    /// `tools/list` before asking again. A change is told by `list_changed`;
     /// five minutes is so that a newer build of the app, started under a client
     /// that stayed open, is listed without the client having to be restarted.
     public static let listTTLMilliseconds: Int64 = 300_000

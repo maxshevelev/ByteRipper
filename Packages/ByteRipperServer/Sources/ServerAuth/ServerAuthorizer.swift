@@ -88,7 +88,7 @@ public final class ServerAuthorizer: HTTPAuthorizer, Sendable {
         // With a password an administrator chose, the person may only change it.
         let permissions = account.temporaryPassword ? [] : account.permissions
         return HTTPPrincipal(id: account.id, name: account.login, rights: [], account: account.id, login: account.login,
-                             permissions: Set(permissions.map(\.rawValue)))
+                             permissions: Set(permissions.map(\.rawValue)), mayAnalyse: permissions.contains(.analyse))
     }
 
     /// By the path's first segment, as the router reads it: `//admin` reaches

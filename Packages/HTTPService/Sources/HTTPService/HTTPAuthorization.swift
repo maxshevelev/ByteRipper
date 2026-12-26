@@ -30,9 +30,12 @@ public struct HTTPPrincipal: Equatable, Hashable, Sendable {
     /// Its account may read and not review: the MCP gives it the reading tools
     /// alone (`Design/SERVER_ACCOUNTS.md` §3).
     public var readOnly: Bool
+    /// Its account's agent may read analyses (`Design/SERVER_ACCOUNTS.md` §8);
+    /// a token of nobody's has no account to say otherwise.
+    public var mayAnalyse: Bool
 
     public init(id: String, name: String, rights: Set<HTTPRight>, account: String? = nil, login: String? = nil,
-                permissions: Set<String> = [], readOnly: Bool = false) {
+                permissions: Set<String> = [], readOnly: Bool = false, mayAnalyse: Bool = true) {
         self.id = id
         self.name = name
         self.rights = rights
@@ -40,6 +43,7 @@ public struct HTTPPrincipal: Equatable, Hashable, Sendable {
         self.login = login
         self.permissions = permissions
         self.readOnly = readOnly
+        self.mayAnalyse = mayAnalyse
     }
 
     /// `admin` carries every other right with it but `agent`: it is the

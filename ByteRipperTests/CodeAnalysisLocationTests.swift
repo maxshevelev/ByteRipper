@@ -1,3 +1,4 @@
+import AgentKit
 import AppPalette
 import CASService
 import CodeAnalysis
@@ -72,7 +73,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
 
     override func tearDown() async throws {
         try? location?.removeToken()
-        for key in ["CodeAnalysisServer", "CodeAnalysisServerStore"] {
+        for key in ["CodeAnalysisServer", "CodeAnalysisServerStore", "CodeAnalysisAgentTools"] {
             AppDefaults.store.removeObject(forKey: key)
         }
         UEFIToolModule.codeAnalysisRoot = previousRoot
@@ -107,6 +108,135 @@ final class CodeAnalysisLocationTests: XCTestCase {
             if Date() > deadline { XCTFail("timed out waiting for \(what)"); return }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+    }
+
+    /// What came back on a socket.
+    private final class Heard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var buffer = Data()
+        func append(_ data: Data) { lock.withLock { buffer.append(data) } }
+        /// The whole lines: the last piece may still be on its way.
+        var lines: [String] {
+            lock.withLock { String(decoding: buffer, as: UTF8.self).components(separatedBy: "\n").dropLast().filter { !$0.isEmpty } }
+        }
+    }
+
+    /// A server whose account is given another level, or disabled, in the middle.
+    private final class Account: HTTPAuthorizer, @unchecked Sendable {
+        private let lock = NSLock()
+        private var given: HTTPPrincipal?
+        func give(_ principal: HTTPPrincipal?) { lock.withLock { given = principal } }
+        func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
+            guard let principal = lock.withLock({ given }) else { throw HTTPError(.unauthorized, "no such token") }
+            return principal
+        }
+    }
+
+    /// The tools an agent is given follow the account's level on the server, in a
+    /// session that is open on the service's socket; the last word is kept without the token, and goes
+    /// with it.
+    func testTheAgentsToolsFollowTheAccountsLevel() async throws {
+        let account = Account(), rights: Set<HTTPRight> = [.casRead, .casWrite, .ghidraUse]
+        func level(analyse: Bool, rights: Set<HTTPRight>) -> HTTPPrincipal {
+            HTTPPrincipal(id: "t", name: "mac", rights: rights, account: "ada", mayAnalyse: analyse)
+        }
+        account.give(level(analyse: true, rights: rights))
+        let other = HTTPServer(configuration: .init(port: 0, authorizer: account), router: service.routes())
+        defer { other.stop() }
+        let url = "http://127.0.0.1:\(try await other.start())"
+        let agent = AgentService(desk: AgentDesk(controllers: { [] }, keyController: { nil }),
+                                 socketPath: "/tmp/br-\(UUID().uuidString.prefix(8)).sock", location: location)
+        func lists(_ name: String) -> Bool { agent.server.tools.contains { $0.name == name } }
+        agent.isEnabled = true
+        defer { agent.isEnabled = false }
+        let fd = try UnixSocket.connect(to: agent.socketPath)
+        defer { close(fd) }
+        var timeout = timeval(tv_sec: 10, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let heard = Heard()
+        Thread.detachNewThread { while let chunk = UnixSocket.readSome(fd) { heard.append(chunk) } }
+        func say(_ line: String) { XCTAssertTrue(UnixSocket.writeAll(fd, Data((line + "\n").utf8))) }
+        func told() -> Int { heard.lines.filter { $0.contains("notifications/tools/list_changed") }.count }
+        /// What `tools/list` answers in the open session.
+        func session(_ id: Int) async throws -> Set<String> {
+            say(#"{"jsonrpc":"2.0","id":\#(id),"method":"tools/list"}"#)
+            var names: Set<String>?
+            try await wait("the list \(id)") {
+                for line in heard.lines {
+                    let reply = try JSONValue.parse(Data(line.utf8))
+                    guard reply["id"] == .int(Int64(id)) else { continue }
+                    names = Set(reply["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } ?? [])
+                }
+                return names != nil
+            }
+            return names ?? []
+        }
+        say(#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
+        say(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        let first = try await session(1)
+        XCTAssertTrue(first.contains("code_query"))
+        XCTAssertFalse(first.contains("ghidra_publish"))
+        XCTAssertEqual(location.agentAccess, .local)
+        XCTAssertTrue(lists("code_query") && lists("documents"))
+        XCTAssertFalse(lists("ghidra_publish"))
+
+        try location.connect(server: url, token: "secret-token")
+        XCTAssertEqual(location.agentAccess, .unknown, "never told")
+        XCTAssertFalse(lists("code_query"))
+        try await wait("the word") { location.agentAccess == .told(.review) }
+        XCTAssertTrue(lists("ghidra_publish"))
+        try await wait("the session to be told twice") { told() >= 2 }
+        let reviewing = try await session(2)
+        XCTAssertTrue(reviewing.contains("ghidra_publish"))
+        let every = Set(agent.server.tools.map(\.name))
+        XCTAssertEqual(agent.catalogue.map(\.tool.name), agent.server.tools.map(\.name))
+        let kept = try XCTUnwrap(AppDefaults.store.dictionary(forKey: "CodeAnalysisAgentTools") as? [String: String])
+        XCTAssertEqual(kept["word"], "review")
+        XCTAssertFalse(kept.values.contains { $0.contains("secret-token") })
+
+        // Lowered: the feed's next answer says so.
+        account.give(level(analyse: true, rights: [.casRead]))
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        // The wait that was open was asked at the higher level: the next one tells.
+        try served.putAnalysis(module: module("b"), recipe: recipe, artifact: artifact(1))
+        try await wait("the lower word") {
+            Task { await service.feed.rescan() }
+            return location.agentAccess != .told(.review)
+                || (try? served.putAnalysis(module: module(UUID().uuidString), recipe: recipe, artifact: artifact(1))) == nil
+        }
+        XCTAssertEqual(location.agentAccess, .told(.reading))
+        XCTAssertTrue(lists("code_query"))
+        XCTAssertFalse(lists("ghidra_publish"))
+        try await wait("the session to be told again") { told() >= 3 }
+        let readingOnly = try await session(3)
+        XCTAssertFalse(readingOnly.contains("ghidra_publish"))
+        // With the app's own tools too, no text names one that is left out.
+        let gone = every.subtracting(agent.server.tools.map(\.name))
+        for tool in agent.server.tools {
+            let words = (tool.description + " " + tool.inputSchema.jsonText)
+                .split { !$0.isLetter && $0 != "_" }.map(String.init)
+            XCTAssertEqual(words.filter { gone.contains($0) || $0 == "ghidra_" }, [], tool.name)
+        }
+
+        // The server away: the last word stands, for this token alone.
+        other.stop()
+        location.apply()
+        XCTAssertEqual(location.agentAccess, .told(.reading))
+        try location.connect(server: url, token: "another")
+        XCTAssertEqual(location.agentAccess, .unknown)
+        XCTAssertNil(AppDefaults.store.dictionary(forKey: "CodeAnalysisAgentTools"))
+
+        // A server that does not know the token is not away.
+        account.give(nil)
+        let refusing = HTTPServer(configuration: .init(port: 0, authorizer: account), router: service.routes())
+        defer { refusing.stop() }
+        try location.connect(server: "http://127.0.0.1:\(try await refusing.start())", token: "another")
+        try await wait("the refusal") { location.agentAccess == .told(.none) }
+        XCTAssertFalse(lists("code_query"))
+        try location.removeToken()
+        XCTAssertEqual(location.agentAccess, .local)
+        XCTAssertTrue(lists("code_query"))
     }
 
     func testOnAServerTheAppReadsTheMirrorAndFollowsTheServer() async throws {

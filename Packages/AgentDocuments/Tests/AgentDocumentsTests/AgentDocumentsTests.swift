@@ -996,3 +996,95 @@ final class CodeModulesPageTests: XCTestCase {
         XCTAssertGreaterThan(pages, 1)
     }
 }
+
+/// Which tools an agent is given through the app
+/// (`Design/SERVER_ACCOUNTS.md` §8).
+@MainActor
+final class AgentAccessTests: XCTestCase {
+    private let reading: Set<String> = ["code_query", "code_modules", "code_catalog", "library_registry", "guid_registry",
+                                        "register_registry", "ghidra_report_issue", "ghidra_issues", "ghidra_issue_confirm"]
+
+    /// Every tool of the code as the app lists it, and one of its own.
+    private var all: [AgentTool] {
+        CodeReadings(documents: Documents([]), wording: .app, store: { URL(fileURLWithPath: "/nowhere") },
+                     catalogue: { .empty }).tools()
+            + GhidraNodeOpen.tools(backend: NoGhidra(), documents: Documents([]), description: "Opens a module.", document: "The dump.")
+            + [AgentTool(name: "documents", description: "What is open.") { _ in .json(.object([:])) }]
+    }
+
+    private func names(_ access: AgentAccess) -> Set<String> { Set(access.tools(of: all).map(\.name)) }
+
+    func testEachLevelListsItsTools() {
+        let registries: Set<String> = ["library_registry", "guid_registry", "register_registry"]
+        XCTAssertEqual(names(.told(.review)), Set(all.map(\.name)))
+        XCTAssertEqual(names(.earlier), Set(all.map(\.name)))
+        XCTAssertEqual(names(.told(.reading)), reading.union(["documents"]))
+        XCTAssertEqual(names(.told(.none)), registries.union(["documents", "code_modules", "code_catalog"]))
+        XCTAssertEqual(names(.unknown), registries.union(["documents", "code_modules"]))
+        XCTAssertEqual(names(.local), registries.union(["documents", "code_modules", "code_query"]))
+        XCTAssertEqual(AgentAccess(word: "review"), .told(.review))
+        XCTAssertEqual(AgentAccess(word: "a later word"), .told(.none))
+        XCTAssertEqual(AgentAccess(word: nil), .earlier)
+        XCTAssertEqual([AgentAccess.earlier, .told(.review), .told(.reading), .told(.none), .unknown, .local].map(\.offersKit),
+                       [true, true, false, false, false, false])
+    }
+
+    /// A tool nobody has put on a list yet is left out below `review`.
+    func testANewToolOfTheCodeIsLeftOutUntilItIsNamed() {
+        let new = ["ghidra_new", "code_new", "new_registry", "open_code"].map { name in
+            AgentTool(name: name, description: "New.") { _ in .json(.object([:])) }
+        }
+        for access in [AgentAccess.told(.reading), .told(.none), .unknown, .local] {
+            XCTAssertEqual(access.tools(of: new).map(\.name), ["open_code"], "\(access)")
+        }
+        XCTAssertEqual(AgentAccess.told(.review).tools(of: new).count, 4)
+    }
+
+    /// No text of a listed tool names one that is not.
+    func testNoListedToolNamesOneLeftOut() {
+        for access in [AgentAccess.told(.reading), .told(.none), .unknown, .local] {
+            let given = names(access), gone = Set(all.map(\.name)).subtracting(given)
+            XCTAssertFalse(gone.isEmpty)
+            for tool in access.tools(of: all) {
+                var words = Set<String>()
+                var word = ""
+                for character in tool.description + " " + tool.inputSchema.jsonText + " " {
+                    if character.isLetter || character == "_" { word.append(character) } else { words.insert(word); word = "" }
+                }
+                XCTAssertEqual(words.filter { gone.contains($0) || $0 == "ghidra_" }, [], "\(access): \(tool.name)")
+            }
+        }
+    }
+
+    /// Without the right to read code the registry gives an entry's header:
+    /// neither listed nor taken is what gives the rest.
+    func testTheRegistryWithoutCodeHasTheSmallerSchema() async throws {
+        let whole = try XCTUnwrap(AgentAccess.told(.reading).tools(of: all).first { $0.name == "library_registry" })
+        XCTAssertNotNil(whole.inputSchema["properties"]?["part"])
+        for access in [AgentAccess.told(.none), .unknown] {
+            let tool = try XCTUnwrap(access.tools(of: all).first { $0.name == "library_registry" })
+            for left in ["part", "verbose", "body"] {
+                XCTAssertNil(tool.inputSchema["properties"]?[left])
+                XCTAssertFalse(tool.description.contains("`\(left)"), tool.description)
+                do {
+                    _ = try await tool.run(AgentCall(tool: tool.name, arguments: AgentArguments(["id": "x", left: "c"])))
+                    XCTFail("\(left) was taken")
+                } catch let error as AgentToolError {
+                    XCTAssertTrue(error.message.contains("takes no argument `\(left)`"), error.message)
+                }
+            }
+        }
+    }
+
+    func testAToolLeftOutIsRefusedWithTheLevelsWords() {
+        let known = Set(all.map(\.name))
+        XCTAssertTrue(AgentAccess.told(.reading).refusal(of: "ghidra_publish", among: known)?.contains("`analyse`") == true)
+        XCTAssertTrue(AgentAccess.told(.none).refusal(of: "code_query", among: known)?.contains("`read`") == true)
+        XCTAssertNotNil(AgentAccess.unknown.refusal(of: "code_catalog", among: known))
+        XCTAssertNotNil(AgentAccess.local.refusal(of: "code_catalog", among: known))
+        XCTAssertNil(AgentAccess.told(.reading).refusal(of: "code_query", among: known))
+        XCTAssertNil(AgentAccess.told(.none).refusal(of: "nonsense", among: known))
+        XCTAssertNil(AgentAccess.told(.none).refusal(of: "documents", among: known))
+        XCTAssertNil(AgentAccess.earlier.refusal(of: "ghidra_publish", among: known))
+    }
+}

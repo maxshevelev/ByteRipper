@@ -3,13 +3,12 @@ import Foundation
 /// What a connection serves: who the server is, what it tells a model about
 /// itself, the tools, and the bounds on what goes over the wire.
 ///
-/// A value, shared by every connection. The list of tools does not change
-/// while the app runs — a panel that is closed does not take its tools away,
-/// it makes them answer that the panel is closed (`Design/AGENT_PLAN.md`) —
-/// so the server itself never tells a client that its list went stale. It
-/// declares `listChanged` all the same: the relay in front of it answers with
-/// empty lists while the server is away and sends `list_changed` when it comes
-/// (`RelayStandIn`).
+/// A value, shared by every connection. A panel that is closed does not take
+/// its tools away, it makes them answer that the panel is closed
+/// (`Design/AGENT_PLAN.md`). The list changes with what the person's account
+/// may use (`Design/SERVER_ACCOUNTS.md` §8): the host then gives each
+/// connection another value (`AgentConnection.serve`), which tells its client.
+/// The relay in front of a server that is away does so too (`RelayStandIn`).
 public struct AgentServer: Sendable {
     public let info: AgentServerInfo
     /// Guidance for the model on how to use the tools together; sent in
@@ -20,11 +19,16 @@ public struct AgentServer: Sendable {
     /// neither capability.
     public let content: AgentContent?
     public let limits: Limits
+    /// Why the tool of that name is not here, for one the host left out; nil
+    /// for a name it does not know either.
+    let leftOut: @Sendable (String) -> String?
 
     private let toolsByName: [String: AgentTool]
 
     public init(info: AgentServerInfo, instructions: String? = nil, tools: [AgentTool],
-                content: AgentContent? = nil, limits: Limits = Limits()) {
+                content: AgentContent? = nil, limits: Limits = Limits(),
+                leftOut: @escaping @Sendable (String) -> String? = { _ in nil }) {
+        self.leftOut = leftOut
         self.info = info
         self.instructions = instructions
         self.tools = tools

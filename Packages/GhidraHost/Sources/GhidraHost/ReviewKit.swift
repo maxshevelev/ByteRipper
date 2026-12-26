@@ -325,6 +325,6 @@ public struct ReviewKitContent: AgentContent {
         return text
     }
 
-    static let noKit = "The review kit comes from the analysis server, and Settings ▸ Code Analysis names none "
-        + "or it has not been reached yet."
+    static let noKit = "The review kit comes from the analysis server, and Settings ▸ Code Analysis names none, "
+        + "or it has not been reached yet, or the account's level there gives no review."
 }

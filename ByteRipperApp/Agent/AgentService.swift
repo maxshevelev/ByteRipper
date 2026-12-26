@@ -1,5 +1,6 @@
 import Analytics
 import Cocoa
+import AgentDocuments
 import AgentKit
 import CodeAnalysis
 import GhidraHost
@@ -60,15 +61,41 @@ final class AgentService {
     /// The review in Ghidra, relayed to the analysis server.
     let ghidraTools: AgentGhidraTools
     private let modules: [any ToolModule.Type]
-    /// Built once: the tools do not change while the app runs.
-    private(set) lazy var server = AgentServer(
-        info: AgentServerInfo(name: "byteripper", version: Self.appVersion, title: "ByteRipper"),
-        instructions: Self.instructions,
-        tools: catalogue.map { trimming(linking(noted($0.tool))) },
-        content: ReviewKitContent(cache: Self.reviewKit, mac: { Self.macName }),
-        // The analysis server's bound: a large function's C or listing is one
-        // answer, which at 24 KiB a review could not read at all.
-        limits: .init(maxAnswerBytes: 96 << 10))
+    /// What the tools of the code are listed by: the account's level on the
+    /// analysis server. Everything where no location is given, as in a test.
+    private var access: AgentAccess
+    private let location: CodeAnalysisLocation?
+    /// Counts the changes of `access`, for `AgentConnection.serve`.
+    private var turn = 0
+    /// Built again when `access` changes; the open connections are given it.
+    private(set) lazy var server = makeServer()
+
+    private func makeServer() -> AgentServer {
+        let access = self.access, known = Set(everyTool.map(\.tool.name))
+        return AgentServer(
+            info: AgentServerInfo(name: "byteripper", version: Self.appVersion, title: "ByteRipper"),
+            instructions: Self.instructions,
+            tools: catalogue.map { trimming(linking(noted($0.tool))) },
+            content: ReviewKitContent(cache: Self.reviewKit, mac: { Self.macName }),
+            // The analysis server's bound: a large function's C or listing is one
+            // answer, which at 24 KiB a review could not read at all.
+            limits: .init(maxAnswerBytes: 96 << 10),
+            leftOut: { access.refusal(of: $0, among: known) })
+    }
+
+    /// The account's level, the token or the server changed: the tools appear
+    /// and go in the sessions that are open.
+    @objc private func accessMayHaveChanged() {
+        guard let now = location?.agentAccess, now != access else { return }
+        access = now
+        catalogue = listed()
+        server = makeServer()
+        turn += 1
+        for connection in served.values {
+            Task { [server, turn] in await connection.serve(server, turn: turn) }
+        }
+        changed()
+    }
 
     /// The review kit of the analysis server Settings ▸ Code Analysis names —
     /// the lead's role as a prompt, its subagents' roles and the review rules as
@@ -82,7 +109,7 @@ final class AgentService {
         source: {
             await MainActor.run { () -> ReviewKitCache.Source? in
                 let location = CodeAnalysisLocation.shared
-                guard let server = location.server else { return nil }
+                guard location.agentAccess.offersKit, let server = location.server else { return nil }
                 return GhidraRemote(base: server.url, token: server.token).kitSource
             }
         })
@@ -93,9 +120,20 @@ final class AgentService {
         Host.current().localizedName ?? ProcessInfo.processInfo.hostName
     }
 
-    /// Every tool, in the order `tools/list` gives them, with where it comes
-    /// from and what it does — what the Agent window's Tools page lists.
-    private(set) lazy var catalogue: [AgentToolEntry] = {
+    /// The tools an agent is given, in the order `tools/list` gives them, with
+    /// where each comes from and what it does — what the Agent window's Tools
+    /// page lists.
+    private(set) lazy var catalogue: [AgentToolEntry] = listed()
+
+    private func listed() -> [AgentToolEntry] {
+        let given = Dictionary(access.tools(of: everyTool.map(\.tool)).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        return everyTool.compactMap { entry in
+            given[entry.tool.name].map { AgentToolEntry(tool: $0, group: entry.group, kind: entry.kind) }
+        }
+    }
+
+    /// Every tool this build has, whatever the account may use.
+    private lazy var everyTool: [AgentToolEntry] = {
         func entries(_ tools: [AgentTool], _ group: AgentToolGroup) -> [AgentToolEntry] {
             tools.map { tool in
                 AgentToolEntry(tool: tool, group: group,
@@ -275,6 +313,8 @@ final class AgentService {
 
     private var listener: UnixSocketListener?
     private var connections: [ObjectIdentifier: UnixSocketConnection] = [:]
+    /// What answers each of them.
+    private var served: [ObjectIdentifier: AgentConnection] = [:]
     /// The number the next connection gets in the log, from 1 each launch.
     private var nextConnectionNumber = 1
     /// The connections whose client has sent a message. A socket alone is
@@ -293,7 +333,10 @@ final class AgentService {
 
     init(desk: AgentDesk, defaults: UserDefaults = .standard,
          socketPath: String = AgentEndpoint.socketPath(),
-         modules: [any ToolModule.Type] = ToolRegistry.modules) {
+         modules: [any ToolModule.Type] = ToolRegistry.modules,
+         location: CodeAnalysisLocation? = nil) {
+        self.location = location
+        self.access = location?.agentAccess ?? .earlier
         self.desk = desk
         self.defaults = defaults
         self.socketPath = socketPath
@@ -326,6 +369,10 @@ final class AgentService {
         desk.background.memoryLimit = backgroundMemoryLimitMiB << 20
         // A survey runs the other tools; it finds them in the finished list.
         dumpTools.toolNamed = { [weak self] name in self?.server.tools.first { $0.name == name } }
+        if let location {
+            NotificationCenter.default.addObserver(self, selector: #selector(accessMayHaveChanged),
+                                                   name: CodeAnalysisLocation.agentAccessDidChange, object: location)
+        }
     }
 
     // MARK: - The switch
@@ -431,6 +478,7 @@ final class AgentService {
         listener = nil
         for socket in connections.values { socket.close() }
         connections.removeAll()
+        served.removeAll()
         clients.removeAll()
         activityEnd?.cancel()
         activityEnd = nil
@@ -461,6 +509,7 @@ final class AgentService {
                 self.changed()
             }
         })
+        served[key] = connection
         // One consumer, in order: the chunks of a stream must reach the
         // framer in the order they were read.
         let (chunks, feed) = AsyncStream<Data>.makeStream()
@@ -472,6 +521,7 @@ final class AgentService {
             feed.finish()
             Task { @MainActor in
                 self?.connections[key] = nil
+                self?.served[key] = nil
                 self?.clients.remove(key)
                 self?.changed()
             }

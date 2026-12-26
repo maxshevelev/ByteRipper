@@ -18,10 +18,16 @@ public actor StoreMirror {
     private var storeID: String?
     private var epoch: String?
     private var seq = 0
+    /// Told the server's word on what an agent may be given
+    /// (`ServedStoreProtocol.AgentTools`) as each answer brings it, before
+    /// anything is copied; nil from a server that predates it.
+    private let agentTools: @Sendable (String?) async -> Void
 
     /// - Parameter mirrorsRoot: the folder holding one mirror per served
     ///   store; `CodeAnalysisPaths.mirrorsRoot` for the app.
-    public init(remote: RemoteStore, mirrorsRoot: URL) {
+    public init(remote: RemoteStore, mirrorsRoot: URL,
+                agentTools: @escaping @Sendable (String?) async -> Void = { _ in }) {
+        self.agentTools = agentTools
         self.remote = remote
         self.mirrorsRoot = mirrorsRoot
     }
@@ -35,6 +41,7 @@ public actor StoreMirror {
     @discardableResult
     public func connect() async throws -> ContentStore {
         let hello = try await remote.hello()
+        await agentTools(hello.agentTools)
         let store = try open(hello.store)
         try await syncAll(into: store)
         epoch = hello.epoch
@@ -64,6 +71,7 @@ public actor StoreMirror {
             return []
         }
         let changes = try await remote.changes(since: seq, epoch: epoch, wait: wait)
+        if let word = changes.agentTools { await agentTools(word) }
         guard changes.store == storeID else {
             // The server now serves another store: start over in its mirror.
             try await connect()
