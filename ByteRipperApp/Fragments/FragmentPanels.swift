@@ -95,6 +95,9 @@ import ToolModuleKit
     /// Along the top while a pane or a file is dragged: let go here, it opens
     /// in a tab of its own.
     let newTabStrip = NewTabDropStrip()
+    /// Over the whole tab while a panel is up: a file dragged in opens in a tab
+    /// of its own, wherever over the window it is let go (§4.3).
+    private(set) lazy var fileZone = AppTabDropZone { [weak self] urls in self?.tab?.openFilesInNewTab(urls) }
     /// Its height, 0 but while a drag is in flight.
     private var newTabStripHeight: NSLayoutConstraint?
     /// What the panels lie over.
@@ -149,6 +152,10 @@ import ToolModuleKit
         wireNewTabStrip()
         newTabStrip.translatesAutoresizingMaskIntoConstraints = false
         area.addSubview(newTabStrip)
+        fileZone.takesFiles = dock.expanded != nil
+        fileZone.frame = area.bounds
+        fileZone.autoresizingMask = [.width, .height]
+        area.addSubview(fileZone)
         let newTabHeight = newTabStrip.heightAnchor.constraint(equalToConstant: 0)
         newTabStripHeight = newTabHeight
         NSLayoutConstraint.activate([
@@ -961,6 +968,7 @@ import ToolModuleKit
         // last one has folded. A switch between two panels leaves it where it
         // is.
         let rising = risesFromBelow && transition.folding == nil
+        fileZone.takesFiles = dock.expanded != nil
         container.setScrim(dock.expanded != nil ? 1 : 0,
                            duration: animated ? (rising ? Self.riseDuration : span) : nil)
 

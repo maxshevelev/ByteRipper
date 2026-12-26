@@ -135,6 +135,47 @@ final class AppTabDropZoneTests: XCTestCase {
         }
     }
 
+    /// Over a dump the zone is there only while a panel is up, over all of the
+    /// tab, and the panes' own zones have the file again once it folds.
+    func testADumpTabHasTheZoneWhileAPanelIsUp() throws {
+        let dump = try tempFile([UInt8](repeating: 1, count: 256)), dropped = try tempFile([2])
+        defer { for url in [dump, dropped] { try? FileManager.default.removeItem(at: url) } }
+        let tab = MainViewController(), made = MainViewController()
+        tab.makeSiblingTab = { made }
+        let window = makeTestWindow(width: 900, height: 600)
+        window.contentViewController = tab
+        window.setContentSize(NSSize(width: 900, height: 600))
+        try tab.windowModel.pane1.open(url: dump)
+        tab.apply(mode: .singleFile)
+        window.layoutIfNeeded()
+        defer {
+            for pane in [tab.windowModel.pane1, made.windowModel.pane1] { pane.close() }
+            window.close()
+        }
+        let zone = tab.fragments.fileZone
+        XCTAssertFalse(zone.takesFiles)
+        XCTAssertTrue(zone.registeredDraggedTypes.isEmpty)
+
+        let id = try XCTUnwrap(tab.openFragment([1, 2, 3], named: "part", animated: false))
+        XCTAssertTrue(zone.takesFiles)
+        XCTAssertFalse(zone.registeredDraggedTypes.contains(.pane), "a pane goes to its own zones")
+        XCTAssertTrue(zone.superview?.subviews.last === zone, "over the panel and the strip")
+        XCTAssertEqual(zone.convert(zone.bounds, to: tab.view), tab.view.bounds)
+        let drag = FakeDraggingInfo(fileURLs: [dropped])
+        XCTAssertEqual(zone.draggingEntered(drag), .copy)
+        XCTAssertTrue(zone.isShownForTesting)
+        XCTAssertTrue(zone.performDragOperation(drag))
+        XCTAssertEqual(made.windowModel.pane1.document?.identity, FileIdentity(url: dropped))
+        XCTAssertEqual(tab.windowModel.pane1.document?.identity, FileIdentity(url: dump), "the tab is left as it was")
+
+        tab.fragments.collapse(animated: false)
+        XCTAssertFalse(zone.takesFiles)
+        tab.fragments.expand(id, animated: false)
+        XCTAssertTrue(zone.takesFiles)
+        tab.closeFragment(id)
+        XCTAssertFalse(zone.takesFiles)
+    }
+
     /// A new window in which nothing opened goes beside another dump tab and
     /// stays when it is the only one.
     func testAnEmptyNewWindowStaysOnlyWhenItIsTheLast() throws {

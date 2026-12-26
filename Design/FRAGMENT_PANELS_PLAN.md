@@ -141,10 +141,13 @@ them into two lists, which the plan owes before any of it is written:
   - the tool-module commands, showing the minimap and its mode.
 - **Stay with the window's panes, whatever is up**: New File, File ▸ Open, Open
   Recent, Compare With and the open placement rules (§4.1 — a file opens into a
-  *pane*, never into a fragment panel), drag-and-drop of files, Append File,
+  *pane*, never into a fragment panel), Append File,
   Insert File at Start, Duplicate, Copy to Other Pane, Swap Panels, the panes'
   layout, the comparison itself with Next and Previous Difference and Same
   Block, Close Pane, the New Tab strip.
+- **Files dragged in** while a panel is up: one New Tab zone over the whole
+  window (`REQUIREMENTS.md`, §4.3). With every panel folded, the panes' own
+  zones.
 - **Neither, being the window's or the app's**: New Tab, Close Window, zoom, the
   word size, Annotations. A command of a context menu acts on the pane the menu
   was opened over.

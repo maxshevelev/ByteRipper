@@ -2,10 +2,13 @@ import Cocoa
 import Localization
 
 /// The one drop zone of a tab that holds no dump — Agent, Annotations, Intel
-/// CPUID Lookup, Analysis Server: while a file is over the tab the zone covers
+/// CPUID Lookup, Analysis Server — and of any tab while a dock panel is up: while a file is over the tab the zone covers
 /// all of it, and the drop opens the file in a new tab, which becomes the
 /// active one. Two files open side by side, as on every New Tab zone
 /// (`MainViewController.openInNewTab`, §4.3).
+///
+/// The dock's own is there only while a panel is up (`takesFiles`): the panes
+/// under the panel are out of reach, so a file has nowhere else to go.
 ///
 /// It lies over the tab's whole content and takes files alone: a pane being
 /// dragged goes past it to the strip and the panels below, and so does the
@@ -15,6 +18,20 @@ final class AppTabDropZone: NSView {
     /// Fired with the files let go on the zone.
     var onDropFiles: ([URL]) -> Void
     private let target = DropTargetView(title: L("Open in New Tab"))
+
+    /// Whether the zone is there at all for a drag. Off, a file goes to the
+    /// zones below: AppKit asks only views registered for what is dragged.
+    var takesFiles = true {
+        didSet {
+            guard takesFiles != oldValue else { return }
+            if takesFiles {
+                registerForDraggedTypes([.fileURL, .fileNames])
+            } else {
+                unregisterDraggedTypes()
+                setShown(false)
+            }
+        }
+    }
 
     /// Puts the zone over all that `window` shows. Called once its content is
     /// in place: a view added to the content after it would lie above it.

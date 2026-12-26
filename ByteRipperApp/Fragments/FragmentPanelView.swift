@@ -368,6 +368,10 @@ final class FragmentPanelHost: NSView {
     /// underneath, which is the one thing about them that still worked while
     /// they were covered.
     ///
+    /// For files the dock's New Tab zone stands before this one while a panel is
+    /// up (`FragmentPanels.fileZone`); this one still refuses them until a
+    /// folding panel has landed, and panes throughout.
+    ///
     /// Registered only while a panel is up, because refusing is all this can do:
     /// a destination cannot hand the drag back to whatever is beneath it, so an
     /// empty wall that stayed registered would be a window that never takes a

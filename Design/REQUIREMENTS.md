@@ -184,7 +184,8 @@ Drop in empty mode:
   not keep the other from opening.
 
 Drop on a New Tab zone — the strip over a dump, or the one zone of a tab that
-holds no dump (Agent, Annotations, Intel CPUID Lookup, Analysis Server):
+holds no dump (Agent, Annotations, Intel CPUID Lookup, Analysis Server) and of
+any tab while a dock panel is up over it:
 
 - the files open in one new tab, placed as in empty mode, and that tab becomes
   the active one; files dropped on the app's icon are placed the same way, in a
