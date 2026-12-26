@@ -1,0 +1,420 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "Файл с первого чипа, 8 МБ",
+     "say": "Бывает, что биос записан на два чипа. Тогда дамп состоит из двух файлов: на восемь и на шестнадцать мегабайт."
+    },
+    {
+     "at": 4.9,
+     "hold": 5.5,
+     "pause": 0.5,
+     "text": "Инструменты ▸ Структура UEFI",
+     "say": "Откроем файл первого чипа и посмотрим его устройство: меню «Инструменты», пункт «Структура уйефи»."
+    },
+    {
+     "at": 7.5,
+     "hold": 9.8,
+     "pause": 0.8,
+     "text": "Дескриптор и ME-регион. BIOS-региона здесь нет",
+     "say": "В этом файле только дескриптор и эм-йе-регион. Биос-регион записан на втором чипе.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Файл ▸ Дописать файл в конец…",
+     "say": "Второй файл дописываем в конец первого: меню «Файл», пункт «Дописать файл в конец»."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.0,
+     "pause": 0.5,
+     "text": "Один образ: 24 МБ",
+     "say": "Получился один образ на двадцать четыре мегабайта."
+    },
+    {
+     "at": 10.2,
+     "hold": 11.2,
+     "pause": 0.5,
+     "text": "С адреса 0x800000 – содержимое второго чипа",
+     "say": "С адреса восемь мегабайт начинается содержимое второго чипа."
+    },
+    {
+     "at": 14.8,
+     "hold": 14.8,
+     "pause": 0.5,
+     "text": "В дампе у каждого сегмента свой цвет",
+     "say": "В дампе у каждого сегмента свой цвет."
+    },
+    {
+     "at": 18.7,
+     "hold": 19.9,
+     "pause": 0.5,
+     "text": "На миникарте сегменты – цветные полосы справа",
+     "say": "На миникарте сегменты показаны цветными полосами справа."
+    },
+    {
+     "at": 24.2,
+     "hold": 24.2,
+     "pause": 0.5,
+     "text": "Под курсором полоса подсвечивается: первый чип, 8 МБ",
+     "say": "Под указателем мыши полоса подсвечивается. Это первый чип, восемь мегабайт."
+    },
+    {
+     "at": 29.8,
+     "hold": 29.8,
+     "pause": 0.8,
+     "text": "Второй чип: диапазон адресов, размер и имя файла",
+     "say": "А это второй чип: диапазон адресов, размер и имя файла."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Сегменты ▸ Сегменты…",
+     "say": "Программа помнит, из какого файла взяты байты. Список открывается в меню «Сегменты»."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.0,
+     "pause": 0.8,
+     "text": "S0 и S1: адрес, размер и исходный файл",
+     "say": "Сегменты эс-ноль и эс-один: у каждого свой адрес, размер и исходный файл."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Инструменты ▸ Структура UEFI",
+     "say": "Теперь образ можно править целиком. Снова откроем структуру уйефи."
+    },
+    {
+     "at": 5.1,
+     "hold": 6.5,
+     "pause": 0.5,
+     "text": "Теперь в дереве есть и BIOS-регион",
+     "say": "В дереве появился и биос-регион."
+    },
+    {
+     "at": 10.6,
+     "hold": 11.5,
+     "pause": 0.5,
+     "text": "Инструменты ▸ Таблица FIT",
+     "say": "Откроем таблицу фит в том же меню."
+    },
+    {
+     "at": 13.6,
+     "hold": 14.9,
+     "pause": 0.5,
+     "text": "Микрокод 806D1: ревизия 44, 2022 год",
+     "say": "Здесь микрокод восемь-ноль-шесть-дээ-одиин, ревизия сорок четыре, две тысячи двадцать второго года."
+    },
+    {
+     "at": 19.8,
+     "hold": 20.5,
+     "pause": 0.5,
+     "text": "Правый клик ▸ Заменить микрокод",
+     "say": "Правый клик по строке, пункт «Заменить микрокод»."
+    },
+    {
+     "at": 22.8,
+     "hold": 24.1,
+     "pause": 0.5,
+     "text": "В каталоге есть ревизия 58, 2025 год",
+     "say": "В каталоге есть ревизия пятьдесят восемь, две тысячи двадцать пятого года."
+    },
+    {
+     "at": 28.3,
+     "hold": 29.7,
+     "pause": 0.5,
+     "text": "Микрокод заменён, и в резервной копии Top Swap тоже",
+     "say": "Микрокод заменён, а вместе с ним и его резервная копия в области топ своп."
+    },
+    {
+     "at": 34.8,
+     "hold": 36.0,
+     "pause": 0.5,
+     "text": "В таблице FIT – ревизия 58",
+     "say": "В таблице фит теперь ревизия пятьдесят восемь."
+    },
+    {
+     "at": 39.6,
+     "hold": 40.6,
+     "pause": 0.8,
+     "text": "Изменения отмечены красным, все они на втором чипе",
+     "say": "Изменения отмечены красным, и все они на втором чипе."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Сегменты ▸ Сегменты…",
+     "say": "Осталось получить файл для каждого чипа. Снова откроем список сегментов."
+    },
+    {
+     "at": 5.1,
+     "hold": 6.5,
+     "pause": 0.5,
+     "text": "Изменён только сегмент S1: первый чип прошивать не нужно",
+     "say": "Изменён только сегмент эс-один, значит, прошить нужно лишь второй чип."
+    },
+    {
+     "at": 10.9,
+     "hold": 11.2,
+     "pause": 0.5,
+     "text": "Сохранить всё отдельными файлами…",
+     "say": "Кнопка «Сохранить всё отдельными файлами» записывает каждый сегмент в отдельный файл."
+    },
+    {
+     "at": 13.1,
+     "hold": 14.2,
+     "pause": 0.5,
+     "text": "Два файла: 8 и 16 МБ",
+     "say": "Получаются два файла: на восемь и на шестнадцать мегабайт."
+    },
+    {
+     "at": 19.1,
+     "hold": 19.1,
+     "pause": 0.8,
+     "text": "Файлы сохранены, по одному на каждый чип",
+     "say": "Для каждого чипа сохранён свой файл."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Объединяет файлы двух чипов, правит образ целиком и сохраняет файл для каждого чипа. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "The file from the first chip, 8 MB",
+     "say": "Sometimes the BIOS is stored on two chips. The dump then comes as two files, of eight and sixteen megabytes."
+    },
+    {
+     "at": 4.9,
+     "hold": 5.5,
+     "pause": 0.5,
+     "text": "Tools ▸ UEFI Structure",
+     "say": "We open the first chip's file and look at its structure: the Tools menu, UEFI Structure."
+    },
+    {
+     "at": 7.5,
+     "hold": 9.8,
+     "pause": 0.8,
+     "text": "The descriptor and the ME region. No BIOS region here",
+     "say": "This file holds only the descriptor and the M-E region. The BIOS region is on the second chip."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "File ▸ Append File…",
+     "say": "We append the second file to the first: the File menu, Append File."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.0,
+     "pause": 0.5,
+     "text": "One image of 24 MB",
+     "say": "The result is one image of twenty-four megabytes."
+    },
+    {
+     "at": 10.2,
+     "hold": 11.2,
+     "pause": 0.5,
+     "text": "From 0x800000 on: the contents of the second chip",
+     "say": "From the eight-megabyte mark on, the image holds the contents of the second chip."
+    },
+    {
+     "at": 14.8,
+     "hold": 14.8,
+     "pause": 0.5,
+     "text": "In the dump each segment has its own colour",
+     "say": "In the dump each segment has its own colour."
+    },
+    {
+     "at": 18.7,
+     "hold": 19.9,
+     "pause": 0.5,
+     "text": "On the minimap, segments are the coloured bars on the right",
+     "say": "On the minimap, the segments are the coloured bars on the right."
+    },
+    {
+     "at": 24.2,
+     "hold": 24.2,
+     "pause": 0.5,
+     "text": "Point at a bar and it lights up: the first chip, 8 MB",
+     "say": "A bar lights up under the pointer. This is the first chip, eight megabytes."
+    },
+    {
+     "at": 29.8,
+     "hold": 29.8,
+     "pause": 0.8,
+     "text": "The second chip: its address range, size and file name",
+     "say": "And this is the second chip: its address range, its size and its file name."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Segments ▸ Segments…",
+     "say": "The program remembers which file the bytes came from. The list is in the Segments menu."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.0,
+     "pause": 0.8,
+     "text": "S0 and S1: the address, the size and the source file",
+     "say": "Segments S zero and S one: each has its address, its size and its source file."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Tools ▸ UEFI Structure",
+     "say": "Now the image can be edited as a whole. We open the UEFI Structure again."
+    },
+    {
+     "at": 5.1,
+     "hold": 6.5,
+     "pause": 0.5,
+     "text": "Now the tree has the BIOS region too",
+     "say": "The tree now has the BIOS region as well."
+    },
+    {
+     "at": 10.6,
+     "hold": 11.5,
+     "pause": 0.5,
+     "text": "Tools ▸ FIT Table",
+     "say": "Next we open FIT Table from the same menu."
+    },
+    {
+     "at": 13.6,
+     "hold": 14.9,
+     "pause": 0.5,
+     "text": "Microcode 806D1: revision 44, from 2022",
+     "say": "Here is microcode eight zero six D one, revision forty-four, from twenty twenty-two."
+    },
+    {
+     "at": 19.8,
+     "hold": 20.5,
+     "pause": 0.5,
+     "text": "Right-click ▸ Replace Microcode",
+     "say": "A right-click on the row, then Replace Microcode."
+    },
+    {
+     "at": 22.8,
+     "hold": 24.1,
+     "pause": 0.5,
+     "text": "The catalogue has revision 58, from 2025",
+     "say": "The catalogue has revision fifty-eight, from twenty twenty-five."
+    },
+    {
+     "at": 28.3,
+     "hold": 29.7,
+     "pause": 0.5,
+     "text": "The microcode is replaced, in the Top Swap backup too",
+     "say": "The microcode is replaced, and so is its backup copy in the Top Swap area."
+    },
+    {
+     "at": 34.8,
+     "hold": 36.0,
+     "pause": 0.5,
+     "text": "Revision 58 is in the FIT table",
+     "say": "The FIT table now shows revision fifty-eight."
+    },
+    {
+     "at": 39.6,
+     "hold": 40.6,
+     "pause": 0.8,
+     "text": "The changes are red, all on the second chip",
+     "say": "The changes are marked in red, and all of them are on the second chip."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.0,
+     "pause": 0.5,
+     "text": "Segments ▸ Segments…",
+     "say": "What is left is a file for each chip. We open the list of segments again."
+    },
+    {
+     "at": 5.1,
+     "hold": 6.5,
+     "pause": 0.5,
+     "text": "Only S1 has changed: the first chip needs no flashing",
+     "say": "Only segment S one has changed, so only the second chip needs flashing."
+    },
+    {
+     "at": 10.9,
+     "hold": 11.2,
+     "pause": 0.5,
+     "text": "Save All as Separate Files…",
+     "say": "The Save All as Separate Files button writes each segment to a file of its own."
+    },
+    {
+     "at": 13.1,
+     "hold": 14.2,
+     "pause": 0.5,
+     "text": "Two files, 8 and 16 MB",
+     "say": "The result is two files, of eight and sixteen megabytes."
+    },
+    {
+     "at": 19.1,
+     "hold": 19.1,
+     "pause": 0.8,
+     "text": "The files are saved, one for each chip",
+     "say": "The files are saved, one for each chip."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "say": "It joins the files of two chips, edits the image as a whole and saves a file for each chip. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}
