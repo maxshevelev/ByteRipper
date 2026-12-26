@@ -533,7 +533,7 @@
 "files were" = "файла";
 "Fill %1$@" = "Залить %1$@";
 "Fill FF" = "Залить FF";
-"Filled %1$@ with FF. ⌘Z takes it back." = "%1$@ залита значением FF. ⌘Z отменяет действие.";
+"Filled %1$@ with FF. The change can be undone." = "%1$@ залита значением FF. Изменение можно отменить.";
 "FIT Table" = "Таблица FIT";
 "FIT at %1$@" = "FIT по адресу %1$@";
 "FIT pointer" = "Указатель FIT";
@@ -1217,7 +1217,6 @@
 "“%1$@” is open read-only, so nothing can be written into it." = "«%1$@» открыт только для чтения, записать в него ничего нельзя.";
 "“%1$@” is read-only" = "«%1$@» доступен только для чтения";
 "%1$@ in “%2$@” takes it back." = "%1$@ в «%2$@» отменяет запись.";
-"⌘Z takes it back." = "⌘Z отменяет.";
 "%1$@ (%2$@ series)" = "%1$@ (серия %2$@)";
 "%1$@, assumed" = "%1$@, предположительно";
 "Flash chip sizes" = "Объём чипов памяти";

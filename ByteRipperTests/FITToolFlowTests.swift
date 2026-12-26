@@ -745,7 +745,7 @@ final class FITToolFlowTests: XCTestCase {
         XCTAssertEqual(controller.lastAlertOutcome, .success, "wearing the green check")
         let message = try XCTUnwrap(controller.lastAlertMessage)
         XCTAssertTrue(message.contains("Added CPUID 906EA at 0x2100"), message)
-        XCTAssertTrue(message.hasSuffix("⌘Z takes it back."), message)
+        XCTAssertTrue(message.hasSuffix("The change can be undone."), message)
         XCTAssertTrue(pumpUntil(5) {
             !(controller.presentedViewControllers ?? []).contains { $0 is BlockingOperationSheet }
         }, "the progress sheet closes when the operation ends")

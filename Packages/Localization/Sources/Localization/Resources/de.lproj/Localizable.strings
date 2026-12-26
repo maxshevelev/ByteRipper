@@ -533,7 +533,7 @@
 "files were" = "Dateien wurden";
 "Fill %1$@" = "%1$@ füllen";
 "Fill FF" = "Mit FF füllen";
-"Filled %1$@ with FF. ⌘Z takes it back." = "%1$@ mit FF gefüllt. ⌘Z nimmt es zurück.";
+"Filled %1$@ with FF. The change can be undone." = "%1$@ mit FF gefüllt. Die Änderung kann rückgängig gemacht werden.";
 "FIT Table" = "FIT-Tabelle";
 "FIT at %1$@" = "FIT bei %1$@";
 "FIT pointer" = "FIT-Zeiger";
@@ -1217,7 +1217,6 @@
 "“%1$@” is open read-only, so nothing can be written into it." = "„%1$@“ ist schreibgeschützt geöffnet; es lässt sich nichts hineinschreiben.";
 "“%1$@” is read-only" = "„%1$@“ ist schreibgeschützt";
 "%1$@ in “%2$@” takes it back." = "%1$@ in „%2$@“ nimmt es zurück.";
-"⌘Z takes it back." = "⌘Z macht es rückgängig.";
 "%1$@ (%2$@ series)" = "%1$@ (Serie %2$@)";
 "%1$@, assumed" = "%1$@, vermutet";
 "Flash chip sizes" = "Größe der Flash-Chips";

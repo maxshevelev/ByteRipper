@@ -127,7 +127,7 @@ public enum ZoneSketchModule: ToolModule {
         guard let transaction = model.fillFocused(with: 0xFF) else { return }
         do {
             try host.apply(transaction)
-            controller.say(L("Filled %1$@ with FF. ⌘Z takes it back.",
+            controller.say(L("Filled %1$@ with FF. The change can be undone.",
                              model.focused?.name ?? L("the zone")))
         } catch {
             controller.say(L("Could not write: %1$@", error))

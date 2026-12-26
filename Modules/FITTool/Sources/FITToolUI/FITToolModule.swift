@@ -908,7 +908,7 @@ struct FITParkedState: PersistableToolSessionState {
     private func apply(_ transaction: ToolTransaction, title: String, note: String, couldNot: String) {
         do {
             try host.apply(transaction)
-            host.report(title: title, message: note + " " + L("⌘Z takes it back."), isProblem: false)
+            host.report(title: title, message: note + " " + L("The change can be undone."), isProblem: false)
         } catch {
             refuse(couldNot, L("Could not write: %1$@", error))
         }
@@ -1074,7 +1074,7 @@ struct FITParkedState: PersistableToolSessionState {
             noticeAnswersTheUser = true
             controller.say((transaction.writes.count > 1
                 ? L("Checksum written, in the Top Swap backup's table too.")
-                : L("Checksum written.")) + " " + L("⌘Z takes it back."))
+                : L("Checksum written.")) + " " + L("The change can be undone."))
         } catch {
             fail(L("Could not write: %1$@", error))
         }

@@ -2089,7 +2089,7 @@ private struct ChecksumPass: Sendable {
             do {
                 try self.host.apply(transaction)
                 self.noticeAnswersTheUser = true
-                self.controller.say(L("Checksum written.") + " " + L("⌘Z takes it back."))
+                self.controller.say(L("Checksum written.") + " " + L("The change can be undone."))
             } catch {
                 self.fail(L("Could not write: %1$@", error))
             }
@@ -2705,7 +2705,7 @@ private struct ChecksumPass: Sendable {
             try host.apply(transaction)
             host.report(
                 title: L("Written from the update file"),
-                message: L("%1$@ bytes written in %2$@ parts.", bytes, chosen.count) + " " + L("⌘Z takes it back."),
+                message: L("%1$@ bytes written in %2$@ parts.", bytes, chosen.count) + " " + L("The change can be undone."),
                 isProblem: false
             )
         } catch {
