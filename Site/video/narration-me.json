@@ -1,0 +1,412 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Что проверить в ME-регионе",
+     "say": "Эм-йе-регион – отдельная часть прошивки интел, от которой зависит, запустится ли плата. Байт-риппер показывает главное о нём в одной сводке.",
+     "fix": [
+      [
+       "Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "Эм-й+е"
+      ],
+      [
+       "з\\+?а\\+?п\\+?у\\+?с\\+?т\\+?и\\+?т\\+?с\\+?я(?!\\+)",
+       "запу+стится"
+      ]
+     ]
+    },
+    {
+     "at": 0.2,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "Дамп BIOS с ME-регионом, ASUS G614J",
+     "say": "Откроем дамп биоса с эм-йе-регионом. Это ноутбук асус.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 3.8,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Инструменты ▸ ME Analyzer",
+     "say": "Анализатор открывается в меню «Инструменты», пункт «Эм-йе аналайзер».",
+     "fix": [
+      [
+       "Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "Эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 6.8,
+     "hold": 7.2,
+     "pause": 0.5,
+     "text": "Сводка поддерживает ME 2–10, CSME 11–21, TXE и SPS",
+     "say": "Программа читает все поколения: эм-йе со второго по десятое, си-эс-эм-йе с одиннадцатого по двадцать-первое, ти-икс-и и эс-пи-эс.",
+     "fix": [
+      [
+       "с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "си-эс-эм-й+е"
+      ],
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ],
+      [
+       "т\\+?и\\+?\\-\\+?и\\+?к\\+?с\\+?\\-\\+?и(?!\\+)",
+       "ти-икс-+и"
+      ],
+      [
+       "э\\+?с\\+?\\-\\+?п\\+?и\\+?\\-\\+?э\\+?с(?!\\+)",
+       "эс-пи-+эс"
+      ]
+     ]
+    },
+    {
+     "at": 12.6,
+     "hold": 13.0,
+     "pause": 0.5,
+     "text": "Семейство и версия прошивки: CSME 16.1",
+     "say": "Первая строка – семейство и версия прошивки. Здесь си-эс-эм-йе шестнадцать точка один.",
+     "fix": [
+      [
+       "с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "си-эс-эм-й+е"
+      ],
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 17.6,
+     "hold": 18.0,
+     "pause": 0.5,
+     "text": "Initialized: регион снят с платы, которая уже запускалась",
+     "say": "Состояние «Инишиалайзд» говорит о том, что регион снят с платы, которая уже работала."
+    },
+    {
+     "at": 23.2,
+     "hold": 23.4,
+     "pause": 0.5,
+     "text": "EOM: Manufacturing закроется при первом включении, по правам дескриптора",
+     "say": "Строка и-о-ээм показывает, что режим производства закроется при первом включении: так решают права доступа в дескрипторе."
+    },
+    {
+     "at": 29.8,
+     "hold": 30.0,
+     "pause": 0.5,
+     "text": "Профиль Boot Guard, под который собран образ: 5 – FVME",
+     "say": "Дальше профиль бут гард, под который собран образ. Здесь это пятый профиль, эф ви эм йе."
+    },
+    {
+     "at": 36.4,
+     "hold": 36.6,
+     "pause": 0.8,
+     "text": "RPMC включён: чип SPI-Flash привязывается к чипсету",
+     "say": "И последняя строка: эр пи эм си включён, значит, платформа привязывает чип флеш-памяти к чипсету."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "Configured: чистый ME-регион (Clean ME)",
+     "say": "Теперь сравним одну и ту же плату до первого включения и после него. Состояние «Кон-фигурд» – это чистый эм-йе-регион.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 7.0,
+     "hold": 7.6,
+     "pause": 0.5,
+     "text": "Настройки производителя заданы, ME в нём ещё не запускался",
+     "say": "Настройки производителя уже заданы, а сам эм-йе в этом регионе ещё ни разу не работал.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 13.4,
+     "hold": 14.6,
+     "pause": 0.5,
+     "text": "В конфигурации одна колонка, FITC: настройки производителя",
+     "say": "На вкладке «Конфигурация» одна колонка, фит си. В ней настройки производителя."
+    },
+    {
+     "at": 22.2,
+     "hold": 23.6,
+     "pause": 0.5,
+     "text": "Дамп той же платы после включения: Initialized",
+     "say": "А это дамп той же платы после включения. Состояние сменилось на «Инишиалайзд»."
+    },
+    {
+     "at": 30.6,
+     "hold": 31.6,
+     "pause": 0.5,
+     "text": "Появилась колонка MFS: ME запустился и инициализировал свои данные",
+     "say": "Появилась колонка эм-эф-эс: эм-йе запустился и записал свои данные.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 36.0,
+     "hold": 36.0,
+     "pause": 0.8,
+     "text": "На другую плату такой регион не переносят, даже той же модели",
+     "say": "Такой регион принадлежит своей плате. Другой плате, даже той же модели, нужен только чистый регион."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "FITC: настройки производителя, заданные при сборке образа",
+     "say": "Разберём конфигурацию подробнее. Колонка фит си – это настройки производителя, заданные при сборке образа."
+    },
+    {
+     "at": 5.8,
+     "hold": 6.0,
+     "pause": 0.5,
+     "text": "MFS: те же настройки в файловой системе ME",
+     "say": "Колонка эм-эф-эс – те же настройки в файловой системе эм-йе.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 11.6,
+     "hold": 12.0,
+     "pause": 0.5,
+     "text": "Расхождение выделено полужирным: EOM в FITC – No, в MFS – Yes",
+     "say": "Расхождение выделено полужирным. Здесь и-о-ээм в фит си выключен, а в эм-эф-эс включён."
+    },
+    {
+     "at": 18.0,
+     "hold": 19.2,
+     "pause": 0.5,
+     "text": "Значок (i) рядом с параметром открывает его описание",
+     "say": "Значок рядом с параметром открывает его описание."
+    },
+    {
+     "at": 25.6,
+     "hold": 27.2,
+     "pause": 0.8,
+     "text": "Конфигурация читается для CSME 11–16 и 18",
+     "say": "Конфигурацию программа читает для си-эс-эм-йе с одиннадцатого по шестнадцатое поколение и для восемнадцатого.",
+     "fix": [
+      [
+       "с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "си-эс-эм-й+е"
+      ],
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Показывает в эм-йе-регионе версию, состояние, и-о-ээм, бут гард, эр пи эм си и конфигурацию. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2,
+    "fix": [
+     [
+      "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+      "эм-й+е"
+     ]
+    ]
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "What to check in the ME region",
+     "say": "The M-E region is the part of Intel firmware that decides whether the board starts at all. Byte Ripper shows what matters in it in one summary."
+    },
+    {
+     "at": 0.2,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "A BIOS dump with an ME region, ASUS G614J",
+     "say": "We open a BIOS dump with an M-E region. It comes from an ASUS laptop."
+    },
+    {
+     "at": 3.8,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Tools ▸ ME Analyzer",
+     "say": "The analyzer is in the Tools menu: M-E Analyzer."
+    },
+    {
+     "at": 6.8,
+     "hold": 7.2,
+     "pause": 0.5,
+     "text": "The summary supports ME 2–10, CSME 11–21, TXE and SPS",
+     "say": "The program reads every generation: M-E two to ten, C-S-M-E eleven to twenty-one, T-X-E and S-P-S."
+    },
+    {
+     "at": 12.6,
+     "hold": 13.0,
+     "pause": 0.5,
+     "text": "The firmware family and version: CSME 16.1",
+     "say": "The first row is the firmware family and version. Here it is C-S-M-E sixteen point one."
+    },
+    {
+     "at": 17.6,
+     "hold": 18.0,
+     "pause": 0.5,
+     "text": "Initialized: the region comes from a board that has already run",
+     "say": "The state Initialized means the region was read from a board that has already run."
+    },
+    {
+     "at": 23.2,
+     "hold": 23.4,
+     "pause": 0.5,
+     "text": "EOM: Manufacturing will close on first boot, by the descriptor’s rights",
+     "say": "The E-O-M row shows that manufacturing mode will close at the first boot, as the descriptor's access rights decide."
+    },
+    {
+     "at": 29.8,
+     "hold": 30.0,
+     "pause": 0.5,
+     "text": "The Boot Guard profile the image is built for: 5 – FVME",
+     "say": "Next is the Boot Guard profile the image is built for. Here it is profile five, F-V-M-E."
+    },
+    {
+     "at": 36.4,
+     "hold": 36.6,
+     "pause": 0.8,
+     "text": "RPMC is enabled: the SPI flash chip gets bound to the chipset",
+     "say": "And the last row: R-P-M-C is enabled, so the platform binds the flash chip to the chipset."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "Configured: a Clean ME region",
+     "say": "Now we compare one board before and after its first boot. The state Configured is a clean M-E region."
+    },
+    {
+     "at": 7.0,
+     "hold": 7.6,
+     "pause": 0.5,
+     "text": "The OEM settings are in place, and the ME has not run in it yet",
+     "say": "The manufacturer's settings are in place, and the M-E has not yet run in this region."
+    },
+    {
+     "at": 13.4,
+     "hold": 14.6,
+     "pause": 0.5,
+     "text": "The configuration has one column, FITC: the OEM settings",
+     "say": "The configuration tab has one column, F-I-T-C, with the manufacturer's settings."
+    },
+    {
+     "at": 22.2,
+     "hold": 23.6,
+     "pause": 0.5,
+     "text": "A dump of the same board after it was powered on: Initialized",
+     "say": "And this is a dump of the same board after it was powered on. The state is now Initialized."
+    },
+    {
+     "at": 30.6,
+     "hold": 31.6,
+     "pause": 0.5,
+     "text": "An MFS column has appeared: the ME has run and initialized its data",
+     "say": "An M-F-S column has appeared: the M-E has run and written its own data."
+    },
+    {
+     "at": 36.0,
+     "hold": 36.0,
+     "pause": 0.8,
+     "text": "Such a region is not moved to another board, even of the same model",
+     "say": "Such a region belongs to its board. Another board, even of the same model, needs a clean region."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.5,
+     "text": "FITC: the OEM settings, as set when the image was built",
+     "say": "A closer look at the configuration. The F-I-T-C column holds the manufacturer's settings, as set when the image was built."
+    },
+    {
+     "at": 5.8,
+     "hold": 6.0,
+     "pause": 0.5,
+     "text": "MFS: the same settings in the ME file system",
+     "say": "The M-F-S column holds the same settings in the M-E file system."
+    },
+    {
+     "at": 11.6,
+     "hold": 12.0,
+     "pause": 0.5,
+     "text": "A difference is in bold: EOM is No in FITC, Yes in MFS",
+     "say": "A difference is shown in bold. Here E-O-M is off in F-I-T-C and on in M-F-S."
+    },
+    {
+     "at": 18.0,
+     "hold": 19.2,
+     "pause": 0.5,
+     "text": "The (i) icon beside a setting opens its description",
+     "say": "The icon beside a setting opens its description."
+    },
+    {
+     "at": 25.6,
+     "hold": 27.2,
+     "pause": 0.8,
+     "text": "The configuration is read for CSME 11–16 and 18",
+     "say": "The program reads the configuration for C-S-M-E eleven to sixteen, and eighteen."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "say": "It shows the version, state, E-O-M, Boot Guard, R-P-M-C and configuration of the M-E region. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}
