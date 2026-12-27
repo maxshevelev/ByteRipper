@@ -1,0 +1,578 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 1.1,
+     "pause": 0.4,
+     "text": "Дамп с платы, BIOS 1.17",
+     "say": "Плата ноутбука эйсер нитро пять не стартует. Разберём её дамп вместе с искусственным интеллектом."
+    },
+    {
+     "at": 1.4,
+     "hold": 3.6,
+     "pause": 0.5,
+     "text": "Дамп с платы, BIOS 1.17",
+     "say": "Слева открыт дамп с этой платы. Версия биоса – один семнадцать."
+    },
+    {
+     "at": 4.4,
+     "hold": 7.3,
+     "pause": 0.5,
+     "text": "Чистый BIOS производителя 1.20, без данных платы",
+     "say": "Справа чистый биос производителя, версия один двадцать. Данных платы в нём нет: их место пустое."
+    },
+    {
+     "at": 7.9,
+     "hold": 10.7,
+     "pause": 0.5,
+     "text": "Кнопка «Агент» открывает журнал запросов",
+     "say": "Кнопка «Агент» открывает журнал запросов."
+    },
+    {
+     "at": 11.2,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "Слева программа агента",
+     "say": "Слева работает программа агента. В этом ролике это клод код."
+    },
+    {
+     "at": 14.5,
+     "hold": 17.4,
+     "pause": 0.8,
+     "text": "Справа его запросы к ByteRipper",
+     "say": "Справа видны его запросы к байт-рипперу."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.1,
+     "pause": 0.5,
+     "text": "Плата не стартует, что не так с дампом?",
+     "say": "Задачу пишем обычными словами. Плата не стартует. Что не так с её дампом?"
+    },
+    {
+     "at": 6.2,
+     "hold": 12.3,
+     "pause": 0.8,
+     "text": "Рядом чистый BIOS. Что можно исправить?",
+     "say": "Рядом открыт чистый биос. Что можно исправить?"
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.9,
+     "pause": 0.5,
+     "text": "Агент читает оба дампа через ByteRipper",
+     "say": "Агент читает оба дампа через байт-риппер. Это запись настоящего сеанса, только ожидание сокращено."
+    },
+    {
+     "at": 4,
+     "hold": 9.2,
+     "pause": 0.5,
+     "text": "В журнале каждый запрос: инструмент, аргументы, ответ",
+     "say": "В журнале виден каждый запрос: инструмент, аргументы и ответ."
+    },
+    {
+     "at": 9.4,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "Структура UEFI, ME, NVRAM, DMI, таблица FIT",
+     "say": "Агент проверяет структуру уйефи, эм-йе-регион, переменные, данные платы и таблицу фит.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 14.2,
+     "hold": 25.5,
+     "pause": 0.8,
+     "text": "По ходу работы агент пишет, что нашёл",
+     "say": "По ходу работы агент пишет, что он нашёл."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "В основной части BIOS стёрт блок 64 КБ",
+     "say": "Вот его ответ. В основной части биоса стёрт блок размером шестьдесят четыре килобайта."
+    },
+    {
+     "at": 7.1,
+     "hold": 15,
+     "pause": 0.5,
+     "text": "Тот же адрес в ByteRipper: слева FF, справа данные",
+     "say": "Посмотрим этот адрес в дампах. Слева весь блок пустой: одни байты эф-эф, стёртая память. А справа, в чистом файле, на его месте записаны данные."
+    },
+    {
+     "at": 15.6,
+     "hold": 22.8,
+     "pause": 0.8,
+     "text": "Сжатый том DXE не распаковывается, плата не загрузится",
+     "say": "Стёртый блок попал в сжатый том дэ-икс-е. Том больше не распаковывается, поэтому загрузка обрывается на раннем этапе.",
+     "fix": [
+      [
+       "д\\+?э[- ]\\+?икс-\\+?[её]",
+       "дэикс-+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.2,
+     "pause": 0.5,
+     "text": "ME той же версии, отличается только раздел данных",
+     "say": "Остальное в порядке. Версия эм-йе та же, отличается только раздел данных.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 6.4,
+     "hold": 12.8,
+     "pause": 0.8,
+     "text": "Серийные номера, UUID и NVRAM на месте",
+     "say": "Серийные номера, идентификатор платы и переменные на месте."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.4,
+     "pause": 0.5,
+     "text": "Версии BIOS разные: один этот блок переносить нельзя",
+     "say": "Версии биоса разные, поэтому вместе со стёртым блоком нужно перенести все области, которые зависят от версии."
+    },
+    {
+     "at": 6.7,
+     "hold": 12.2,
+     "pause": 0.5,
+     "text": "Из чистого BIOS нужны пять областей",
+     "say": "Агент нашёл пять таких областей."
+    },
+    {
+     "at": 12.7,
+     "hold": 18.2,
+     "pause": 0.5,
+     "text": "Данные платы останутся прежними",
+     "say": "Данные самой платы останутся прежними."
+    },
+    {
+     "at": 18.8,
+     "hold": 24.5,
+     "pause": 0.5,
+     "text": "Сначала считать чип ещё раз: возможна ошибка чтения",
+     "say": "Перед прошивкой он советует считать чип ещё раз. Возможно, это была ошибка чтения."
+    },
+    {
+     "at": 24.8,
+     "hold": 30.8,
+     "pause": 0.8,
+     "text": "Агент спрашивает, переносить ли",
+     "say": "И спрашивает, переносить ли эти пять областей."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.3,
+     "pause": 0.5,
+     "text": "Пользователь соглашается",
+     "say": "Мы соглашаемся."
+    },
+    {
+     "at": 6.5,
+     "hold": 18.4,
+     "pause": 0.5,
+     "text": "Агент переносит области и проверяет результат",
+     "say": "Агент переносит области и сам проверяет результат."
+    },
+    {
+     "at": 18.6,
+     "hold": 24.2,
+     "pause": 0.5,
+     "text": "Пять запросов на перенос, по одному на область",
+     "say": "В журнале видны пять запросов на перенос, по одному на каждую область."
+    },
+    {
+     "at": 24.4,
+     "hold": 28.8,
+     "pause": 0.8,
+     "text": "Том DXE, в котором был стёртый блок",
+     "say": "Среди них том дэ-икс-е, в котором был стёртый блок.",
+     "fix": [
+      [
+       "д\\+?э[- ]\\+?икс-\\+?[её]",
+       "дэ-икс-+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.9,
+     "pause": 0.5,
+     "text": "До ремонта: блок заполнен FF",
+     "say": "Сравним дамп платы до ремонта и после. До ремонта весь блок пустой: одни байты эф-эф, стёртая память."
+    },
+    {
+     "at": 7.1,
+     "hold": 15.4,
+     "pause": 0.5,
+     "text": "После: данные на месте, новые байты выделены красным",
+     "say": "После ремонта данные на месте. Новые байты выделены красным."
+    },
+    {
+     "at": 15.7,
+     "hold": 23.8,
+     "pause": 0.8,
+     "text": "Серийные номера и UUID платы не изменились",
+     "say": "Серийные номера и идентификатор платы остались прежними."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.4,
+     "pause": 0.5,
+     "text": "Том DXE снова распаковывается",
+     "say": "Агент подводит итог. Том дэ-икс-е, в котором был стёртый блок, снова распаковывается.",
+     "fix": [
+      [
+       "д\\+?э[- ]\\+?икс-\\+?[её]",
+       "дэикс-+е"
+      ]
+     ]
+    },
+    {
+     "at": 6.6,
+     "hold": 12.3,
+     "pause": 0.5,
+     "text": "BIOS теперь версии 1.20",
+     "say": "Версия биоса теперь один двадцать."
+    },
+    {
+     "at": 12.6,
+     "hold": 18.4,
+     "pause": 0.5,
+     "text": "От чистого BIOS отличаются только данные платы",
+     "say": "От чистого биоса дамп отличается только данными своей платы."
+    },
+    {
+     "at": 18.7,
+     "hold": 24.4,
+     "pause": 0.5,
+     "text": "Сохраняет файл сам пользователь",
+     "say": "Файл сохраняет сам пользователь. Агент советует дать ему новое имя, чтобы исходный дамп остался целым."
+    },
+    {
+     "at": 24.7,
+     "hold": 30.8,
+     "pause": 0.8,
+     "text": "Запустится ли плата, станет ясно после прошивки",
+     "say": "Запустится ли плата, покажет проверка после прошивки.",
+     "fix": [
+      [
+       "З\\+?а\\+?п\\+?у\\+?с\\+?т\\+?и\\+?т\\+?с\\+?я(?!\\+)",
+       "Зап+устится"
+      ]
+     ]
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Открывает дамп для агента: он ищет повреждения и предлагает ремонт, а решение остаётся за вами. Работа с агентом доступна в виндоус и мак-о-эс.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 1.1,
+     "pause": 0.4,
+     "text": "The dump from the board, BIOS 1.17",
+     "say": "An Acer Nitro five board does not start. We will work through its dump together with an A-I agent."
+    },
+    {
+     "at": 1.4,
+     "hold": 3.6,
+     "pause": 0.5,
+     "text": "The dump from the board, BIOS 1.17",
+     "say": "On the left is the dump from this board. The BIOS version is one seventeen."
+    },
+    {
+     "at": 4.4,
+     "hold": 7.3,
+     "pause": 0.5,
+     "text": "The manufacturer’s clean BIOS 1.20, without board data",
+     "say": "On the right is the manufacturer's clean BIOS, version one twenty, without any board data."
+    },
+    {
+     "at": 7.9,
+     "hold": 10.7,
+     "pause": 0.5,
+     "text": "The Agent button opens the request log",
+     "say": "The Agent button opens the request log."
+    },
+    {
+     "at": 11.2,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "On the left, the agent’s program",
+     "say": "On the left is the agent's program. In this film it is Claude Code."
+    },
+    {
+     "at": 14.5,
+     "hold": 17.4,
+     "pause": 0.8,
+     "text": "On the right, its requests to ByteRipper",
+     "say": "On the right are its requests to Byte Ripper."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.1,
+     "pause": 0.5,
+     "text": "The board won’t start: what is wrong with the dump?",
+     "say": "We write the task in plain words: the board won't start, what is wrong with the dump?"
+    },
+    {
+     "at": 6.2,
+     "hold": 12.3,
+     "pause": 0.8,
+     "text": "A clean BIOS is next to it. What can be fixed?",
+     "say": "A clean BIOS is open next to it. What can be fixed?"
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.9,
+     "pause": 0.5,
+     "text": "The agent reads both dumps through ByteRipper",
+     "say": "The agent reads both dumps through Byte Ripper. This is a recording of a real session, only the waiting is shortened."
+    },
+    {
+     "at": 4,
+     "hold": 9.2,
+     "pause": 0.5,
+     "text": "The log shows each request: tool, arguments, answer",
+     "say": "The log shows each request: the tool, the arguments and the answer."
+    },
+    {
+     "at": 9.4,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "The UEFI structure, ME, NVRAM, DMI, the FIT table",
+     "say": "The agent checks the UEFI structure, the M-E region, the variables, the board data and the FIT table."
+    },
+    {
+     "at": 14.2,
+     "hold": 25.5,
+     "pause": 0.8,
+     "text": "As it works, the agent writes what it has found",
+     "say": "As it works, the agent writes what it has found."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "A block of 64 KB is erased in the main part of the BIOS",
+     "say": "Here is its answer. A block of sixty-four kilobytes is erased in the main part of the BIOS."
+    },
+    {
+     "at": 7.1,
+     "hold": 15,
+     "pause": 0.5,
+     "text": "The same address: FF on the left, data on the right",
+     "say": "Let us look at this address in the dumps. On the left the block is filled with F-F bytes, and on the right, in the clean file, there is data."
+    },
+    {
+     "at": 15.6,
+     "hold": 22.8,
+     "pause": 0.8,
+     "text": "The DXE volume can’t be decompressed: the board won’t boot",
+     "say": "The erased block is inside the compressed D-X-E volume. The volume can no longer be decompressed, so the board stops early in the boot."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.2,
+     "pause": 0.5,
+     "text": "The ME code is identical, only its data area differs",
+     "say": "The rest is fine. The M-E version is the same, and only its data area differs."
+    },
+    {
+     "at": 6.4,
+     "hold": 12.8,
+     "pause": 0.8,
+     "text": "The serial numbers, the UUID and the NVRAM are in place",
+     "say": "The serial numbers, the board's identifier and the variables are in place."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.4,
+     "pause": 0.5,
+     "text": "The BIOS versions differ: the block alone can’t be copied",
+     "say": "The BIOS versions differ, so together with the erased block, every area that depends on the version has to be copied."
+    },
+    {
+     "at": 6.7,
+     "hold": 12.2,
+     "pause": 0.5,
+     "text": "Five areas are needed from the clean BIOS",
+     "say": "The agent found five such areas."
+    },
+    {
+     "at": 12.7,
+     "hold": 18.2,
+     "pause": 0.5,
+     "text": "The board’s own data stays as it was",
+     "say": "The board's own data stays as it was."
+    },
+    {
+     "at": 18.8,
+     "hold": 24.5,
+     "pause": 0.5,
+     "text": "Read the chip again first: it may be just a read error",
+     "say": "Before flashing, it advises reading the chip again: it may have been just a read error."
+    },
+    {
+     "at": 24.8,
+     "hold": 30.8,
+     "pause": 0.8,
+     "text": "The agent asks whether to go ahead",
+     "say": "And it asks whether to copy these five areas."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.3,
+     "pause": 0.5,
+     "text": "The user agrees",
+     "say": "We agree."
+    },
+    {
+     "at": 6.5,
+     "hold": 18.4,
+     "pause": 0.5,
+     "text": "The agent copies the areas and checks the result",
+     "say": "The agent copies the areas and checks the result itself."
+    },
+    {
+     "at": 18.6,
+     "hold": 24.2,
+     "pause": 0.5,
+     "text": "Five copy requests, one for each area",
+     "say": "The log shows five copy requests, one for each area."
+    },
+    {
+     "at": 24.4,
+     "hold": 28.8,
+     "pause": 0.8,
+     "text": "The DXE volume, which held the erased block",
+     "say": "Among them is the D-X-E volume, which held the erased block."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.9,
+     "pause": 0.5,
+     "text": "Before the repair: the block is filled with FF",
+     "say": "Let us compare the board's dump before the repair and after it. Before, the block is filled with F-F bytes."
+    },
+    {
+     "at": 7.1,
+     "hold": 15.4,
+     "pause": 0.5,
+     "text": "After: the data is in place, new bytes are red",
+     "say": "After the repair the data is in place. The new bytes are marked in red."
+    },
+    {
+     "at": 15.7,
+     "hold": 23.8,
+     "pause": 0.8,
+     "text": "The board’s serial numbers and UUID are unchanged",
+     "say": "The board's serial numbers and identifier are unchanged."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 6.4,
+     "pause": 0.5,
+     "text": "The DXE volume can be decompressed again",
+     "say": "The agent sums up. The D-X-E volume can be decompressed again."
+    },
+    {
+     "at": 6.6,
+     "hold": 12.3,
+     "pause": 0.5,
+     "text": "The BIOS is now version 1.20",
+     "say": "The BIOS version is now one twenty."
+    },
+    {
+     "at": 12.6,
+     "hold": 18.4,
+     "pause": 0.5,
+     "text": "Only the board’s own data differs from the clean BIOS",
+     "say": "The dump differs from the clean BIOS only in the data of its own board."
+    },
+    {
+     "at": 18.7,
+     "hold": 24.4,
+     "pause": 0.5,
+     "text": "Saving the file is left to the user",
+     "say": "You save the file yourself. The agent advises a new name, so that the original dump stays intact."
+    },
+    {
+     "at": 24.7,
+     "hold": 30.8,
+     "pause": 0.8,
+     "text": "Only flashing the chip will show whether the board starts",
+     "say": "Whether the board starts will be clear after flashing."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "say": "It gives an agent access to the dump: the agent looks for damage and proposes a repair, and the decision stays with you. Work with an agent is available on Windows and macOS.",
+    "pause": 2
+   }
+  ]
+ }
+}

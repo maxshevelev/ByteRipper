@@ -1,5 +1,5 @@
 // The film on the AI agent: a board that does not start, its dump beside a clean BIOS. The agent compares, reports, advises, asks, repairs the old dump with five areas of the clean one and shows them. The user writes two short lines, as people do. One real session for each language; the waiting is shortened.
-async function scenes(){const m=`agent/${L}/`,C=await J(m),all=[1,640,360],rep=[1.22,640,350],term=[1.75,330,345],log=[1.95,956,255],run=(p,N,t,d)=>Array.from({length:N},(_,i)=>[t+i*d,m+p+(i+1),1]),by=(b,x=30)=>[Math.min(1180,b[0]+b[2]+x),b[1]+b[3]+18];
+async function scenes(){const m=`agent/${L}/`,C=await J(m),all=[.98,640,360],rep=[1.22,640,350],term=[1.75,330,345],log=[1.95,956,255],run=(p,N,t,d)=>Array.from({length:N},(_,i)=>[t+i*d,m+p+(i+1),1]),by=(b,x=30)=>[Math.min(1180,b[0]+b[2]+x),b[1]+b[3]+18];
 const LEFT=[88,386,536,308],LEFT1=[526,386,336,308],DMI=[526,386,336,256],COPY=R?[651,229,610,63]:[651,204,610,63],ROW=[651,253,610,14];
 const Z=[
 {d:17.5,t:R?['Ремонт вместе с ИИ-агентом','Плата Acer Nitro 5 не стартует']:['Repair with an AI agent','An Acer Nitro 5 board does not start'],
