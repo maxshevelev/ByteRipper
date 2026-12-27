@@ -3,7 +3,7 @@
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, das dekompilierte C und die Bytes, auf die ein Befehl zeigt.
 
-**Mit Code öffnen** im Baum [[topic:tool-uefi|UEFI-Struktur]] öffnet ein Modul, für das der Speicher eine Analyse enthält. Links steht der Navigator, eine Seitenleiste mit dem Code des Moduls, oben die ausgewählte Funktion als ASM oder C, unten stehen die Bytes des Moduls. Der Bereich dient nur zum Lesen; Bytes werden im Dump bearbeitet.
+**Mit Code öffnen** im Baum [[topic:tool-uefi|UEFI-Struktur]] öffnet ein Modul, für das der Speicher eine Analyse enthält. Links steht der Navigator, eine Seitenleiste mit dem Code des Moduls; oben steht die ausgewählte Funktion als ASM oder C, unten stehen die Bytes des Moduls. Der Bereich dient nur zum Lesen; Bytes werden im Dump bearbeitet.
 
 Oben im Navigator stehen der Name des Moduls und die Revision seiner Analyse, zum Beispiel **(r14)**. Zu den Analysen und ihrem Speicherort siehe [[topic:code-analyses|Codeanalysen und der Analyseserver]].
 
