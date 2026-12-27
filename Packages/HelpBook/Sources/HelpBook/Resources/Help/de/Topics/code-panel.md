@@ -43,7 +43,7 @@ Was noch fehlt, steht im Hinweis unter dem Mauszeiger. Der schmale Streifen oben
 
 ## Code lesen
 
-**ASM** und **C** über dem Code schalten zwischen dem Listing und dem dekompilierten C um. Typen, Variablen und Konstanten gibt es nur als C. Die aktuelle Zeile ist mit einem Band markiert, das sich mit den Pfeiltasten bewegen lässt.
+**ASM** und **C** über dem Code schalten zwischen dem Assembler-Listing und dem dekompilierten C um. Typen, Variablen und Konstanten gibt es nur als C. Die aktuelle Zeile ist mit einem Band markiert, das sich mit den Pfeiltasten bewegen lässt.
 
 - Ein Klick auf einen Namen hebt alle Stellen hervor, an denen er vorkommt. **Bearbeiten ▸ Nächstes suchen** (**⌘G**) und **Bearbeiten ▸ Vorheriges suchen** (**⇧⌘G**) führen von Stelle zu Stelle, **Esc** hebt die Hervorhebung auf.
 - Ein Klick auf eine Konstante, einen Typ, ein Feld einer Struktur oder eine globale Variable öffnet außerdem eine Erläuterung: den Wert oder die Definition und die Bedeutung des Namens.
