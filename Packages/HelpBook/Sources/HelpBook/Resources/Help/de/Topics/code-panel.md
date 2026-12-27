@@ -1,4 +1,4 @@
-@source-sha a6d7f851047548786365ff62cd564ab0932d8be44b82bf57d3e8d69668e01520
+@source-sha a26d8e8eb17136daba6420caf7e8c23750136325be8465d0dd67806455fd6b9e
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, das dekompilierte C und die Bytes, auf die ein Befehl zeigt.
@@ -30,14 +30,16 @@ Drei Schaltflächen unten im Navigator legen die Ordnung von **Code** fest:
 
 ## Stand der Analyse
 
-Das Zeichen vor dem Namen einer Funktion zeigt, wie weit sie analysiert ist:
+Der Kreis neben dem Modulnamen zeigt, wie weit das Modul insgesamt analysiert ist: leer — nur automatisch analysiert, halb gefüllt — teilweise analysiert, gefüllt — vollständig analysiert.
 
-- gefülltes Quadrat — vollständig analysiert;
-- oranger Rahmen — teilweise analysiert;
-- roter Rahmen — nur vom Dekompiler verarbeitet; statt eines Namens steht eine Bezeichnung wie `FUN_…`;
-- grauer Rahmen — das Modul enthält keinen Code dieser Funktion.
+Im Navigator tragen Funktionen, Typen, Register, Variablen und Konstanten ein Symbol mit einem Buchstaben: `f` — Funktion, `T` — Typ, `I/O` — Peripherieregister, `V` — Variablen, `C` — Konstanten. Das Aussehen des Symbols zeigt, wie weit dieses Element analysiert ist:
 
-Typen, Variablen, Konstanten und Register sind mit denselben Farben gekennzeichnet. Was noch fehlt, steht im Hinweis unter dem Mauszeiger. Der schmale Streifen oben im Navigator zeigt den Anteil jeder Stufe am ganzen Modul; Bibliotheksfunktionen sind darin blau, Stubs grau.
+- gefüllt, mit weißem Buchstaben — vollständig analysiert;
+- orange umrandet — teilweise analysiert;
+- rot umrandet — nur vom Dekompiler verarbeitet; statt eines Namens steht eine Bezeichnung wie `FUN_…`;
+- grau umrandet — das Modul enthält keinen Code dieser Funktion.
+
+Was noch fehlt, steht im Hinweis unter dem Mauszeiger. Der schmale Streifen oben im Navigator zeigt den Anteil jeder Stufe am ganzen Modul; Bibliotheksfunktionen sind darin blau, Stubs grau.
 
 ## Code lesen
 

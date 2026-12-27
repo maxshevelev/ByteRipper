@@ -56,14 +56,16 @@ Three buttons at the bottom of the navigator set the order of **Code**:
 
 ## Readiness marks
 
-The mark before a function's name shows how far its review has got:
+The circle beside the module's name shows how far the review of the whole module has got: empty — only analysed automatically, half filled — partly reviewed, filled — fully reviewed.
 
-- a filled square — fully reviewed;
-- an orange frame — partly reviewed;
-- a red frame — only the decompiler has processed the function, and its name is a placeholder such as `FUN_…`;
-- a grey frame — there is no code of the function in this module.
+In the navigator, each function, type, register, variable and constant has an icon with a letter: `f` — function, `T` — type, `I/O` — peripheral registers, `V` — variables, `C` — constants. The look of the icon shows how far that item has been reviewed:
 
-Types, variables, constants and registers are marked in the same colours. The pointer over a mark shows what is missing. The narrow band at the top of the navigator shows the share of each level in the whole module; library functions are blue in it, stubs are grey.
+- filled, with a white letter — fully reviewed;
+- an orange outline — partly reviewed;
+- a red outline — only the decompiler has processed the function, and its name is a placeholder such as `FUN_…`;
+- a grey outline — there is no code of the function in this module.
+
+The pointer over a mark shows what is missing. The narrow band at the top of the navigator shows the share of each level in the whole module; library functions are blue in it, stubs are grey.
 
 ## Reading the code
 
