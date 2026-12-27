@@ -1,4 +1,4 @@
-@source-sha a26d8e8eb17136daba6420caf7e8c23750136325be8465d0dd67806455fd6b9e
+@source-sha 937841f1acabe0ed9c7b6a8451c1de9f3b17a5df67dd7cfd0b1dcfc0a8c1f6b2
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, das dekompilierte C und die Bytes, auf die ein Befehl zeigt.
@@ -83,7 +83,7 @@ Der Tab „Interfaces“ zeigt, wovon das Modul abhängt und was es bereitstellt
 
 ## EC-Firmware
 
-Bei der Firmware eines Embedded Controllers enthält der Umschalter anstelle von **Zeichenketten**, **POST**, **Status** und Interfaces andere Tabs: **IRQ** — Interrupts, **Host** — Host-Befehle, **RAM** — Felder des EC-RAM, **SMBus** — Geräte an SMBus und I2C, **GPIO** — Pins und ihre Signale, **Daten** — der Datenbereich im Flash.
+Bei der Firmware eines EC-Controllers enthält der Umschalter anstelle von **Zeichenketten**, **POST**, **Status** und Interfaces andere Tabs: **IRQ** — Interrupts, **Host** — Host-Befehle, **RAM** — Felder des EC-RAM, **SMBus** — Geräte an SMBus und I2C, **GPIO** — Pins und ihre Signale, **Daten** — der Datenbereich im Flash.
 
 Die Details der ausgewählten Zeile stehen unter der Liste; blaue Adressen führen zum Code. Eine kursive Zeile ist eine Schlussfolgerung der Analyse und nicht unmittelbar aus dem Code gelesen. Die Zahl in Klammern nach einem Pin, **GPF0(85)**, ist seine Nummer am Gehäuse des Chips.
 

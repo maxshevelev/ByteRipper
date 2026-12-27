@@ -18,6 +18,9 @@ rule in both languages:
   the same in every language, because that is what the datasheets, the forums
   and the other tools call them. Translating them makes the help *harder* to
   use.
+- **The EC is the "EC controller"** in running text: `EC controller`,
+  `EC-контроллер`, `EC-Controller`, `EC-контролер`. "Embedded Controller" is
+  spelled out only where the glossary explains the letters.
 - **Explain the term, do not replace it.** The glossary's job is to say what
   `ARB SVN` is in the reader's language, not to invent a name for it.
 - **The trade's word, not the dictionary's.** «Смещение» is what a dictionary

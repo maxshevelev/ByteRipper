@@ -109,7 +109,7 @@ The Interfaces tab shows what the module depends on and what it provides:
 
 ## EC firmware
 
-For the firmware of an embedded controller the switch has other tabs in place of **Strings**, **POST**, **Status** and Interfaces: **IRQ** — interrupts, **Host** — host commands, **RAM** — the fields of EC RAM, **SMBus** — SMBus and I2C devices, **GPIO** — the pins and their signals, **Data** — the data area in flash.
+For the firmware of an EC controller the switch has other tabs in place of **Strings**, **POST**, **Status** and Interfaces: **IRQ** — interrupts, **Host** — host commands, **RAM** — the fields of EC RAM, **SMBus** — SMBus and I2C devices, **GPIO** — the pins and their signals, **Data** — the data area in flash.
 
 The details of the selected row are under the list; addresses in blue lead to the code. A row in italics is a conclusion of the review, not read directly from the code. The number in brackets after a pin, **GPF0(85)**, is its number on the chip's package.
 

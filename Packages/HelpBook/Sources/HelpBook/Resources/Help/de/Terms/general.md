@@ -1,4 +1,4 @@
-@source-sha 66a3b3bc57d1311cb64e1894f371e0d68ef1d26fa315f756503f6a33dd040df1
+@source-sha 9b424e9bdc8d025b8c8855689c840e48c31f74eabf1004825bd9c854264162ae
 @term dump
 @name Dump
 @short Der Inhalt eines Chips, in eine Datei ausgelesen.
@@ -170,11 +170,11 @@ Genau deshalb lässt sich [[term:boot-guard|Boot Guard]] nicht aus einem Dump he
 
 @term lpc
 @name LPC
-@short „Low Pin Count“ — ein alter, langsamer Bus, der für Embedded Controller und TPM-Header noch in Gebrauch ist.
+@short „Low Pin Count“ — ein alter, langsamer Bus, der für EC-Controller und TPM-Header noch in Gebrauch ist.
 
 Der Bus, der den [[term:pch|Chipsatz]] mit langsamer Peripherie verbindet. Intel führte ihn 1998 als softwarekompatiblen Ersatz für ISA ein: statt eines breiten parallelen Busses vier multiplexierte Datenleitungen mit 33 MHz und insgesamt sieben Signale, was einem Baustein einige Dutzend Anschlüsse spart. Daher der Name.
 
-Über LPC kommuniziert der Chipsatz mit dem Super I/O (Tastatur, Maus, serielle und parallele Schnittstelle), mit dem [[term:ec|Embedded Controller]] und mit dem TPM-Header. Auf älteren Plattformen lag auch die Firmware an ihm, in einem Firmware Hub. Heute liegt die Firmware auf [[term:spi|SPI]], und von dort stammen die Dumps, mit denen dieses Programm arbeitet; LPC selbst wird auf neueren Platinen von eSPI abgelöst.
+Über LPC kommuniziert der Chipsatz mit dem Super I/O (Tastatur, Maus, serielle und parallele Schnittstelle), mit dem [[term:ec|EC-Controller]] und mit dem TPM-Header. Auf älteren Plattformen lag auch die Firmware an ihm, in einem Firmware Hub. Heute liegt die Firmware auf [[term:spi|SPI]], und von dort stammen die Dumps, mit denen dieses Programm arbeitet; LPC selbst wird auf neueren Platinen von eSPI abgelöst.
 
 @see term:spi
 

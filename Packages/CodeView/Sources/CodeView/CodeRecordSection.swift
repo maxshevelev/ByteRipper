@@ -402,7 +402,7 @@ struct CodeRecordSection {
         case AnalysisProfile.kbcPortsSummary:
             L("Ports 0x60 (data) and 0x64 (command): the PC's legacy 8042 interface. In the EC the 8042-compatible block (KBC) takes them. It carries the standard 8042 commands (settings byte, self-test, mouse port, the host reset line) and many of the manufacturer's commands; on a given board little of it may be about a keyboard.")
         case AnalysisProfile.acpiPortsSummary:
-            L("Ports 0x62 (data) and 0x66 (command): the standard ACPI embedded controller interface — EC RAM read and write (0x80/0x81), query 0x84 and the SCI. In the EC the first PMC channel (PMC1) takes them.")
+            L("Ports 0x62 (data) and 0x66 (command): the EC controller's standard ACPI interface — EC RAM read and write (0x80/0x81), query 0x84 and the SCI. In the EC the first PMC channel (PMC1) takes them.")
         case AnalysisProfile.oemPortsSummary:
             L("Ports 0x68 (data) and 0x6C (command): the second PMC channel (PMC2), usually the manufacturer's (OEM) commands — modes, flash mode, service functions.")
         default: english

@@ -1,4 +1,4 @@
-@source-sha 46ae03c43b23c882af2f107482dc850514d6ee581212cad890aab9024771c2a7
+@source-sha 1791fca4188e76a9f903be9e752984eb49262542c1f876d4018ae27d565653b8
 # Dateien öffnen: ein Bereich oder zwei
 
 > Ein Tab enthält zwei Dateibereiche. Eine Datei ist schlicht ein Editor; eine zweite Datei fügt den Vergleich hinzu. Bearbeiten geht in beiden Bereichen, so oder so.
@@ -23,7 +23,7 @@ Der zweite Bereich ist optional. Außer dem Vergleich selbst braucht nichts eine
 
 Jeder Bereichskopf nennt seine Datei und ob es ungesicherte Änderungen gibt; die Größe steht in der Statuszeile darunter. Das ✕ im Kopf schließt diesen Bereich und lässt den anderen offen. Wird die letzte Datei eines Tabs geschlossen, schließt sich auch der Tab, sofern weitere Tabs geöffnet sind und er weder [[topic:bookmarks|Lesezeichen]] noch [[topic:fragments|Fragment-Bereiche]] enthält; der letzte Tab des Programms bleibt leer geöffnet.
 
-Ein Fenster kann mehrere Tabs enthalten (**Ablage ▸ Neuer Tab**, ⌘T), jeder mit einem eigenen Paar Dateibereiche zum Vergleichen. So werden in einem Fenster mehrere voneinander unabhängige Vergleiche geführt: BIOS-Dumps im einen Tab, Dumps des Embedded Controllers im nächsten.
+Ein Fenster kann mehrere Tabs enthalten (**Ablage ▸ Neuer Tab**, ⌘T), jeder mit einem eigenen Paar Dateibereiche zum Vergleichen. So werden in einem Fenster mehrere voneinander unabhängige Vergleiche geführt: BIOS-Dumps im einen Tab, Dumps des EC-Controllers im nächsten.
 
 **Ablage ▸ Neues Fenster** (⇧⌘N) öffnet ein Fenster um einen Schritt nach rechts unten versetzt zum vorderen Fenster, wie es bei Mac-Programmen üblich ist. Ein Fenster, das unter das Dock oder über den Bildschirmrand hinaus reichen würde, beginnt wieder am oberen bzw. linken Rand. Das Fenster, das ByteRipper beim Start öffnet, erscheint an der Stelle, an der es beim letzten Beenden des Programms stand.
 
