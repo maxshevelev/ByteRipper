@@ -172,9 +172,11 @@ public struct HTTPResponse: Sendable {
             let rights: [String]?
             let code: String?
         }
-        return json(Failure(error: error.message, rights: error.rights.isEmpty ? nil : error.rights.map(\.rawValue),
+        var response = json(Failure(error: error.message, rights: error.rights.isEmpty ? nil : error.rights.map(\.rawValue),
                             code: error.code),
                     status: error.status)
+        response.headers["retry-after"] = error.retryAfter.map(String.init)
+        return response
     }
 
     /// The bytes on the wire, with `Content-Length` and the connection's fate.
@@ -231,8 +233,12 @@ public struct HTTPError: Error, Equatable, Sendable, CustomStringConvertible {
     public let rights: [HTTPRight]
     /// The refusal by name, when the call has a list of them.
     public let code: String?
+    /// Seconds after which asking again makes sense.
+    public let retryAfter: Int?
 
-    public init(_ status: HTTPStatus, _ message: String, rights: [HTTPRight] = [], code: String? = nil) {
+    public init(_ status: HTTPStatus, _ message: String, rights: [HTTPRight] = [], code: String? = nil,
+                retryAfter: Int? = nil) {
+        self.retryAfter = retryAfter
         self.code = code
         self.status = status
         self.message = message

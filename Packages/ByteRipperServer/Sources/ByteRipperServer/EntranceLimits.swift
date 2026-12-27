@@ -12,11 +12,18 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         var strangers = 30
         /// Requests of one account in a minute.
         var requests = 1200
-        /// Calls of one account that run at once. The long waits are counted
-        /// apart: an app holds one of each for as long as it is open.
-        var running = 8
+        /// Calls of one account from their headers to the end of their
+        /// answers. An app reads from as many threads as its Mac has cores,
+        /// and a released one takes a refusal for a failure: the calls beyond
+        /// `working` wait for their turn, and only those beyond this are refused.
+        var held = 32
+        /// Those of them whose route runs, and the seconds others wait for that.
+        var working = 8
+        var turn: TimeInterval = 10
+        /// The long waits are counted apart: an app holds one of each for as
+        /// long as it is open.
         var waits = 4
-        /// Requests of all accounts that run at once.
+        /// Calls of all accounts held at once.
         var together = 200
         /// Bytes answered to one account in a day.
         var bytes = 500 << 20
@@ -26,11 +33,6 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         var addresses = 10_000
     }
 
-    private struct Refusal {
-        let reason: String
-        let response: HTTPResponse
-    }
-
     private enum Kind { case call, changes, heartbeat }
 
     private struct Account {
@@ -38,7 +40,10 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         var day = Window(length: 86_400)
         var reports = 0
         var bytes = 0
-        var running: [Kind: Int] = [:]
+        var held: [Kind: Int] = [:]
+        var working = 0
+        /// Those who wait for a turn, the first come first. True is a turn.
+        var line: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
         var refused = Window(length: 60)
     }
 
@@ -109,8 +114,12 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     /// authorizer has counted its own refusals.
     func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool {
         let address = PublicEntrance.client(of: request) ?? ""
-        guard error.status == .unauthorized || error.status == .tooManyRequests else { return stranger(from: address) }
-        return error.status == .unauthorized
+        switch error.status {
+        case .unauthorized: return true
+        // The account's, which has its own lines, or beyond the address's share.
+        case .tooManyRequests, .unavailable: return false
+        default: return stranger(from: address)
+        }
     }
 
     /// One sender: an IPv4 address, also one written as IPv6, or the /64 a
@@ -127,8 +136,8 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
 
     // MARK: Accounts
 
-    func enter(_ request: HTTPRequest) -> HTTPResponse? {
-        guard let id = request.principal?.account else { return Self.refusal("a token of this server is required", .unauthorized).response }
+    func enter(_ request: HTTPRequest) -> HTTPError? {
+        guard let id = request.principal?.account else { return HTTPError(.unauthorized, "a token of this server is required") }
         var lines: [String] = []
         defer { lines.forEach(log) }
         return lock.withLock {
@@ -144,46 +153,86 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
             guard let refusal = admit(request, to: &account, at: time) else { return nil }
             account.refused.count += 1
             if account.refused.count == 1 {
-                lines.append("account \(HTTPServer.loggable(id)): refused, \(refusal.reason)")
+                lines.append("account \(HTTPServer.loggable(id)): refused, \(refusal.message)")
             }
-            return refusal.response
+            return refusal
         }
     }
 
-    private func admit(_ request: HTTPRequest, to account: inout Account, at time: TimeInterval) -> Refusal? {
+    private func admit(_ request: HTTPRequest, to account: inout Account, at time: TimeInterval) -> HTTPError? {
         let kind = Self.kind(of: request)
         _ = account.minute.turn(time)
         if account.day.turn(time) { (account.bytes, account.reports) = (0, 0) }
         account.minute.count += 1
         guard account.minute.count <= sizes.requests else {
-            return Self.refusal("more than \(sizes.requests) requests in a minute", after: account.minute.left(time))
+            return HTTPError(.tooManyRequests, "more than \(sizes.requests) requests in a minute", retryAfter: account.minute.left(time))
         }
         guard account.bytes < sizes.bytes else {
-            return Self.refusal("this account has read its \(sizes.bytes >> 20) MB of the day", after: account.day.left(time))
+            return HTTPError(.tooManyRequests, "this account has read its \(sizes.bytes >> 20) MB of the day", retryAfter: account.day.left(time))
         }
-        guard account.running[kind, default: 0] < (kind == .call ? sizes.running : sizes.waits) else {
-            return Self.refusal("too many calls of this account run at once", after: 5)
+        guard account.held[kind, default: 0] < (kind == .call ? sizes.held : sizes.waits) else {
+            return HTTPError(.tooManyRequests, "too many calls of this account run at once", retryAfter: 5)
         }
         // The waits of an open app cost nothing while they wait, and must
         // not keep the calls of others out.
-        if kind == .call, accounts.values.reduce(0, { $0 + $1.running[.call, default: 0] }) >= sizes.together {
-            return Self.refusal("the server is busy", .unavailable, after: 5)
+        if kind == .call, accounts.values.reduce(0, { $0 + $1.held[.call, default: 0] }) >= sizes.together {
+            return HTTPError(.unavailable, "the server is busy", retryAfter: 5)
         }
         if Self.isReport(request) {
             guard account.reports < sizes.reports else {
-                return Self.refusal("more than \(sizes.reports) reports in a day", after: account.day.left(time))
+                return HTTPError(.tooManyRequests, "more than \(sizes.reports) reports in a day", retryAfter: account.day.left(time))
             }
             account.reports += 1
         }
-        account.running[kind, default: 0] += 1
+        account.held[kind, default: 0] += 1
         return nil
+    }
+
+    /// One of the account's `working` turns, waited for in the order they came.
+    func serve(_ request: HTTPRequest, _ work: @Sendable () async -> HTTPResponse) async -> HTTPResponse {
+        guard let id = request.principal?.account, Self.kind(of: request) == .call else { return await work() }
+        guard await turn(of: id) else {
+            return .error(HTTPError(.unavailable, "this account's other calls take too long", retryAfter: 5))
+        }
+        let response = await work()
+        let next = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
+            guard accounts[id]?.line.isEmpty == false else {
+                accounts[id]?.working -= 1
+                return nil
+            }
+            return accounts[id]?.line.removeFirst().turn   // the turn goes on to them
+        }
+        next?.resume(returning: true)
+        return response
+    }
+
+    private func turn(of id: String) async -> Bool {
+        let place = UUID()
+        return await withCheckedContinuation { turn in
+            let free = lock.withLock {
+                guard accounts[id, default: Account()].working >= sizes.working else {
+                    accounts[id, default: Account()].working += 1
+                    return true
+                }
+                accounts[id]?.line.append((place, turn))
+                return false
+            }
+            if free { return turn.resume(returning: true) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + sizes.turn) { [self] in
+                let late = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
+                    guard let index = accounts[id]?.line.firstIndex(where: { $0.id == place }) else { return nil }
+                    return accounts[id]?.line.remove(at: index).turn
+                }
+                late?.resume(returning: false)
+            }
+        }
     }
 
     func leave(_ request: HTTPRequest, sent bytes: Int) {
         guard let id = request.principal?.account else { return }
         let kind = Self.kind(of: request)
         lock.withLock {
-            accounts[id]?.running[kind, default: 1] -= 1
+            accounts[id]?.held[kind, default: 1] -= 1
             accounts[id]?.bytes += bytes
         }
     }
@@ -198,11 +247,5 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
 
     private static func isReport(_ request: HTTPRequest) -> Bool {
         request.method == "POST" && request.segments == ["ghidra", "v1", "issues"]
-    }
-
-    private static func refusal(_ message: String, _ status: HTTPStatus = .tooManyRequests, after seconds: Int? = nil) -> Refusal {
-        var response = HTTPResponse.error(HTTPError(status, message))
-        response.headers["retry-after"] = seconds.map(String.init)
-        return Refusal(reason: message, response: response)
     }
 }

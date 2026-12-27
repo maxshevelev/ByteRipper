@@ -345,9 +345,9 @@ final class HTTPServerTests: XCTestCase {
         private let lock = NSLock()
         private var lines: [String] = []
         var told: [String] { lock.withLock { lines } }
-        func enter(_ request: HTTPRequest) -> HTTPResponse? {
+        func enter(_ request: HTTPRequest) -> HTTPError? {
             lock.withLock { lines.append("enter \(request.path)") }
-            return request.path == "/shut" ? .error(HTTPError(.tooManyRequests, "wait")) : nil
+            return request.path == "/shut" ? HTTPError(.tooManyRequests, "wait", retryAfter: 7) : nil
         }
         func leave(_ request: HTTPRequest, sent bytes: Int) {
             lock.withLock { lines.append("leave \(request.path) \(bytes)") }
@@ -359,7 +359,7 @@ final class HTTPServerTests: XCTestCase {
 
     /// One request on a connection of its own; the answer is read to its end,
     /// or not at all while `rest` runs.
-    private static func ask(_ port: UInt16, _ path: String, rest: useconds_t = 0) async -> (text: String, count: Int) {
+    private static func ask(_ port: UInt16, _ path: String, rest: useconds_t = 0, body: (length: Int, pieces: Int)? = nil) async -> (text: String, count: Int) {
         await Task.detached {
             let fd = socket(AF_INET, Platform.streamSocketType, 0)
             defer { close(fd) }
@@ -374,8 +374,16 @@ final class HTTPServerTests: XCTestCase {
             }
             var timeout = timeval(tv_sec: 5, tv_usec: 0)
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            let request = "GET \(path) HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer s3cret\r\nConnection: close\r\n\r\n"
+            let length = body.map { "Content-Length: \($0.length)\r\n" } ?? ""
+            let request = "\(body == nil ? "GET" : "POST") \(path) HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer s3cret\r\n"
+                + "\(length)Connection: close\r\n\r\n"
             _ = request.withCString { write(fd, $0, strlen($0)) }
+            // A body that comes a byte at a time.
+            Platform.ignoreBrokenPipe(on: fd)
+            for _ in 0..<(body?.pieces ?? 0) {
+                usleep(100_000)
+                guard write(fd, "x", 1) == 1 else { break }
+            }
             usleep(rest)
             var buffer = [UInt8](repeating: 0, count: 1 << 20), head = "", total = 0
             while true {
@@ -403,9 +411,33 @@ final class HTTPServerTests: XCTestCase {
         _ = await Self.ask(port, "/open")
         let refused = await Self.ask(port, "/shut")
         XCTAssertTrue(refused.text.hasPrefix("HTTP/1.1 429"), refused.text)
+        XCTAssertTrue(refused.text.contains("retry-after: 7"), refused.text)
         _ = await Self.ask(port, "/stream")
         try await gate.waits(for: 5)
         XCTAssertEqual(gate.told, ["enter /open", "leave /open 5", "enter /shut", "enter /stream", "leave /stream 0"])
+    }
+
+    /// A request counts from its headers on. One whose body is too long, does
+    /// not come in the time for the whole of it, or whose client goes, has left
+    /// again, and its route never ran.
+    func testARequestIsCountedFromItsHeaders() async throws {
+        let gate = Gate()
+        var router = HTTPRouter()
+        router.add("POST", "/take") { .bytes($0.body) }
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret", maxBodyBytes: 100)
+        configuration.gate = gate
+        configuration.patience.wholeBody = 0.5
+        let server = HTTPServer(configuration: configuration, router: router)
+        let port = try await server.start()
+        defer { server.stop() }
+        let whole = await Self.ask(port, "/take", body: (3, 3))
+        XCTAssertTrue(whole.text.hasPrefix("HTTP/1.1 200"), whole.text)
+        let long = await Self.ask(port, "/take", body: (101, 0))
+        XCTAssertTrue(long.text.hasPrefix("HTTP/1.1 413"), long.text)
+        let slow = await Self.ask(port, "/take", body: (50, 20))
+        XCTAssertEqual(slow.count, 0, slow.text)
+        try await gate.waits(for: 6)
+        XCTAssertEqual(gate.told, ["enter /take", "leave /take 3", "enter /take", "leave /take 0", "enter /take", "leave /take 0"])
     }
 
     func testALineOfTheLogIsOneLine() {

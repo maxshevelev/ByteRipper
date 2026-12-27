@@ -230,13 +230,56 @@ final class PublicEntranceTests: XCTestCase {
         let two = await statuses(["GET /cas/v1/hello HTTP/1.1\r\n\(from)X-Forwarded-For: 10.0.0.1\r\n\(ada)"])
         XCTAssertEqual(two.codes, [400])
 
+        // The limits, as a client meets them.
+        var sizes = EntranceLimits.Sizes()
+        (sizes.requests, sizes.strangers) = (2, 1)
+        let strict = PublicEntrance.server(socket: directory.appendingPathComponent("s.sock"), router: entrance,
+                                           tokens: authorizer.tokens, limits: EntranceLimits(sizes), log: { _ in })
+        try await strict.start()
+        defer { strict.stop() }
+        let known = "GET /cas/v1/hello HTTP/1.1\r\n\(from)\(ada)", stranger = "GET /cas/v1/hello HTTP/1.1\r\n\(from)"
+        let wire = [stranger, stranger, known, known, known].map { $0 + "\r\n" }.joined()
+        let limited = await Self.talk(directory.appendingPathComponent("s.sock").path, wire, answers: 5)
+        XCTAssertEqual(limited.components(separatedBy: "HTTP/1.1 ").dropFirst().compactMap { Int($0.prefix(3)) },
+                       [401, 429, 200, 200, 429], limited)
+        XCTAssertTrue(limited.contains("retry-after:"), limited)
+
         // Started again over the socket a killed run left behind.
         let second = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, log: { _ in })
         try await second.start()
         second.stop()
     }
 
-    private static func talk(_ path: String, _ text: String) async -> String {
+    /// With as many connections open as are allowed a further one is closed
+    /// unanswered; once one has gone there is room again.
+    func testTheSocketsConnectionsAreCounted() async throws {
+        let path = directory.appendingPathComponent("c.sock").path
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret")
+        configuration.socket = path
+        configuration.connections = 1
+        let server = HTTPServer(configuration: configuration, router: entrance)
+        try await server.start()
+        defer { server.stop() }
+        let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let held = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        XCTAssertEqual(held, 0)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        signal(SIGPIPE, SIG_IGN)
+        let asked = "GET /cas/v1/hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        let refused = await Self.talk(path, asked)
+        XCTAssertEqual(refused, "")
+        close(fd)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let answered = await Self.talk(path, asked)
+        XCTAssertTrue(answered.hasPrefix("HTTP/1.1 401"), answered)
+    }
+
+    private static func talk(_ path: String, _ text: String, answers: Int = .max) async -> String {
         await Task.detached {
             let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
             defer { close(fd) }
@@ -257,6 +300,7 @@ final class PublicEntranceTests: XCTestCase {
                 let count = recv(fd, &buffer, buffer.count, 0)
                 guard count > 0 else { return answer }
                 answer += String(decoding: buffer[0..<count], as: UTF8.self)
+                if answer.components(separatedBy: "HTTP/1.1 ").count > answers { return answer }
             }
         }.value
     }

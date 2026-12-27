@@ -68,6 +68,9 @@ enum PublicEntrance {
         configuration.hidesNothingServed = true
         configuration.gate = limits
         configuration.patience.send = 60
+        configuration.patience.wholeBody = 60
+        // The last stop: the proxy's connections are everybody's.
+        configuration.connections = 512
         return HTTPServer(configuration: configuration, router: router)
     }
 

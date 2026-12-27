@@ -3,17 +3,20 @@ import HTTPTransport
 
 /// Decides whether an admitted request is served now: a listener's limits.
 public protocol HTTPGate: Sendable {
-    /// Nil lets it in, and `leave` follows; an answer is given in its place,
-    /// and its line in the log is the gate's own to write.
-    func enter(_ request: HTTPRequest) -> HTTPResponse?
-    /// The answer has gone, or its client has. `bytes` is its body, a stream's
-    /// not counted.
+    /// Asked once its headers are in and its sender is known, before its body
+    /// is read. Nil lets it in, and `leave` follows.
+    func enter(_ request: HTTPRequest) -> HTTPError?
+    /// Runs `work`, the request's route, when its turn comes.
+    func serve(_ request: HTTPRequest, _ work: @Sendable () async -> HTTPResponse) async -> HTTPResponse
+    /// The answer has gone, or its client has, perhaps before all of the
+    /// request came. `bytes` is the answer's body, a stream's not counted.
     func leave(_ request: HTTPRequest, sent bytes: Int)
     /// A request was refused from its headers. Whether the log says so.
     func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool
 }
 
 extension HTTPGate {
+    public func serve(_ request: HTTPRequest, _ work: @Sendable () async -> HTTPResponse) async -> HTTPResponse { await work() }
     public func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool { true }
 }
 
@@ -54,6 +57,8 @@ public final class HTTPServer: @unchecked Sendable {
         /// Asked before each admitted request is served, and told when its
         /// answer has gone.
         public var gate: (any HTTPGate)?
+        /// Open connections on a `socket`; nil for no limit.
+        public var connections: Int?
 
         public init(host: String = "127.0.0.1", port: UInt16 = 8765,
                     authorizer: any HTTPAuthorizer,
@@ -93,6 +98,8 @@ public final class HTTPServer: @unchecked Sendable {
         public var stranger: TimeInterval = 30
         /// For the next piece of a known sender's body, however long the whole.
         public var body: TimeInterval = 60
+        /// For the whole of a known sender's body; nil for no limit.
+        public var wholeBody: TimeInterval?
         /// For the next request of a known sender.
         public var idle: TimeInterval = 300
         /// For a client to take the next piece of an answer; nil waits for
@@ -108,6 +115,10 @@ public final class HTTPServer: @unchecked Sendable {
         var known = false
         /// When the request begun has to be in.
         var due: DispatchTime?
+        /// When a known sender's body has to be in.
+        var bodyDue: DispatchTime?
+        /// The request the gate let in and nobody has answered yet.
+        var entered: HTTPRequest?
         /// Counts the reads: a timer closes only the read it was set for.
         var read = 0
     }
@@ -178,7 +189,7 @@ public final class HTTPServer: @unchecked Sendable {
             let transport = SystemTransport()
             self.transport = transport
             do {
-                try await transport.start(socket: path, queue: queue) { [weak self] in self?.accept($0) }
+                try await transport.start(socket: path, atMost: configuration.connections, queue: queue) { [weak self] in self?.accept($0) }
             } catch let error as HTTPTransportError {
                 throw StartError.cannotListen(error.description)
             }
@@ -221,9 +232,16 @@ public final class HTTPServer: @unchecked Sendable {
         let authorizer = configuration.authorizer
         let screen = configuration.screen
         let hides = configuration.hidesNothingServed
-        receive(on: connection, parser: HTTPParser(
-            maxBodyBytes: configuration.maxBodyBytes,
-            admit: { Self.admit($0, router: router, authorizer: authorizer, screen: screen, hides: hides) }), waiting: Waiting())
+        let gate = configuration.gate, waiting = Waiting()
+        receive(on: connection, parser: HTTPParser(maxBodyBytes: configuration.maxBodyBytes, admit: { head in
+            let admission = Self.admit(head, router: router, authorizer: authorizer, screen: screen, hides: hides)
+            guard let gate, case .admit(_, let principal) = admission else { return admission }
+            var head = head
+            head.principal = principal
+            if let refusal = gate.enter(head) { return .refuse(refusal) }
+            waiting.entered = head
+            return admission
+        }), waiting: waiting)
     }
 
     /// Who a request is, decided from its headers before its body is read: an
@@ -254,10 +272,12 @@ public final class HTTPServer: @unchecked Sendable {
         switch parser.next() {
         case .request(let request):
             waiting.due = nil
+            waiting.bodyDue = nil
             waiting.known = request.principal != nil
             answer(request, on: connection, parser: parser, waiting: waiting)
             return
         case .refused(let status, let message):
+            leave(waiting)
             send(.error(HTTPError(status, message)), on: connection)
             return
         case .denied(let request, let error, let canContinue):
@@ -277,6 +297,7 @@ public final class HTTPServer: @unchecked Sendable {
             waiting.read += 1
             guard let self else { return }
             guard case .bytes(let data, let isLast) = read, !(isLast && data.isEmpty) else {
+                self.leave(waiting)
                 connection.close()
                 return
             }
@@ -286,6 +307,13 @@ public final class HTTPServer: @unchecked Sendable {
         }
     }
 
+    /// The gate hears that a request it let in never came whole.
+    private func leave(_ waiting: Waiting) {
+        guard let request = waiting.entered else { return }
+        waiting.entered = nil
+        configuration.gate?.leave(request, sent: 0)
+    }
+
     /// When the read about to be asked for has to bring something.
     private func due(_ awaited: HTTPParser.Awaited, _ waiting: Waiting) -> DispatchTime {
         let patience = configuration.patience
@@ -293,7 +321,10 @@ public final class HTTPServer: @unchecked Sendable {
         case .request:
             return .now() + (waiting.known ? patience.idle : patience.stranger)
         case .body(known: true):
-            return .now() + patience.body
+            guard let whole = patience.wholeBody else { return .now() + patience.body }
+            let due = waiting.bodyDue ?? .now() + whole
+            waiting.bodyDue = due
+            return min(due, .now() + patience.body)
         case .headers, .body(known: false):
             // One time for the whole of it: a byte now and then buys no more.
             let due = waiting.due ?? .now() + patience.stranger
@@ -328,15 +359,15 @@ public final class HTTPServer: @unchecked Sendable {
         report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .started,
                             started: started, principal: request.principal, peer: peer))
         let gate = configuration.gate
-        let refusal = gate?.enter(request)
+        waiting.entered = nil
         Task { [request] in
-            let response: HTTPResponse
-            if let refusal { response = refusal } else { response = await router.handle(request) }
-            let left: @Sendable (Int) -> Void = { if refusal == nil { gate?.leave(request, sent: $0) } }
+            let work: @Sendable () async -> HTTPResponse = { await router.handle(request) }
+            let response = if let gate { await gate.serve(request, work) } else { await work() }
+            let left: @Sendable (Int) -> Void = { gate?.leave(request, sent: $0) }
             self.report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .finished,
                                      started: started, status: response.status,
                                      duration: Date().timeIntervalSince(started),
-                                     principal: request.principal, peer: peer), logged: refusal == nil)
+                                     principal: request.principal, peer: peer))
             self.queue.async {
                 if let stream = response.stream {
                     self.send(stream, head: response.streamHead(), on: connection, left: left)

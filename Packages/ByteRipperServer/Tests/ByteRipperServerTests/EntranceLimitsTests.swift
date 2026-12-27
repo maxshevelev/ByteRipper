@@ -53,7 +53,7 @@ final class EntranceLimitsTests: XCTestCase {
     }
 
     func testAnAccountsRefusalsAreOneLineAMinute() {
-        let limits = limits { $0.running = 0 }
+        let limits = limits { $0.held = 0 }
         for _ in 0..<5 { XCTAssertNotNil(limits.enter(request("ada"))) }
         XCTAssertEqual(clock.lines.count, 1, "\(clock.lines)")
         clock.now += 60
@@ -74,6 +74,44 @@ final class EntranceLimitsTests: XCTestCase {
         XCTAssertTrue(limits.stranger(from: "192.0.2.3"))
     }
 
+    /// Calls beyond those that may run wait for a turn, in their order; one
+    /// that waits too long is told so, and the turn it did not get is not lost.
+    func testCallsWaitForTheirTurn() async throws {
+        final class Order: @unchecked Sendable {
+            private let lock = NSLock()
+            private var lines: [String] = []
+            func add(_ line: String) { lock.withLock { lines.append(line) } }
+            var all: [String] { lock.withLock { lines } }
+        }
+        let limits = limits { $0.working = 1; $0.turn = 1 }, order = Order()
+        let ada = request("ada")
+        func call(_ name: String, for seconds: Double) -> Task<Int, Never> {
+            Task {
+                await limits.serve(ada) {
+                    order.add(name)
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                    return .bytes(Data())
+                }.status.code
+            }
+        }
+        var calls: [Task<Int, Never>] = []
+        for (name, time) in [("a", 0.4), ("b", 1.5), ("c", 0.0)] {
+            calls.append(call(name, for: time))
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        // Another account's turns, and the long waits, are not held up.
+        let bob = await limits.serve(request("bob")) { .bytes(Data()) }
+        let wait = await limits.serve(request("ada", "/cas/v1/changes")) { .bytes(Data()) }
+        XCTAssertEqual([bob.status.code, wait.status.code], [200, 200])
+        XCTAssertEqual(order.all, ["a"])
+        var codes: [Int] = []
+        for call in calls { codes.append(await call.value) }
+        XCTAssertEqual(codes, [200, 200, 503])
+        XCTAssertEqual(order.all, ["a", "b"])
+        let later = await call("d", for: 0).value
+        XCTAssertEqual(later, 200)
+    }
+
     func testOneSender() {
         XCTAssertEqual(EntranceLimits.sender("2001:db8:1:2:3::4"), EntranceLimits.sender("2001:db8:1:2:ffff::1"))
         XCTAssertNotEqual(EntranceLimits.sender("2001:db8:1:2::1"), EntranceLimits.sender("2001:db8:1:3::1"))
@@ -81,18 +119,18 @@ final class EntranceLimitsTests: XCTestCase {
     }
 
     func testAnAccountsLimitsAreItsOwnWhateverItsTokens() {
-        let limits = limits { $0.running = 2; $0.waits = 1 }
+        let limits = limits { $0.held = 2; $0.waits = 1 }
         XCTAssertNil(limits.enter(request("ada", token: "a")))
         XCTAssertNil(limits.enter(request("ada", token: "b")))
         let third = limits.enter(request("ada", token: "c"))
         XCTAssertEqual(third?.status.code, 429)
-        XCTAssertEqual(third?.headers["retry-after"], "5")
+        XCTAssertEqual(third?.retryAfter, 5)
         XCTAssertNil(limits.enter(request("bob")))
         // An open app's long waits are counted apart from its calls.
         XCTAssertNil(limits.enter(request("ada", "/cas/v1/changes")))
         XCTAssertNil(limits.enter(request("ada", "/cas/v1/heartbeat")))
         // A call that only ends in the same word is none of them.
-        XCTAssertEqual(limits.enter(request("ada", "/cas/v1/library/history/changes"))?.headers["retry-after"], "5")
+        XCTAssertEqual(limits.enter(request("ada", "/cas/v1/library/history/changes"))?.retryAfter, 5)
         XCTAssertEqual(limits.enter(request("ada", "/cas/v1/changes"))?.status.code, 429)
         limits.leave(request("ada", token: "a"), sent: 10)
         XCTAssertNil(limits.enter(request("ada", token: "c")))
@@ -123,7 +161,7 @@ final class EntranceLimitsTests: XCTestCase {
         XCTAssertNil(limits.enter(request("d", "/cas/v1/changes")))
         let busy = limits.enter(request("d"))
         XCTAssertEqual(busy?.status.code, 503)
-        XCTAssertNotNil(busy?.headers["retry-after"])
+        XCTAssertNotNil(busy?.retryAfter)
         limits.leave(request("a"), sent: 0)
         XCTAssertNil(limits.enter(request("d")))
     }

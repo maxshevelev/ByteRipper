@@ -49,7 +49,7 @@ public final class NetworkTransport: HTTPTransport, @unchecked Sendable {
         }
     }
 
-    public func start(socket path: String, queue: DispatchQueue,
+    public func start(socket path: String, atMost limit: Int?, queue: DispatchQueue,
                       onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws {
         throw HTTPTransportError("a Unix socket is served on Linux only")
     }

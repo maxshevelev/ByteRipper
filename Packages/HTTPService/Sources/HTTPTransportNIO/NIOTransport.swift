@@ -27,10 +27,10 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
         }
     }
 
-    public func start(socket path: String, queue: DispatchQueue,
+    public func start(socket path: String, atMost limit: Int?, queue: DispatchQueue,
                       onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws {
         do {
-            let listener = try await bootstrap(queue: queue, onConnection: onConnection)
+            let listener = try await bootstrap(atMost: limit, queue: queue, onConnection: onConnection)
                 .bind(unixDomainSocketPath: path, cleanupExistingSocketFile: true).get()
             queue.sync { self.listener = listener }
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
@@ -39,16 +39,18 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
         }
     }
 
-    private func bootstrap(queue: DispatchQueue,
+    private func bootstrap(atMost limit: Int? = nil, queue: DispatchQueue,
                            onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) -> ServerBootstrap {
         let active: @Sendable (NIOConnection) -> Void = { [weak self] connection in
             let id = ObjectIdentifier(connection)
             queue.async { [weak self] in
-                self?.connections[id] = connection
+                guard let self else { return connection.close() }
+                if let limit, self.connections.count >= limit { return connection.close() }
+                self.connections[id] = connection
                 onConnection(connection)
-            }
-            connection.whenClosed { [weak self] in
-                queue.async { [weak self] in self?.connections[id] = nil }
+                connection.whenClosed { [weak self] in
+                    queue.async { [weak self] in self?.connections[id] = nil }
+                }
             }
         }
         return ServerBootstrap(group: group)

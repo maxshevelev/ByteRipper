@@ -16,8 +16,9 @@ public protocol HTTPTransport: AnyObject, Sendable {
 
     /// Listens on a Unix socket at `path`, which only this user and root may
     /// open. A socket left there by an earlier run is replaced; any other file
-    /// is not. Throws `HTTPTransportError`.
-    func start(socket path: String, queue: DispatchQueue,
+    /// is not. With `limit` connections open a further one is closed at once.
+    /// Throws `HTTPTransportError`.
+    func start(socket path: String, atMost limit: Int?, queue: DispatchQueue,
                onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws
 
     /// Stops listening and closes every connection. Called on the queue.
