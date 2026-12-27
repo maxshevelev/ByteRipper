@@ -16,7 +16,7 @@
   // A film counts as watched by how far it really played: skipping ahead does not add to it.
   const watch = (v, place) => {
     let film, played, last, told;
-    const name = () => /([a-z]+)-[a-z]{2}\.mp4/.exec(v.currentSrc)?.[1];
+    const name = () => /([a-z]+)(?:-voice)?-[a-z]{2}\.mp4/.exec(v.currentSrc)?.[1];
     v.addEventListener("play", () => { if (film !== v.currentSrc) { film = v.currentSrc; played = 0; told = 0; last = v.currentTime; send("film_started", { film: name(), place }); } });
     v.addEventListener("seeking", () => { last = null; });
     v.addEventListener("timeupdate", () => {
