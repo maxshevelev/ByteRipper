@@ -2526,8 +2526,11 @@ public class ExportCode extends GhidraScript {
         /** The calls at `site` that can reach the local at `offset` (P5): given its address, that of what
             it is part of, or that of a local that holds it; any call, once the address is kept in memory. */
         private java.util.Set<Passed> given(Address site, long offset) {
+            java.util.Set<Passed> known = givenAt.get(new Place(site, offset));
+            if (known != null) return known;
             java.util.Set<Passed> found = new java.util.HashSet<>();
             given(site, offset, false, found, new java.util.HashSet<>());
+            givenAt.put(new Place(site, offset), found);
             return found;
         }
 
@@ -2560,55 +2563,123 @@ public class ExportCode extends GhidraScript {
         /** The locals that hold the address of the one at `offset`, at any time. */
         private java.util.Set<Long> holding(Held local) {
             java.util.Set<Long> found = new java.util.TreeSet<>();
-            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
-                Varnode out = ops.next().getOutput();
-                if (out != null && out.getAddress().isStackAddress() && pointsInto(out, local.offset(), local.holds())) found.add(out.getAddress().getOffset());
-            }
-            found.remove(local.offset());
+            places().locals.forEach((at, addresses) -> {
+                if (at != local.offset() && anyOf(addresses, local.offset(), local.holds())) found.add(at);
+            });
             return found;
         }
 
         /** Whether the address of the local at `offset` is passed to a call or kept in memory. */
         private boolean isExposed(long offset) {
-            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
-                PcodeOpAST op = ops.next();
-                if (op.getOpcode() != PcodeOp.CALL && op.getOpcode() != PcodeOp.CALLIND && op.getOpcode() != PcodeOp.CALLOTHER) continue;
-                for (int i = 1; i < op.getNumInputs(); i++) if (pointsInto(op.getInput(i), offset, true)) return true;
-            }
-            return isKept(new Held(offset, true)) || !holding(new Held(offset, true)).isEmpty();
+            return anyOf(places().passed, offset, true) || isKept(new Held(offset, true))
+                || !holding(new Held(offset, true)).isEmpty();
         }
 
-        private boolean isKept(Held local) {
-            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
-                PcodeOpAST op = ops.next();
-                Varnode value = op.getOpcode() == PcodeOp.STORE ? op.getInput(2)
-                    : (op.getOpcode() == PcodeOp.COPY || op.getOpcode() == PcodeOp.CAST)
-                        && op.getOutput().getAddress().isMemoryAddress() ? op.getInput(0) : null;
-                if (value != null && pointsInto(value, local.offset(), local.holds())) return true;
-            }
+        private boolean isKept(Held local) { return anyOf(places().stored, local.offset(), local.holds()); }
+
+        private boolean anyOf(java.util.Collection<Reach> addresses, long offset, boolean holds) {
+            for (Reach each : addresses) if (into(each, offset, holds)) return true;
             return false;
         }
 
         private record Held(long offset, boolean holds) { }
 
+        private record Place(Address site, long offset) { }
+
         private record Step(Varnode at, long added, boolean exact) { }
 
-        private boolean pointsInto(Varnode argument, long offset) {
-            return pointsInto(argument, offset, false);
+        /** An address on the stack a value was made from: where, what was added since, and whether that is all of it. */
+        private record Base(long by, long added, boolean exact) { }
+
+        /** The addresses on the stack a value may be of; `any` where that cannot be told. */
+        private record Reach(boolean any, java.util.Set<Base> bases) {
+            boolean none() { return !any && bases.isEmpty(); }
         }
 
-        /** Whether an address may be of the local at `offset`: every way it was made is followed. Where the
-            local `holds` an address, one of a local below it counts too: a structure nobody has typed is
-            shown as a local for each field. None spans the return address, at 0. */
+        /**
+         * The function's values that may be an address on its stack, by what is
+         * done with them. Each is followed once: asked again for every local, a
+         * function of many locals took minutes.
+         */
+        private static final class Places {
+            final java.util.Set<Reach> passed = new java.util.LinkedHashSet<>();
+            final java.util.Set<Reach> stored = new java.util.LinkedHashSet<>();
+            final Map<Long, java.util.Set<Reach>> locals = new java.util.TreeMap<>();
+            /** Each local's first byte and the one after its last. */
+            final List<long[]> spans = new ArrayList<>();
+        }
+
+        private Places places;
+        private final Map<Varnode, Reach> followed = new java.util.HashMap<>();
+        private final Map<Place, java.util.Set<Passed>> givenAt = new java.util.HashMap<>();
+
+        private Places places() {
+            if (places != null) return places;
+            Places all = new Places();
+            for (java.util.Iterator<ghidra.program.model.pcode.HighSymbol> symbols = high.getLocalSymbolMap().getSymbols(); symbols.hasNext();) {
+                var storage = symbols.next().getStorage();
+                if (storage == null || !storage.isStackStorage()) continue;
+                all.spans.add(new long[] { storage.getStackOffset(), storage.getStackOffset() + storage.size() });
+            }
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                Varnode out = op.getOutput();
+                if (out != null && out.getAddress().isStackAddress()) {
+                    Reach reach = reach(out);
+                    if (!reach.none()) all.locals.computeIfAbsent(out.getAddress().getOffset(), key -> new java.util.LinkedHashSet<>()).add(reach);
+                }
+                Varnode value = null;
+                switch (op.getOpcode()) {
+                    case PcodeOp.CALL: case PcodeOp.CALLIND: case PcodeOp.CALLOTHER:
+                        for (int i = 1; i < op.getNumInputs(); i++) {
+                            Reach reach = reach(op.getInput(i));
+                            if (!reach.none()) all.passed.add(reach);
+                        }
+                        break;
+                    case PcodeOp.STORE: value = op.getInput(2); break;
+                    case PcodeOp.COPY: case PcodeOp.CAST: if (out.getAddress().isMemoryAddress()) value = op.getInput(0); break;
+                    default:
+                }
+                if (value != null && !reach(value).none()) all.stored.add(reach(value));
+            }
+            return places = all;
+        }
+
+        /** Whether an address may be of the local at `offset`. Where the local `holds` an address, one of a
+            local below it counts too: a structure nobody has typed is shown as a local for each field. None
+            spans the return address, at 0. */
         private boolean pointsInto(Varnode argument, long offset, boolean holds) {
+            return into(reach(argument), offset, holds);
+        }
+
+        private boolean into(Reach reach, long offset, boolean holds) {
+            if (reach.any()) return true;
+            for (Base base : reach.bases()) {
+                long by = base.by();
+                if (holds && by <= offset && (by < 0) == (offset < 0) || within(by, offset)
+                    || base.exact() && by + base.added() == offset) return true;
+            }
+            return false;
+        }
+
+        /** Every way the address was made is followed. */
+        private Reach reach(Varnode argument) {
+            Reach known = followed.get(argument);
+            if (known == null) followed.put(argument, known = follow(argument));
+            return known;
+        }
+
+        private Reach follow(Varnode argument) {
+            Reach any = new Reach(true, java.util.Set.of());
             var stack = program.getCompilerSpec().getStackPointer();
+            java.util.Set<Base> bases = new java.util.LinkedHashSet<>();
             java.util.Set<Varnode> seen = new java.util.HashSet<>();
             java.util.ArrayDeque<Step> queue = new java.util.ArrayDeque<>(List.of(new Step(argument, 0, true)));
             while (!queue.isEmpty()) {
                 Step step = queue.removeFirst();
                 if (!seen.add(step.at())) continue;
                 // Too long a way to read: it may be.
-                if (seen.size() > 200) return true;
+                if (seen.size() > 200) return any;
                 PcodeOp def = step.at().getDef();
                 if (def == null) continue;
                 Varnode first = def.getInput(0);
@@ -2617,7 +2688,8 @@ public class ExportCode extends GhidraScript {
                         Varnode second = def.getInput(1);
                         long by = second.isConstant() ? signed(second.getOffset(), second.getSize()) : 0;
                         if (stack != null && first.isRegister() && first.getDef() == null && first.getAddress().equals(stack.getAddress())) {
-                            if (!second.isConstant() || holds && by <= offset && (by < 0) == (offset < 0) || within(by, offset) || step.exact() && by + step.added() == offset) return true;
+                            if (!second.isConstant()) return any;
+                            bases.add(new Base(by, step.added(), step.exact()));
                             break;
                         }
                         queue.add(new Step(first, step.added() + by, step.exact() && second.isConstant()));
@@ -2636,17 +2708,14 @@ public class ExportCode extends GhidraScript {
                     default:
                 }
             }
-            return false;
+            return new Reach(false, bases);
         }
 
         /** Whether the local at `offset` is the one `base` is an address in. */
         private boolean within(long base, long offset) {
             if (base == offset) return true;
-            for (java.util.Iterator<ghidra.program.model.pcode.HighSymbol> all = high.getLocalSymbolMap().getSymbols(); all.hasNext();) {
-                var storage = all.next().getStorage();
-                if (storage == null || !storage.isStackStorage()) continue;
-                long start = storage.getStackOffset(), end = start + storage.size();
-                if (start <= base && base < end) return start <= offset && offset < end;
+            for (long[] span : places().spans) {
+                if (span[0] <= base && base < span[1]) return span[0] <= offset && offset < span[1];
             }
             return false;
         }
@@ -2703,6 +2772,9 @@ public class ExportCode extends GhidraScript {
             kept.clear();
             holders.clear();
             exposed.clear();
+            places = null;
+            followed.clear();
+            givenAt.clear();
             followParameters(function, high);
             markup = results.getCCodeMarkup();
             printed = null;
