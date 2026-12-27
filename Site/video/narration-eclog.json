@@ -1,0 +1,426 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0.7,
+     "pause": 0.4,
+     "text": "Дамп памяти EC, снятый с платы: 192 КБ",
+     "say": "На плате ноутбука есть контроллер йе це. Он управляет питанием и ведёт собственный журнал событий."
+    },
+    {
+     "at": 0.8,
+     "hold": 3.4,
+     "pause": 0.5,
+     "text": "Дамп памяти EC, снятый с платы: 192 КБ",
+     "say": "Этот дамп снят с флеш-памяти самого контроллера. Его размер – сто девяносто два килобайта."
+    },
+    {
+     "at": 3.8,
+     "hold": 6.3,
+     "pause": 0.5,
+     "text": "Инструменты ▸ Структура UEFI",
+     "say": "Откроем меню «Инструменты», пункт «Структура уйефи»."
+    },
+    {
+     "at": 7.2,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "Прошивка EC ▸ Рабочие данные EC ▸ Журнал событий",
+     "say": "В дереве раскроем прошивку йе це, затем рабочие данные, и выберем журнал событий."
+    },
+    {
+     "at": 14.2,
+     "hold": 17.4,
+     "pause": 0.5,
+     "text": "В дампе журнал занимает 128 байт",
+     "say": "В дампе журнал занимает всего сто двадцать восемь байт."
+    },
+    {
+     "at": 18.2,
+     "hold": 20.8,
+     "pause": 0.8,
+     "text": "Программа показывает его списком событий",
+     "say": "Программа показывает его понятным списком событий."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.9,
+     "pause": 0.5,
+     "text": "32 записи: код события, его значение и температура",
+     "say": "Эта плата из ноутбука леново легион пять. В журнале тридцать две записи: код события, его значение и температура."
+    },
+    {
+     "at": 4.8,
+     "hold": 9.2,
+     "pause": 0.5,
+     "text": "0x20: GPU перестал отвечать контроллеру по SMBus",
+     "say": "Код двадцать: графический процессор перестал отвечать контроллеру по шине эс-эм-бас.",
+     "fix": [
+      [
+       "э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?б\\+?а\\+?с(?!\\+)",
+       "эс-эм-б+ас"
+      ]
+     ]
+    },
+    {
+     "at": 9.8,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "EC перезапускается, его GPIO возвращаются в исходное состояние",
+     "say": "Кнопка в строке открывает пояснение. Контроллер перезапускается, и его выводы возвращаются в исходное состояние."
+    },
+    {
+     "at": 14.6,
+     "hold": 19,
+     "pause": 0.5,
+     "text": "Большинство стабилизаторов питания отключается, плата выключается",
+     "say": "Большинство стабилизаторов питания отключается, и плата выключается."
+    },
+    {
+     "at": 19.2,
+     "hold": 23.2,
+     "pause": 0.5,
+     "text": "Температура процессора 79 °C, показания GPU уже не поступали",
+     "say": "Показания графического процессора уже не поступали, а центральный процессор нагрелся до семидесяти девяти градусов."
+    },
+    {
+     "at": 23.4,
+     "hold": 27.4,
+     "pause": 0.5,
+     "text": "Следующая запись: EC запускается после сброса",
+     "say": "Следующая запись: контроллер запускается после сброса."
+    },
+    {
+     "at": 28.2,
+     "hold": 32.5,
+     "pause": 0.5,
+     "text": "Ниже тот же отказ записан ещё раз",
+     "say": "Ниже тот же отказ записан ещё раз."
+    },
+    {
+     "at": 32.8,
+     "hold": 37.4,
+     "pause": 0.8,
+     "text": "Журнал подсказывает, где искать: GPU и его линия SMBus",
+     "say": "Журнал подсказывает, где искать неисправность: в графическом процессоре и его линии эс-эм-бас.",
+     "fix": [
+      [
+       "э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?б\\+?а\\+?с(?!\\+)",
+       "эс-эм-б+ас"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.2,
+     "pause": 0.5,
+     "text": "Дамп EC с платы NM-D711",
+     "say": "Теперь дамп контроллера с другой платы, из ноутбука леново легион пять про."
+    },
+    {
+     "at": 3.4,
+     "hold": 7.8,
+     "pause": 0.5,
+     "text": "0x66: при включении платформа не вышла из сброса",
+     "say": "Здесь код шестьдесят шесть: при включении платформа осталась в состоянии сброса."
+    },
+    {
+     "at": 8,
+     "hold": 12.2,
+     "pause": 0.5,
+     "text": "Так было девять раз, и каждый раз EC выключал плату",
+     "say": "Так было девять раз, и каждый раз контроллер выключал плату."
+    },
+    {
+     "at": 12.6,
+     "hold": 18.2,
+     "pause": 0.8,
+     "text": "Последние три записи – штатные выключения",
+     "say": "Последние три записи – это штатные выключения."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.9,
+     "pause": 0.5,
+     "text": "Дамп BIOS платы NM-D562",
+     "say": "Чтобы увидеть журнал, нужен дамп самого контроллера. Для сравнения откроем дамп биоса первой платы."
+    },
+    {
+     "at": 3.8,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "В нём есть копия прошивки EC",
+     "say": "В этом дампе есть и копия прошивки контроллера."
+    },
+    {
+     "at": 8,
+     "hold": 12.9,
+     "pause": 0.5,
+     "text": "В копии только сама прошивка, рабочих данных нет",
+     "say": "Рабочих данных в копии нет, там только сама прошивка."
+    },
+    {
+     "at": 14.2,
+     "hold": 19.8,
+     "pause": 0.8,
+     "text": "На месте журнала пусто: он есть только в памяти EC на плате",
+     "say": "На месте журнала пусто: он хранится только в памяти контроллера на плате."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 5,
+     "pause": 0.5,
+     "text": "Плату программа определяет по прошивке EC",
+     "say": "Модель платы программа определяет по прошивке контроллера."
+    },
+    {
+     "at": 5.4,
+     "hold": 10.4,
+     "pause": 0.5,
+     "text": "Значение каждого кода события установлено по коду самой прошивки",
+     "say": "Значение каждого кода установлено разбором самой прошивки."
+    },
+    {
+     "at": 10.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "Коды у разных плат различаются: каждую прошивку разбирают отдельно",
+     "say": "У разных плат коды различаются, поэтому прошивку каждой платы приходится разбирать отдельно."
+    },
+    {
+     "at": 15.8,
+     "hold": 21.2,
+     "pause": 0.8,
+     "text": "Сейчас это NM-D562, NM-D563 и NM-D711. Со временем добавятся другие",
+     "say": "Сейчас программа знает коды нескольких плат леново легион. Со временем добавятся и другие."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Показывает журнал событий йе це: что контроллер записал перед выключением платы. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0.7,
+     "pause": 0.4,
+     "text": "The EC’s own flash, read on the board: 192 KB",
+     "say": "A laptop board has an E-C controller. It manages the power and keeps an event log of its own."
+    },
+    {
+     "at": 0.8,
+     "hold": 3.4,
+     "pause": 0.5,
+     "text": "The EC’s own flash, read on the board: 192 KB",
+     "say": "This dump is read from the controller itself. Its size is one hundred ninety-two kilobytes."
+    },
+    {
+     "at": 3.8,
+     "hold": 6.3,
+     "pause": 0.5,
+     "text": "Tools ▸ UEFI Structure",
+     "say": "We open the Tools menu, UEFI Structure."
+    },
+    {
+     "at": 7.2,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "EC firmware ▸ EC run-time data ▸ Event log",
+     "say": "In the tree we open the E-C firmware, then its run-time data, and select the event log."
+    },
+    {
+     "at": 14.2,
+     "hold": 17.4,
+     "pause": 0.5,
+     "text": "In the dump the log is 128 bytes",
+     "say": "In the dump the log takes only one hundred twenty-eight bytes."
+    },
+    {
+     "at": 18.2,
+     "hold": 20.8,
+     "pause": 0.8,
+     "text": "The program shows it as a list of events",
+     "say": "The program shows it as a readable list of events."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.9,
+     "pause": 0.5,
+     "text": "32 records: the event code, its meaning and the temperature",
+     "say": "This board is from a Lenovo Legion five. The log has thirty-two records: the event code, its meaning and the temperature."
+    },
+    {
+     "at": 4.8,
+     "hold": 9.2,
+     "pause": 0.5,
+     "text": "0x20: the GPU stopped answering the controller over SMBus",
+     "say": "Code twenty: the graphics processor stopped answering the controller over the S-M bus."
+    },
+    {
+     "at": 9.8,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "The EC resets itself, and its GPIOs return to their reset state",
+     "say": "The button in the row opens an explanation. The controller resets itself, and its pins return to their reset state."
+    },
+    {
+     "at": 14.6,
+     "hold": 19,
+     "pause": 0.5,
+     "text": "Most voltage regulators turn off, and the board switches off",
+     "say": "Most voltage regulators turn off, and the board switches off."
+    },
+    {
+     "at": 19.2,
+     "hold": 23.2,
+     "pause": 0.5,
+     "text": "The processor was at 79 °C; the GPU no longer gave a reading",
+     "say": "The graphics processor no longer gave a reading, and the main processor was at seventy-nine degrees."
+    },
+    {
+     "at": 23.4,
+     "hold": 27.4,
+     "pause": 0.5,
+     "text": "The next record: the EC starts after the reset",
+     "say": "The next record: the controller starts after the reset."
+    },
+    {
+     "at": 28.2,
+     "hold": 32.5,
+     "pause": 0.5,
+     "text": "Further down, the same failure is recorded again",
+     "say": "Further down, the same failure is recorded again."
+    },
+    {
+     "at": 32.8,
+     "hold": 37.4,
+     "pause": 0.8,
+     "text": "The log tells you where to look: the GPU and its SMBus line",
+     "say": "The log tells you where to look for the fault: the graphics processor and its S-M bus line."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.2,
+     "pause": 0.5,
+     "text": "An EC dump from an NM-D711 board",
+     "say": "Now a dump of the controller from another board, from a Lenovo Legion five Pro."
+    },
+    {
+     "at": 3.4,
+     "hold": 7.8,
+     "pause": 0.5,
+     "text": "0x66: at power-on the platform did not come out of reset",
+     "say": "Here the code is sixty-six: at power-on the platform stayed in reset."
+    },
+    {
+     "at": 8,
+     "hold": 12.2,
+     "pause": 0.5,
+     "text": "It happened nine times, and each time the EC switched the board off",
+     "say": "It happened nine times, and each time the controller switched the board off."
+    },
+    {
+     "at": 12.6,
+     "hold": 18.2,
+     "pause": 0.8,
+     "text": "The last three records are normal shutdowns",
+     "say": "The last three records are normal shutdowns."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.9,
+     "pause": 0.5,
+     "text": "A BIOS dump of the NM-D562 board",
+     "say": "To see the log, you need a dump of the controller itself. For comparison, we open a BIOS dump of the first board."
+    },
+    {
+     "at": 3.8,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "It holds a copy of the EC firmware",
+     "say": "It holds a copy of the E-C firmware."
+    },
+    {
+     "at": 8,
+     "hold": 12.9,
+     "pause": 0.5,
+     "text": "The copy is the firmware alone, with no run-time data",
+     "say": "The copy has no run-time data, only the firmware itself."
+    },
+    {
+     "at": 14.2,
+     "hold": 19.8,
+     "pause": 0.8,
+     "text": "The log’s place is empty: only the EC on the board holds the log",
+     "say": "The log area is empty: the log is kept only in the memory of the controller on the board."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 5,
+     "pause": 0.5,
+     "text": "The program identifies the board by its EC firmware",
+     "say": "The program identifies the board by the firmware of its controller."
+    },
+    {
+     "at": 5.4,
+     "hold": 10.4,
+     "pause": 0.5,
+     "text": "What each code means was found by analysing the EC firmware’s code",
+     "say": "The meaning of each code was found by analysing the firmware itself."
+    },
+    {
+     "at": 10.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "The codes differ between boards: each firmware is analysed separately",
+     "say": "The codes differ between boards, so the firmware of each board has to be analysed separately."
+    },
+    {
+     "at": 15.8,
+     "hold": 21.2,
+     "pause": 0.8,
+     "text": "So far NM-D562, NM-D563 and NM-D711. Others will be added over time",
+     "say": "For now the program knows the codes of several Lenovo Legion boards. Others will be added over time."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "say": "It shows the E-C event log: what the controller recorded before the board switched off. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}

@@ -1,6 +1,6 @@
 // The film on the EC event log: a read of the controller's chip, the log of one board and of another, the copy in a BIOS dump that has none, and where the meanings come from.
 async function scenes(){const m=s=>`eclog/${s}/${L}/`,A=m('d562'),B=m('d711'),E=m('bios'),C=await J(A),X=await J(B),O=await J(E);
-const r=(a,b,x)=>[a,b,...x],out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],on=b=>[b[0]+b[2]*.7,b[1]+b[3]*.6],all=[1,640,360],tree=[1.5,426,240],BYTES=[523,380,402,141];
+const r=(a,b,x)=>[a,b,...x],out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],on=b=>[b[0]+b[2]*.7,b[1]+b[3]*.6],all=[.98,640,360],tree=[1.5,426,240],BYTES=[523,380,402,141];
 // A record of the large view, from its number to the end of its data; a run of records from one to another.
 const rec=(c,a,b=a,w=R?766:720)=>[458,c[a][1]-2,w,c[b][1]+c[b][3]-c[a][1]+3],big=(y,q=1.5)=>[q,860,y],mid=b=>b[1]+b[3]/2,DATA=R?[1100,122]:[1060,122],t4=mid(C.rec[4]),t21=mid(C.low[21]);
 const Z=[
@@ -24,7 +24,7 @@ h:[r(4,7.2,out(O.ec,0)),[8.4,13,9,O.ec[1]+22,421,110],[14.8,20,523,380,402,312]]
 s:[[0,R?'Дамп BIOS платы NM-D562':'A BIOS dump of the NM-D562 board'],[3.8,R?'В нём есть копия прошивки EC':'It holds a copy of the EC firmware'],[8,R?'В копии только сама прошивка, рабочих данных нет':'The copy is the firmware alone, with no run-time data'],[14.2,R?'На месте журнала пусто: он есть только в памяти EC на плате':'The log’s place is empty: only the EC on the board holds the log']]},
 {d:21.4,t:R?['Откуда известны значения кодов','Из разбора кода прошивки EC']:['How the codes are known','From analysing the code of the EC firmware'],
 f:[[0,A+'board']],k:[[0,...big(330)],[21.4,...big(330)]],p:[[0,980,560],[1.4,R?990:920,C.boardv[1]+24],[6,1120,470]],c:[],
-h:[[1,5,C.boardv[0]-5,C.boardv[1]-2,C.boardv[2]-2,C.boardv[3]+3],[5.8,10.4,R?560:554,400,R?486:504,300]],
+h:[[1,5,C.boardv[0]-5,C.boardv[1]-2,C.boardv[2]-2,C.boardv[3]+3],[5.8,10.4,R?560:554,402,R?486:504,298]],
 s:[[0,R?'Плату программа определяет по прошивке EC':'The program identifies the board by its EC firmware'],[5.4,R?'Значение каждого кода события установлено по коду самой прошивки':'What each code means was found by analysing the EC firmware’s code'],[10.8,R?'Это медленная и дорогая работа, а коды у разных плат различаются':'That is slow and costly work, and the codes differ between boards'],[15.8,R?'Сейчас это NM-D562, NM-D563 и NM-D711. Со временем добавятся другие':'So far NM-D562, NM-D563 and NM-D711. Others will be added over time']]}];
 Z.end={d:8,t:R?['ByteRipper','Журнал событий EC: что контроллер записал\nперед выключением платы.\n\nWindows, macOS и браузер\nmaxshevelev.github.io/ByteRipper']:['ByteRipper','The EC event log: what the controller recorded\nbefore the board switched off.\n\nWindows, macOS and browser\nmaxshevelev.github.io/ByteRipper']};
 return Z}
