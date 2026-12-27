@@ -72,6 +72,34 @@ final class AnalysisServerTreeTests: XCTestCase {
         XCTAssertEqual(drawn(tab).last, expected.last, file: file, line: line)
     }
 
+    /// Open with Code shows a bar on the module's card until its panel is up:
+    /// on that card only, and there again when the reader comes back to it.
+    func testACardShowsItsModulesCodeBeingLoaded() async throws {
+        let tab = await makeTab()
+        await server.set(modules: 2)
+        tab.catalogueMayHaveChanged()
+        await rows(["NM-D711", "H1CN56WW", "M0", "M1"], in: tab)
+        tab.card.openingShownAfter = 0
+        func choose(_ row: Int) { tab.outline.selectRowIndexes([row], byExtendingSelection: false) }
+        choose(2)
+        XCTAssertFalse(tab.card.showsOpeningBar)
+        let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent("no-store-\(UUID().uuidString)")
+        let module = SHA256Digest(data: Data([0]))
+        tab.open(module, root: nowhere)
+        let load = try XCTUnwrap(tab.openingTask)
+        XCTAssertTrue(tab.card.showsOpeningBar)
+        XCTAssertFalse(tab.card.canOpenCode, "one load at a time")
+        tab.open(module, root: nowhere)
+        XCTAssertFalse(load.isCancelled, "asked for again, the load goes on")
+        choose(3)
+        XCTAssertFalse(tab.card.showsOpeningBar, "another module's card")
+        choose(2)
+        XCTAssertTrue(tab.card.showsOpeningBar, "and the module's again")
+        tab.stopOpening()
+        XCTAssertTrue(load.isCancelled)
+        XCTAssertFalse(tab.card.showsOpeningBar)
+    }
+
     func testAPublishShowsInAnOpenBranch() async {
         let tab = await makeTab()
         await server.set(modules: 3)

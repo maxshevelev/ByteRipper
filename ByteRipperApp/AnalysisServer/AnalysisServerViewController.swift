@@ -37,6 +37,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     var makeSiblingTab: (() -> MainViewController?)?
     /// The module an Open with Code is reading; the last asked for opens.
     var openingTask: Task<Void, Never>?
+    /// That module, until its panel is up: its card shows the load.
+    private(set) var openingModule: SHA256Digest?
     var lastAlert: AlertRecord?
     var joinOpenPanel: ((NSOpenPanel) -> URL?)?
     var joinConfirm: ((NSAlert) -> NSApplication.ModalResponse)?
@@ -650,6 +652,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         if redraw { card.show(node.card(parent: parent)) }
         guard case .module(let module) = node.kind else { return }
         let sha = module.module
+        if redraw { card.setOpeningCode(sha == openingModule) }
         let client = client
         let boards = roots
         listedAsked += 1
@@ -718,6 +721,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             let open = NSMenuItem(title: L("Open with Code"), action: #selector(openChosenFromMenu(_:)), keyEquivalent: "")
             open.target = self
             open.representedObject = module.module.hex
+            open.tag = row
             menu.addItem(open)
             menu.addItem(.separator())
         }
@@ -729,6 +733,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     @objc private func openChosenFromMenu(_ sender: NSMenuItem) {
         guard let hex = sender.representedObject as? String, let module = SHA256Digest(hex: hex) else { return }
+        // The row becomes the one chosen, as a double click makes it: its card
+        // is where the load shows.
+        if self.module(at: sender.tag)?.module == module {
+            outline.selectRowIndexes(IndexSet(integer: sender.tag), byExtendingSelection: false)
+        }
         open(module)
     }
 
@@ -741,21 +750,41 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// The module's code in a panel over the catalogue: its panel raised where
     /// it was left, or its code read and opened.
     func open(_ module: SHA256Digest, root: URL? = nil) {
-        openingTask?.cancel()
         if let open = fragments.codePanel(module: module, over: nil) {
+            stopOpening()
             fragments.expand(open)
             return
         }
+        // Asked for again while it loads: it goes on.
+        guard module != openingModule else { return }
+        stopOpening()
+        openingModule = module
+        showOpening()
         openingTask = Task { [weak self] in
             do {
                 let opening = try await CatalogModuleOpening.load(module, root: root)
-                guard !Task.isCancelled else { return }
-                self?.fragments.openCode(of: opening)
+                guard !Task.isCancelled, let self else { return }
+                self.fragments.openCode(of: opening)
+                self.stopOpening()
             } catch {
-                guard !Task.isCancelled else { return }
-                self?.presentFailure(error)
+                guard !Task.isCancelled, let self else { return }
+                self.stopOpening()
+                self.presentFailure(error)
             }
         }
+    }
+
+    /// The load is over, done or let go.
+    func stopOpening() {
+        openingTask?.cancel()
+        openingTask = nil
+        openingModule = nil
+        showOpening()
+    }
+
+    /// The bar on the card, while the card is the module's being opened.
+    private func showOpening() {
+        card.setOpeningCode(openingModule != nil && module(at: outline.selectedRow)?.module == openingModule)
     }
 
     /// The last panel folded: the keyboard goes back to the tree — or to

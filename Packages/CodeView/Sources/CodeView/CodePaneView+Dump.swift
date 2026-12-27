@@ -104,10 +104,21 @@ extension CodePaneView {
     /// pane when it must and scrolls sideways; a string's text takes the
     /// pane's remaining width and is cut there.
     func layOutNavigatorColumns() {
+        // What the table selects by itself while it is laid out is not the
+        // reader's choice.
+        let wasSyncing = syncingSelection
+        syncingSelection = true
+        defer { syncingSelection = wasSyncing }
         let wanted = navigatorColumns
         let wantsColumns = !wanted.isEmpty
         let shown = functionTable.tableColumns.map(\.identifier.rawValue)
         if shown != (wantsColumns ? wanted.map(\.id) : ["function"]) {
+            // The table has no rows while its columns change: in a pane not
+            // laid out yet every row counts as visible, and a column added
+            // made a cell for each — two seconds of BdsDxe's 608 functions,
+            // on the main thread, thrown away by the reload after it.
+            functionTable.dataSource = nil
+            defer { functionTable.dataSource = self }
             for column in functionTable.tableColumns { functionTable.removeTableColumn(column) }
             if wantsColumns {
                 for (id, title) in wanted {
@@ -217,12 +228,15 @@ extension CodePaneView {
         }
     }
 
-    func configure(_ table: NSTableView, identifier: String) {
+    /// `style` here, before the table has rows: a style set later draws every
+    /// one of them again, and in a pane not laid out yet every row counts as
+    /// visible.
+    func configure(_ table: NSTableView, identifier: String, style: NSTableView.Style = .plain) {
         let column = NSTableColumn(identifier: .init(identifier))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .plain
+        table.style = style
         table.rowSizeStyle = .custom
         table.rowHeight = Self.codeLineHeight
         table.intercellSpacing = NSSize(width: 0, height: 0)

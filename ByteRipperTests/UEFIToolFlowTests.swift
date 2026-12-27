@@ -555,7 +555,9 @@ final class UEFIToolFlowTests: XCTestCase {
         let item = NSMenuItem()
         item.representedObject = UEFIToolModule.identifier
         controller.frontSurface.commands.activateTool(item)
-        XCTAssertTrue(pumpUntil(5) { window.firstResponder is NSTableView }, "the panel's table has the keyboard")
+        XCTAssertTrue(pumpUntil(5) {
+            (window.firstResponder as? NSTableView)?.isDescendant(of: controller.tools.panel) == true
+        }, "the panel's table has the keyboard")
 
         controller.frontSurface.commands.activateTool(NSMenuItem())
         XCTAssertTrue(window.firstResponder is HexView, "None hands it back to the dump")

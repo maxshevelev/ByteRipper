@@ -46,6 +46,15 @@ final class CatalogNodeCard: NSView {
     // colour, and Return in the tree opens the module chosen.
     private lazy var openButton = ToolPanelPopover.action(L("Open with Code"), target: self, action: #selector(openCode))
     private let codeNote = NSTextField(wrappingLabelWithString: "")
+    /// The module's code is being loaded and its panel made: a bar beside the
+    /// button, once that has taken a moment.
+    private let openingBar = NSProgressIndicator()
+    private var openingReveal: DispatchWorkItem?
+    private(set) var isOpeningCode = false
+    /// Whether the code can be opened from here (`setCode`).
+    private var codeOpens = false
+    /// How long a load goes on before the bar shows, as the code panel's.
+    var openingShownAfter: TimeInterval = 0.3
     private let descriptionReader = CodeDescriptionReader()
     private let body = NSStackView()
     private var content: Content?
@@ -70,7 +79,13 @@ final class CatalogNodeCard: NSView {
         ControlHelp.describe(openButton, L("Opens the module's code, read from the analysis server"))
         codeNote.textColor = .secondaryLabelColor
         codeNote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let buttonRow = NSStackView(views: [openButton, codeNote])
+        openingBar.style = .bar
+        openingBar.isIndeterminate = true
+        openingBar.controlSize = .small
+        openingBar.isHidden = true
+        openingBar.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        ControlHelp.describe(openingBar, L("Loading the module's code"))
+        let buttonRow = NSStackView(views: [openButton, openingBar, codeNote])
         buttonRow.orientation = .horizontal
         buttonRow.alignment = .centerY
         buttonRow.spacing = 8
@@ -131,6 +146,10 @@ final class CatalogNodeCard: NSView {
     /// description arrive later (`setCode`, `setDescription`).
     func show(_ content: Content?) {
         self.content = content
+        // A module's own is the tab's to say: drawn again during a load, the
+        // card keeps the bar it has.
+        if content?.isModule != true { setOpeningCode(false) }
+        codeOpens = false
         openButton.isEnabled = false
         codeNote.stringValue = ""
         descriptionReader.clear()
@@ -153,12 +172,39 @@ final class CatalogNodeCard: NSView {
     func setCode(_ result: Result<Void, CatalogModuleOpening.Failure>) {
         switch result {
         case .success:
-            openButton.isEnabled = true
+            codeOpens = true
             codeNote.stringValue = ""
         case .failure(let failure):
-            openButton.isEnabled = false
+            codeOpens = false
             codeNote.stringValue = failure.message
         }
+        openButton.isEnabled = codeOpens && !isOpeningCode
+    }
+
+    /// The code of the module on the card is being opened, or that is over.
+    func setOpeningCode(_ opening: Bool) {
+        guard opening != isOpeningCode else { return }
+        isOpeningCode = opening
+        openButton.isEnabled = codeOpens && !opening
+        openingReveal?.cancel()
+        openingReveal = nil
+        guard opening else {
+            openingBar.stopAnimation(nil)
+            openingBar.isHidden = true
+            return
+        }
+        guard openingShownAfter > 0 else {
+            showOpeningBar()
+            return
+        }
+        let reveal = DispatchWorkItem { [weak self] in self?.showOpeningBar() }
+        openingReveal = reveal
+        DispatchQueue.main.asyncAfter(deadline: .now() + openingShownAfter, execute: reveal)
+    }
+
+    private func showOpeningBar() {
+        openingBar.isHidden = false
+        openingBar.startAnimation(nil)
     }
 
     /// The module's description; nil says it has none.
@@ -213,6 +259,7 @@ final class CatalogNodeCard: NSView {
     var shownSentence: String? { sentence.isHidden ? nil : sentence.stringValue }
     var shownHint: String? { hint.isHidden ? nil : hint.stringValue }
     var canOpenCode: Bool { !openButton.isHidden && openButton.superview?.isHidden == false && openButton.isEnabled }
+    var showsOpeningBar: Bool { !openingBar.isHidden }
     var shownCodeNote: String { codeNote.stringValue }
     var shownDescription: String { descriptionReader.shownText }
 }

@@ -81,8 +81,7 @@ extension AnalysisServerViewController: PanelDockTab {
     /// The window is closing, however it is closed: it lives on, so its panels
     /// are let go here, and a module still being read opens nothing (DK10).
     func tabIsClosing() {
-        openingTask?.cancel()
-        openingTask = nil
+        stopOpening()
         dropWaitingPanels()
         for id in fragments.dock.panels { fragments.close(id, animated: false) }
         history.removeAll()

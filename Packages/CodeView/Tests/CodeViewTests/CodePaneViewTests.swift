@@ -51,6 +51,59 @@ final class CodePaneViewTests: XCTestCase {
         """.utf8))
     }
 
+    /// A pane is made before it has a size, when a table takes every row for
+    /// a visible one: a module of many functions opens without a cell being
+    /// made for each.
+    func testAPaneOfManyFunctionsMakesNoCellForEach() throws {
+        let functions = (0..<600).map {
+            #"{"entry":"\#(String(format: "0x%X", 0x220 + $0 * 16))","name":"Function\#($0)","instructions":[]}"#
+        }.joined(separator: ",")
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data(
+            #"{"script_version":2,"ghidra":"12.1.2","program":{"image_base":"0x0"},"functions":[\#(functions)]}"#.utf8))
+        let before = CodeNavigatorCell.made
+        let view = CodePaneView(manifest: manifest(), artifact: artifact, moduleBytes: moduleBytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 1000, height: 400)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.functionTable.numberOfRows, 600)
+        XCTAssertEqual(view.functionTable.style, .inset)
+        XCTAssertLessThan(CodeNavigatorCell.made - before, 200, "those in sight, and a few more")
+    }
+
+    /// The table loses its rows while its columns change, and allows no empty
+    /// selection: what it selects by itself is not taken for the reader's.
+    func testAChangeOfListOrOrderLeavesTheFunctionOnScreen() throws {
+        let suiteName = "CodePaneViewTests.changeOfColumns"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        let kept = CodePaneView.defaults
+        CodePaneView.defaults = defaults
+        defer {
+            CodePaneView.defaults = kept
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
+                                moduleBytes: moduleBytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 1000, height: 400)
+        view.layoutSubtreeIfNeeded()
+        view.setFunctionOrder(.address)
+        view.selectNavigatorRow(1)
+        let shown = try XCTUnwrap(view.state.function)
+        let tabs = try XCTUnwrap(first(NSSegmentedControl.self, in: view) { $0.label(forSegment: 0) == "Code" })
+        for order in [CodePaneView.FunctionOrder.groups, .address, .calls, .address] {
+            view.setFunctionOrder(order)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(view.state.function, shown, "\(order)")
+        }
+        // Strings, whose first row is bytes and not a function, and back.
+        for list in [1, 0] {
+            tabs.selectedSegment = list
+            tabs.sendAction(tabs.action, to: tabs.target)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(view.state.function, shown, "list \(list)")
+        }
+        XCTAssertEqual(view.functionTable.selectedRow, 1)
+    }
+
     /// The Interfaces tab, between Status and Search: the three kinds as a
     /// tree, an unanswered one saying so, an interface's details under it,
     /// and a click on one opening the code where the module supplies it.

@@ -86,6 +86,8 @@ class CodeNavigatorCell: NSTableCellView {
     /// What the row's mark stands for — `function`, or `group.<level>` —
     /// for a test to read.
     private(set) var iconName: String?
+    /// How many cells were ever made, for a test to read.
+    private(set) static var made = 0
     private var leading: NSLayoutConstraint!
     private var disclosureWidth: NSLayoutConstraint!
     private var disclosureGap: NSLayoutConstraint!
@@ -136,6 +138,7 @@ class CodeNavigatorCell: NSTableCellView {
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
+        Self.made += 1
         self.identifier = identifier
         let field = NSTextField(labelWithString: "")
         field.lineBreakMode = .byTruncatingTail

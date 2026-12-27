@@ -3129,10 +3129,9 @@ import ToolModuleKit
         searchField.sendsSearchStringImmediately = true
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
-        configure(functionTable, identifier: "function")
         // The inset list, as the UEFI tree has it: the selection is the
         // system's rounded block, clear of the panel's edges.
-        functionTable.style = .inset
+        configure(functionTable, identifier: "function", style: .inset)
         functionTable.allowsMultipleSelection = true
         functionTable.rowHeight = Self.navigatorRowHeight
         functionTable.menu = rowMenu()
