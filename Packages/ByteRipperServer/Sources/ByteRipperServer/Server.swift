@@ -264,6 +264,20 @@ public final class Server {
             let address = http.boundAddress.map { $0 == listen.host ? "" : " (\($0))" } ?? ""
             log("listening on \(listen.host)\(address):\(port), token required")
         }
+        if let path = configuration.publicSocket {
+            guard let cas else { throw ServerCommand.Failure(description: "the public entrance needs the store") }
+            do {
+                try PublicEntrance.prepareFolder(of: path)
+                let http = PublicEntrance.server(socket: path, router: try PublicEntrance.router(cas: cas, all: router),
+                                                 tokens: tokens, log: log)
+                try await http.start()
+                servers.append(http)
+            } catch {
+                stop()
+                throw error
+            }
+            log("public entrance on \(path.path), \(PublicEntrance.routes.count) routes")
+        }
         log("console at http://\(Self.hostForURL(configuration.listens[0].host)):\(first)/admin")
         noteStart()
         keepBackup(of: tokens.database)

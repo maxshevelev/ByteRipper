@@ -14,6 +14,12 @@ public protocol HTTPTransport: AnyObject, Sendable {
     func start(address: String, port: UInt16, queue: DispatchQueue,
                onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws -> UInt16
 
+    /// Listens on a Unix socket at `path`, which only this user and root may
+    /// open. A socket left there by an earlier run is replaced; any other file
+    /// is not. Throws `HTTPTransportError`.
+    func start(socket path: String, queue: DispatchQueue,
+               onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws
+
     /// Stops listening and closes every connection. Called on the queue.
     func stop()
 }

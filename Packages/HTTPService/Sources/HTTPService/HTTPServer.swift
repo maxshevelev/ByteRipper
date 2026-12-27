@@ -26,6 +26,15 @@ public final class HTTPServer: @unchecked Sendable {
         /// `Host` and `Origin` (`Design/SERVER_HEADLESS_PLAN.md` decision 19).
         public var screen: (@Sendable (HTTPRequest) -> HTTPError?)?
         public var patience = Patience()
+        /// Listen on this Unix socket, and on no address.
+        public var socket: String?
+        /// Where the client is, from its request: for a listener behind a
+        /// proxy, whose own address says nothing. Read anew for each request,
+        /// since a proxy sends many clients' requests over one connection.
+        public var client: (@Sendable (HTTPRequest) -> String?)?
+        /// A path nothing is served at is "not found" to anybody, a stranger
+        /// too, and no token is looked at for it.
+        public var hidesNothingServed = false
 
         public init(host: String = "127.0.0.1", port: UInt16 = 8765,
                     authorizer: any HTTPAuthorizer,
@@ -143,6 +152,17 @@ public final class HTTPServer: @unchecked Sendable {
     /// Listens, and returns the port it listens on.
     @discardableResult
     public func start() async throws -> UInt16 {
+        if let path = configuration.socket {
+            let transport = SystemTransport()
+            self.transport = transport
+            do {
+                try await transport.start(socket: path, queue: queue) { [weak self] in self?.accept($0) }
+            } catch let error as HTTPTransportError {
+                throw StartError.cannotListen(error.description)
+            }
+            boundAddress = path
+            return 0
+        }
         let address = try Self.resolve(configuration.host)
         boundAddress = address
         let transport = SystemTransport()
@@ -178,9 +198,10 @@ public final class HTTPServer: @unchecked Sendable {
         let router = self.router
         let authorizer = configuration.authorizer
         let screen = configuration.screen
+        let hides = configuration.hidesNothingServed
         receive(on: connection, parser: HTTPParser(
             maxBodyBytes: configuration.maxBodyBytes,
-            admit: { Self.admit($0, router: router, authorizer: authorizer, screen: screen) }), waiting: Waiting())
+            admit: { Self.admit($0, router: router, authorizer: authorizer, screen: screen, hides: hides) }), waiting: Waiting())
     }
 
     /// Who a request is, decided from its headers before its body is read: an
@@ -188,9 +209,10 @@ public final class HTTPServer: @unchecked Sendable {
     /// stranger learns nothing of what is served — for a token the authorizer
     /// accepts (`Design/SERVER_HEADLESS_PLAN.md` §5).
     static func admit(_ head: HTTPRequest, router: HTTPRouter, authorizer: any HTTPAuthorizer,
-                      screen: (@Sendable (HTTPRequest) -> HTTPError?)? = nil) -> HTTPParser.Admission {
+                      screen: (@Sendable (HTTPRequest) -> HTTPError?)? = nil, hides: Bool = false) -> HTTPParser.Admission {
         if let refusal = screen?(head) { return .refuse(refusal) }
         let route = router.route(method: head.method, path: head.path)
+        if hides, route == nil { return .refuse(HTTPError(.notFound, "nothing is served here")) }
         if route?.access == .open {
             // The body would be held in memory for anybody at all, so an open
             // route takes none it did not name a limit for.
@@ -220,7 +242,7 @@ public final class HTTPServer: @unchecked Sendable {
             waiting.due = nil
             waiting.known = false
             report(HTTPActivity(method: request.method, path: request.path, status: error.status,
-                                duration: 0, principal: request.principal, peer: connection.peer))
+                                duration: 0, principal: request.principal, peer: peer(of: request, on: connection)))
             let keepAlive = canContinue && request.headers["connection"]?.lowercased() != "close"
             send(.error(error), on: connection, next: keepAlive ? (parser, waiting) : nil)
             return
@@ -270,7 +292,7 @@ public final class HTTPServer: @unchecked Sendable {
         let router = self.router
         let id = UUID()
         let started = Date()
-        let peer = connection.peer
+        let peer = peer(of: request, on: connection)
         var request = request
         request.peer = peer
         let presence = HTTPClientPresence { [weak self] presence in
@@ -296,6 +318,10 @@ public final class HTTPServer: @unchecked Sendable {
                 self.send(response, on: connection, next: keepAlive && !presence.isWatched ? (parser, waiting) : nil)
             }
         }
+    }
+
+    private func peer(of request: HTTPRequest, on connection: any HTTPTransportConnection) -> String? {
+        configuration.client.map { $0(request) } ?? connection.peer
     }
 
     /// Reads only to learn that the client has gone, while its route works.

@@ -46,7 +46,11 @@ public struct CASService: Sendable {
     /// Every route names its right (`Design/SERVER_HEADLESS_PLAN.md` §5):
     /// `cas.read` for what only reads, `admin` for what writes the store past
     /// a publish and for what reads all of it (`verify`, `export`).
-    public func routes() -> HTTPRouter {
+    ///
+    /// Without `moduleBytes` a module's own image is not given: the store keeps
+    /// it as an object under the module's hash, which every list names, and a
+    /// request for it is answered as for an object the store does not have.
+    public func routes(moduleBytes: Bool = true) -> HTTPRouter {
         var router = HTTPRouter()
         let prefix = ServedStoreProtocol.prefix
         let store = self.store
@@ -61,10 +65,17 @@ public struct CASService: Sendable {
         }
 
         router.add("GET", "\(prefix)/objects/:sha", access: .rights([.casRead])) { request in
-            .bytes(try Self.answer { try store.object(try Self.digest(request.parameters["sha"])) })
+            let digest = try Self.digest(request.parameters["sha"])
+            return .bytes(try Self.answer {
+                try moduleBytes ? store.object(digest) : Self.objectButNoImage(digest, in: store)
+            })
         }
         router.add("GET", "\(prefix)/objects/:sha/root", access: .rights([.casRead])) { request in
             let digest = try Self.digest(request.parameters["sha"])
+            // Only an object the store cut has a root, and an image is not one.
+            guard moduleBytes || !store.isModule(digest) else {
+                throw HTTPError(.notFound, "object \(digest.hex) is not cut")
+            }
             // The root's own file for a client that takes gzip, as URLSession
             // does and inflates by itself: a large module's root is a third of
             // the size that way, and is compressed only once.
@@ -96,6 +107,7 @@ public struct CASService: Sendable {
             for name in names.sha256 {
                 var file = Data()
                 do {
+                    if !moduleBytes { _ = try Self.objectButNoImage(name, in: store) }
                     file = try store.gzippedObject(name)
                 } catch CodeAnalysisError.objectMissing {
                     // Stays empty: the client knows what it lacks.
@@ -255,6 +267,17 @@ public struct CASService: Sendable {
     }
 
     // MARK: -
+
+    /// An object, unless it is a module's own image: then it is missing. A hash
+    /// that names a module is one. So is any object with a zero byte, for a
+    /// module created and not yet published: what the store makes is JSON or
+    /// Markdown, which has none.
+    static func objectButNoImage(_ digest: SHA256Digest, in store: ContentStore) throws -> Data {
+        guard !store.isModule(digest) else { throw CodeAnalysisError.objectMissing(digest.hex) }
+        let object = try store.object(digest)
+        guard !object.contains(0) else { throw CodeAnalysisError.objectMissing(digest.hex) }
+        return object
+    }
 
     static func digest(_ text: String?) throws -> SHA256Digest {
         guard let text, let digest = SHA256Digest(hex: text) else {

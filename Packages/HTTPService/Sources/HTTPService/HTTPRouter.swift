@@ -52,6 +52,21 @@ public struct HTTPRouter: Sendable {
         return nil
     }
 
+    /// The routes `table` names and no other, for an entrance that lists what
+    /// it serves. A name no route has is an error: the table and the routes
+    /// went apart.
+    public func only(_ table: [(method: String, pattern: String)]) throws -> HTTPRouter {
+        var router = HTTPRouter()
+        for name in table {
+            let pattern = name.pattern.split(separator: "/").map(String.init)
+            guard let route = routes.first(where: { $0.method == name.method && $0.pattern == pattern }) else {
+                throw HTTPError(.internalError, "no route is \(name.method) \(name.pattern)")
+            }
+            router.routes.append(route)
+        }
+        return router
+    }
+
     /// Every route of `other`, under its own patterns.
     public mutating func merge(_ other: HTTPRouter) {
         routes += other.routes

@@ -16,6 +16,31 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
 
     public func start(address: String, port: UInt16, queue: DispatchQueue,
                       onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws -> UInt16 {
+        let bootstrap = bootstrap(queue: queue, onConnection: onConnection)
+            .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
+        do {
+            let listener = try await bootstrap.bind(host: address, port: Int(port)).get()
+            queue.sync { self.listener = listener }
+            return UInt16(listener.localAddress?.port ?? 0)
+        } catch {
+            throw HTTPTransportError("\(error)")
+        }
+    }
+
+    public func start(socket path: String, queue: DispatchQueue,
+                      onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) async throws {
+        do {
+            let listener = try await bootstrap(queue: queue, onConnection: onConnection)
+                .bind(unixDomainSocketPath: path, cleanupExistingSocketFile: true).get()
+            queue.sync { self.listener = listener }
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        } catch {
+            throw HTTPTransportError("\(error)")
+        }
+    }
+
+    private func bootstrap(queue: DispatchQueue,
+                           onConnection: @escaping @Sendable (any HTTPTransportConnection) -> Void) -> ServerBootstrap {
         let active: @Sendable (NIOConnection) -> Void = { [weak self] connection in
             let id = ObjectIdentifier(connection)
             queue.async { [weak self] in
@@ -26,9 +51,8 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
                 queue.async { [weak self] in self?.connections[id] = nil }
             }
         }
-        let bootstrap = ServerBootstrap(group: group)
+        return ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
-            .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             // Read when the server asks and not before: a body is held back at
             // the client while the route before it works.
             .childChannelOption(ChannelOptions.autoRead, value: false)
@@ -37,13 +61,6 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
             .childChannelInitializer { channel in
                 channel.pipeline.addHandler(Inbound(NIOConnection(channel, queue: queue), active: active))
             }
-        do {
-            let listener = try await bootstrap.bind(host: address, port: Int(port)).get()
-            queue.sync { self.listener = listener }
-            return UInt16(listener.localAddress?.port ?? 0)
-        } catch {
-            throw HTTPTransportError("\(error)")
-        }
     }
 
     public func stop() {

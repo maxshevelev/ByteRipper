@@ -1,0 +1,264 @@
+import CASService
+import CodeAnalysis
+import Foundation
+import GhidraHost
+import HTTPService
+import ServerAuth
+import XCTest
+@testable import ByteRipperServer
+
+/// The public entrance (`Design/SERVER_ACCOUNTS.md` §9): what it serves, to
+/// whom, and that all else is not there. The server's own routes and accounts
+/// on a store in a temporary folder; no Ghidra is started.
+final class PublicEntranceTests: XCTestCase {
+    private var directory: URL!
+    private var authorizer: ServerAuthorizer!
+    private var store: ContentStore!
+    private var all: HTTPRouter!
+    private var entrance: HTTPRouter!
+
+    override func setUpWithError() throws {
+        // Short: a socket's path has 108 bytes.
+        directory = URL(fileURLWithPath: "/tmp/pe-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database = try ServerSchema.open(in: directory)
+        authorizer = try ServerAuthorizer(database: database)
+        store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let cas = try CASService(store: store)
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("GhidraProjects"),
+                                                   ghidraHome: directory.appendingPathComponent("none"), holder: "local",
+                                                   books: try ReviewBooks(database: database)),
+                              writer: store)
+        all = cas.routes()
+        all.merge(GhidraRoutes.routes(host: host, published: {}))
+        all.add("GET", "/admin/login", access: .open) { _ in .json(["page": true]) }
+        entrance = try PublicEntrance.router(cas: cas, all: all)
+    }
+
+    override func tearDown() {
+        authorizer = nil
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func secret(_ login: String, _ level: AccessLevel, _ rights: Set<HTTPRight> = [.casRead],
+                        role: Role = .user) throws -> String {
+        let account = try authorizer.accounts.add(login: login, name: "", role: role, level: level,
+                                                  temporaryPassword: "correct horse")
+        return try authorizer.tokens.add(name: "mac-\(login)", rights: rights, account: account).secret
+    }
+
+    private func ask(_ router: HTTPRouter, _ method: String, _ path: String, _ principal: HTTPPrincipal,
+                     body: Data = Data()) async -> HTTPResponse {
+        var request = HTTPRequest(method: method, path: path, query: [:], headers: [:], body: body, peer: "192.0.2.1")
+        request.principal = principal
+        return await router.handle(request)
+    }
+
+    /// The table is the whole of it: each route is written here a second time,
+    /// so that one added to the entrance is added twice, by somebody who means it.
+    func testTheTableOfRoutes() {
+        XCTAssertEqual(PublicEntrance.routes.map { "\($0.method) \($0.pattern)" }.sorted(), [
+            "GET /cas/v1/analyses", "GET /cas/v1/analyses/:module", "GET /cas/v1/changes", "GET /cas/v1/guids",
+            "GET /cas/v1/heartbeat", "GET /cas/v1/hello", "GET /cas/v1/library", "GET /cas/v1/library/history/:id",
+            "GET /cas/v1/objects/:sha", "GET /cas/v1/objects/:sha/index", "GET /cas/v1/objects/:sha/root",
+            "GET /cas/v1/registers", "GET /cas/v1/registers/:chip", "GET /cas/v1/reviews/:module",
+            "GET /ghidra/v1/issues/mine", "POST /cas/v1/objects/parts", "POST /ghidra/v1/catalog",
+            "POST /ghidra/v1/issues", "POST /ghidra/v1/issues/:id/confirm",
+        ])
+        XCTAssertThrowsError(try all.only([("GET", "/cas/v1/nothing")]))
+    }
+
+    func testATokenIsAnAccountsAndNoAdministrators() async throws {
+        final class Lines: @unchecked Sendable { var all: [String] = [] }
+        let lines = Lines()
+        let door = PublicAuthorizer(tokens: authorizer.tokens) { lines.all.append($0) }
+        func enter(_ secret: String?) throws -> HTTPPrincipal {
+            try door.principal(for: HTTPRequest(method: "GET", path: "/cas/v1/hello", query: [:],
+                                                headers: secret.map { ["authorization": "Bearer \($0)"] } ?? [:], body: Data()))
+        }
+        _ = try secret("root", .review, [.admin], role: .admin)
+        let boss = try authorizer.tokens.add(name: "boss", rights: [.admin],
+                                             account: XCTUnwrap(authorizer.accounts.all().first { $0.login == "root" })).secret
+        let nobodys = try authorizer.tokens.add(name: "script", rights: [.casRead]).secret
+        var said: Set<String> = []
+        for refused in [nil, "no such token", boss, nobodys] {
+            XCTAssertThrowsError(try enter(refused)) {
+                XCTAssertEqual(($0 as? HTTPError)?.status.code, 401)
+                said.insert(($0 as? HTTPError)?.message ?? "")
+            }
+        }
+        XCTAssertEqual(said.count, 1, "\(said)")
+        XCTAssertEqual(lines.all.count, 2)
+        XCTAssertFalse(lines.all.joined().contains(boss) || lines.all.joined().contains(nobodys))
+
+        let ada = try enter(try secret("ada", .review, [.casRead, .casWrite, .ghidraUse, .agent]))
+        XCTAssertEqual(ada.rights, [.casRead])
+        XCTAssertTrue(ada.readOnly)
+        for (principal, word) in [(ada, "reading"), (try enter(try secret("eve", .read)), "none")] {
+            for path in ["hello", "changes"] {
+                let told = await ask(entrance, "GET", "/cas/v1/\(path)", principal)
+                let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: told.body) as? [String: Any])
+                XCTAssertTrue(answer.values.contains { $0 as? String == word }, "\(path): \(answer)")
+            }
+        }
+    }
+
+    /// A module's own image is an object of the store under the hash every list
+    /// names. None of the three routes gives it; what the review made, they do.
+    func testAModulesImageIsNotGiven() async throws {
+        let image = Data([0x4D, 0x5A, 0x90, 0x00, 0x03]) + Data(repeating: 0, count: 200)
+        let module = SHA256Digest(data: image)
+        try store.putModuleBytes(image, module: module)
+        let text = Data("# What it does\n".utf8), document = SHA256Digest(data: text)
+        try store.putObject(text)
+        let reader = HTTPPrincipal(id: "a", name: "a", rights: [.casRead], account: "a")
+        let missing = SHA256Digest(data: Data("nothing".utf8))
+        let names = try JSONEncoder().encode(ServedStoreProtocol.Parts(sha256: [module, document, missing]))
+
+        for (router, given) in [(all!, true), (entrance!, false)] {
+            for method in ["GET", "HEAD"] {
+                let whole = await ask(router, method, "/cas/v1/objects/\(module.hex)", reader)
+                XCTAssertEqual(whole.status.code, given ? 200 : 404)
+                XCTAssertEqual(whole.body == image, given && method == "GET")
+            }
+            let root = await ask(router, "GET", "/cas/v1/objects/\(module.hex)/root", reader)
+            XCTAssertEqual(root.status.code, 404)
+            let shown = await ask(router, "GET", "/cas/v1/objects/\(document.hex)", reader)
+            XCTAssertEqual(shown.body, text)
+            let parts = await ask(router, "POST", "/cas/v1/objects/parts", reader, body: names)
+            XCTAssertEqual(parts.status.code, 200)
+            // Name, length, file, for each: the length of the first says it.
+            let length = parts.body.dropFirst(64).prefix(8).reduce(0) { $0 << 8 | Int($1) }
+            XCTAssertEqual(length > 0, given)
+        }
+        // A module by its name in the store, whatever its bytes look like.
+        for folder in [store.analysesURL, store.reviewsURL] {
+            let plain = Data("a module of plain text, \(folder.lastPathComponent)".utf8), named = SHA256Digest(data: plain)
+            try store.putModuleBytes(plain, module: named)
+            let before = await ask(entrance, "GET", "/cas/v1/objects/\(named.hex)", reader)
+            XCTAssertEqual(before.status.code, 200)
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(named.hex), withIntermediateDirectories: true)
+            for path in ["", "/root"] {
+                let closed = await ask(entrance, "GET", "/cas/v1/objects/\(named.hex)\(path)", reader)
+                XCTAssertEqual(closed.status.code, 404, path)
+            }
+            let parts = await ask(entrance, "POST", "/cas/v1/objects/parts", reader,
+                                  body: try JSONEncoder().encode(ServedStoreProtocol.Parts(sha256: [named])))
+            XCTAssertEqual(parts.body.count, 64 + 8)
+        }
+        // Answered as an object the store does not have.
+        let refused = await ask(entrance, "GET", "/cas/v1/objects/\(module.hex)", reader)
+        let absent = await ask(entrance, "GET", "/cas/v1/objects/\(missing.hex)", reader)
+        XCTAssertEqual(String(decoding: refused.body, as: UTF8.self).replacingOccurrences(of: module.hex, with: "X"),
+                       String(decoding: absent.body, as: UTF8.self).replacingOccurrences(of: missing.hex, with: "X"))
+    }
+
+    func testTheSenderIsOneAddress() {
+        func sender(_ text: String?) -> String? {
+            PublicEntrance.client(of: HTTPRequest(method: "GET", path: "/", query: [:],
+                                                  headers: text.map { ["x-forwarded-for": $0] } ?? [:], body: Data()))
+        }
+        XCTAssertEqual(sender("192.0.2.7"), "192.0.2.7")
+        XCTAssertEqual(sender("2001:db8::1"), "2001:db8::1")
+        for wrong in [nil, "", "192.0.2.7, 10.0.0.1", "bserver", "192.0.2.7:443", "[2001:db8::1]", "fe80::1%eth0"] {
+            XCTAssertNil(sender(wrong), wrong ?? "none")
+        }
+    }
+
+    func testTheSocketsFolderIsTheServersAlone() throws {
+        let made = directory.appendingPathComponent("made/p.sock"), open = directory.appendingPathComponent("open/p.sock")
+        try PublicEntrance.prepareFolder(of: made)
+        try PublicEntrance.prepareFolder(of: made)
+        let folder = open.deletingLastPathComponent().path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        for mode in [0o755, 0o750, 0o701] {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: folder)
+            XCTAssertThrowsError(try PublicEntrance.prepareFolder(of: open)) { XCTAssertTrue("\($0)".contains("mode 700"), "\($0)") }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        try PublicEntrance.prepareFolder(of: open)
+        // A link to a closed folder is not that folder: what it names can change.
+        let link = directory.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: open.deletingLastPathComponent())
+        XCTAssertThrowsError(try PublicEntrance.prepareFolder(of: link.appendingPathComponent("p.sock")))
+    }
+
+    func testThereIsNoneUnlessItIsNamed() throws {
+        guard case .serve(let plain) = try ServerCommand.parse(["serve", "--no-config"]),
+              case .serve(let named) = try ServerCommand.parse(["serve", "--no-config", "--public-socket", "/run/x/p.sock"])
+        else { return XCTFail("not a serve") }
+        XCTAssertNil(plain.publicSocket)
+        XCTAssertEqual(named.publicSocket?.path, "/run/x/p.sock")
+    }
+
+    #if os(Linux)
+    /// Over the socket itself, as the proxy speaks: several clients' requests
+    /// on one connection, each judged by itself.
+    func testOverTheSocket() async throws {
+        let path = directory.appendingPathComponent("p.sock")
+        let server = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, log: { _ in })
+        try await server.start()
+        defer { server.stop() }
+        let mode = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o600)
+
+        let ada = "Authorization: Bearer \(try secret("ada", .review, [.casRead, .casWrite, .ghidraUse]))\r\n"
+        let from = "Host: x\r\nX-Forwarded-For: 192.0.2.7\r\n"
+        func statuses(_ requests: [String]) async -> (codes: [Int], text: String) {
+            let last = requests.count - 1
+            let wire = requests.enumerated().map { "\($1)\($0 == last ? "Connection: close\r\n" : "")\r\n" }.joined()
+            let text = await Self.talk(path.path, wire)
+            let codes = text.components(separatedBy: "HTTP/1.1 ").dropFirst().compactMap { Int($0.prefix(3)) }
+            return (codes, text)
+        }
+        // One connection: a known client, a stranger, the known one again.
+        let mixed = await statuses(["GET /cas/v1/hello HTTP/1.1\r\n\(from)\(ada)", "GET /cas/v1/hello HTTP/1.1\r\n\(from)",
+                                    "GET /cas/v1/guids HTTP/1.1\r\n\(from)\(ada)"])
+        XCTAssertEqual(mixed.codes, [200, 401, 200], mixed.text)
+        XCTAssertTrue(mixed.text.contains("\"reading\""), mixed.text)
+        // What is not in the table is not there, token or none, and says no more.
+        for line in ["GET /admin", "GET /admin/login", "POST /mcp", "GET /cas/v1/verify", "POST /cas/v1/export", "GET /cas/v1/refs",
+                     "PUT /cas/v1/objects/\(String(repeating: "a", count: 64))", "GET /ghidra/v1/modules", "GET /ghidra/v1/issues",
+                     "DELETE /ghidra/v1/leases/x", "GET /ghidra/v1/kit", "GET /", "GET /cas/v1/hello/x", "POST /cas/v1/hello",
+                     "GET //admin/login"] {
+            let answers = await statuses(["\(line) HTTP/1.1\r\n\(from)\(ada)", "\(line) HTTP/1.1\r\n\(from)"])
+            XCTAssertEqual(answers.codes, [404, 404], line)
+        }
+        // Without a sender, or with two, nothing is answered but that.
+        let unnamed = await statuses(["GET /cas/v1/hello HTTP/1.1\r\nHost: x\r\n\(ada)"])
+        XCTAssertEqual(unnamed.codes, [400])
+        let two = await statuses(["GET /cas/v1/hello HTTP/1.1\r\n\(from)X-Forwarded-For: 10.0.0.1\r\n\(ada)"])
+        XCTAssertEqual(two.codes, [400])
+
+        // Started again over the socket a killed run left behind.
+        let second = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, log: { _ in })
+        try await second.start()
+        second.stop()
+    }
+
+    private static func talk(_ path: String, _ text: String) async -> String {
+        await Task.detached {
+            let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+            defer { close(fd) }
+            var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+            let connected = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                }
+            }
+            guard connected == 0 else { return "not connected: \(errno)" }
+            var limit = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+            _ = text.withCString { write(fd, $0, strlen($0)) }
+            var answer = "", buffer = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let count = recv(fd, &buffer, buffer.count, 0)
+                guard count > 0 else { return answer }
+                answer += String(decoding: buffer[0..<count], as: UTF8.self)
+            }
+        }.value
+    }
+    #endif
+}

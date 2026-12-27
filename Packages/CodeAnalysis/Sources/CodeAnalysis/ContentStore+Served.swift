@@ -58,6 +58,12 @@ extension ContentStore {
             .compactMap { SHA256Digest(hex: $0.lastPathComponent) })
     }
 
+    /// Whether `digest` is a module this store holds an analysis or a history
+    /// of: a lookup by its name.
+    public func isModule(_ digest: SHA256Digest) -> Bool {
+        [analysesURL, reviewsURL].contains { isDirectory($0.appendingPathComponent(digest.hex, isDirectory: true)) }
+    }
+
     /// What the store holds of one module, as a served store answers it.
     public func served(_ module: SHA256Digest) -> ServedModule {
         let manifests = recipes(ofModule: module).compactMap {

@@ -1,0 +1,118 @@
+import CASService
+import CodeAnalysis
+import Foundation
+import HTTPService
+import ServerAuth
+
+/// The entrance for people outside the server's own network
+/// (`Design/SERVER_ACCOUNTS.md` §9): a listener of its own on a Unix socket,
+/// which only this user and root may open, so that whoever speaks on it is the
+/// proxy in front. It serves the routes listed here and no other. There is
+/// none unless the configuration names the socket.
+///
+/// Stage 1: an account's token reads the published analyses. Nothing here
+/// starts Ghidra, and no page is served.
+enum PublicEntrance {
+    /// Everything this entrance serves. A route the server gains is not here
+    /// until somebody writes it here.
+    static let routes: [(method: String, pattern: String)] = {
+        let cas = ServedStoreProtocol.prefix, ghidra = GhidraRoutes.prefix
+        return [
+            ("GET", "\(cas)/hello"),
+            ("GET", "\(cas)/objects/:sha"),
+            ("GET", "\(cas)/objects/:sha/root"),
+            ("GET", "\(cas)/objects/:sha/index"),
+            ("POST", "\(cas)/objects/parts"),
+            ("GET", "\(cas)/analyses"),
+            ("GET", "\(cas)/analyses/:module"),
+            ("GET", "\(cas)/reviews/:module"),
+            ("GET", "\(cas)/guids"),
+            ("GET", "\(cas)/registers"),
+            ("GET", "\(cas)/registers/:chip"),
+            ("GET", "\(cas)/library"),
+            ("GET", "\(cas)/library/history/:id"),
+            ("GET", "\(cas)/changes"),
+            ("GET", "\(cas)/heartbeat"),
+            ("POST", "\(ghidra)/catalog"),
+            ("POST", "\(ghidra)/issues"),
+            ("GET", "\(ghidra)/issues/mine"),
+            ("POST", "\(ghidra)/issues/:id/confirm"),
+        ]
+    }()
+
+    /// The rights a token has here, whatever it has inside. With these the
+    /// server also tells the app that an agent only reads
+    /// (`CASService.agentTools`), so no tool is listed that answers 404.
+    static let rights: Set<HTTPRight> = [.casRead]
+
+    /// No body here is longer: a list of names, a question, a report.
+    static let maxBodyBytes = 1 << 20
+
+    /// `all` is what the server serves inside; the store's routes are made anew,
+    /// without the modules' own images.
+    static func router(cas: CASService, all: HTTPRouter) throws -> HTTPRouter {
+        var router = cas.routes(moduleBytes: false)
+        router.merge(all)
+        return try router.only(routes)
+    }
+
+    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore,
+                       log: @escaping @Sendable (String) -> Void) -> HTTPServer {
+        var configuration = HTTPServer.Configuration(
+            authorizer: PublicAuthorizer(tokens: tokens, log: log), maxBodyBytes: maxBodyBytes,
+            log: { log("public \($0)") },
+            screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : nil })
+        configuration.socket = socket.path
+        configuration.client = { client(of: $0) }
+        configuration.hidesNothingServed = true
+        return HTTPServer(configuration: configuration, router: router)
+    }
+
+    /// The socket's folder, made when there is none. It is what keeps others
+    /// off the socket from the moment it is bound, so one that anybody but the
+    /// server's user may open is refused, a mounted one too.
+    static func prepareFolder(of socket: URL) throws {
+        let folder = socket.deletingLastPathComponent().path
+        let files = FileManager.default
+        if !files.fileExists(atPath: folder) {
+            try files.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+        let found = try files.attributesOfItem(atPath: folder)
+        guard found[.type] as? FileAttributeType == .typeDirectory,
+              (found[.ownerAccountID] as? NSNumber)?.uint32Value == geteuid(),
+              let mode = (found[.posixPermissions] as? NSNumber)?.intValue, mode & 0o077 == 0 else {
+            throw ServerCommand.Failure(description: "the public entrance does not start: \(folder) has to be a folder of the "
+                + "server's own user (\(geteuid())), closed to everybody else (mode 700)")
+        }
+    }
+
+    /// The one address the proxy names. The parser refuses a second header;
+    /// a list of addresses is a proxy that passes on what a caller wrote.
+    static func client(of request: HTTPRequest) -> String? {
+        guard let text = request.headers["x-forwarded-for"] else { return nil }
+        var v4 = in_addr(), v6 = in6_addr()
+        return inet_pton(AF_INET, text, &v4) == 1 || inet_pton(AF_INET6, text, &v6) == 1 ? text : nil
+    }
+}
+
+/// Takes the token of an account and no other. An administrator's and one of
+/// nobody's are answered as a token this server does not know: a stranger who
+/// found one learns nothing from the answer.
+struct PublicAuthorizer: HTTPAuthorizer {
+    let tokens: TokenStore
+    let log: @Sendable (String) -> Void
+
+    func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
+        let known = try HTTPBearer.token(request.headers["authorization"]).flatMap { try tokens.principal(for: $0) }
+        guard let known, known.account != nil, !known.rights.contains(.admin) else {
+            if let known {
+                // Used in the wrong place, or lost: worth a look either way.
+                log("public: the token \"\(known.name)\" is refused here: "
+                    + (known.rights.contains(.admin) ? "it is an administrator's" : "it is no account's"))
+            }
+            throw HTTPError(.unauthorized, "a token of this server is required")
+        }
+        return HTTPPrincipal(id: known.id, name: known.name, rights: known.rights.intersection(PublicEntrance.rights),
+                             account: known.account, login: known.login, readOnly: true, mayAnalyse: known.mayAnalyse)
+    }
+}
