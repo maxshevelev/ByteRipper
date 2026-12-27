@@ -330,7 +330,7 @@ Anhand der Tabelle lässt sich am schnellsten feststellen, welche Firmware ein D
 
 @term ec-firmware
 @name EC-Firmware in einem BIOS-Abbild
-@short Der Code des EC-Controllers, der oft in der BIOS-Region liegt, ohne dass ihn dort etwas erwähnt.
+@short Der Code des EC-Controllers, oft in der BIOS-Region abgelegt, ohne dass ihn dort etwas erwähnt.
 
 Seit Skylake kann ein Board eine richtige [[term:ec-region|EC-Region]] haben, die der Deskriptor deklariert. Davor — und auf etlichen Boards auch danach — ist die EC-Firmware schlicht ein Block in der BIOS-Region, den der Parser als [[term:padding|Füllung]] zeigt, meist als die erste. In Insyde-Firmware benennt die [[term:flash-device-map|Flash Device Map]] diesen Block, und der Baum zeigt ihn als **EC Firmware**.
 
