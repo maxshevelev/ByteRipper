@@ -118,7 +118,7 @@ public enum GhidraTools {
             annotations: .init(readOnly: false, destructive: false, idempotent: false)
         ) { call in
             let arguments = call.arguments
-            let id = try arguments.string("id")
+            let id = try arguments.recordID("id")
             guard arguments["works"] != nil else {
                 throw AgentToolError("say `works`: true when what failed now works, false when it does not")
             }
@@ -686,6 +686,9 @@ public enum GhidraTools {
         var compact = library
         if let unchanged = compact.removeValue(forKey: "unchanged")?.arrayValue {
             compact["unchanged_count"] = .count(unchanged.count)
+            // A reason the registry did not take is told, not only counted.
+            let told = unchanged.filter { $0.objectValue?["dropped"] != nil }
+            if !told.isEmpty { compact["unchanged"] = .array(told) }
         }
         publication["library"] = .object(compact)
         return .json(.object(publication))
@@ -2357,7 +2360,8 @@ public enum GhidraTools {
                 `type_conflicts`; only a new or an identical type is shared. \
                 A function of the registry that became dirty — written on since it was bound — offers \
                 itself to the registry, and needs no candidate mark. The publish decides for all at once. \
-                New: `library.added`. The same review: `unchanged`. A review that only adds to the entry \
+                New: `library.added`. The same review: `unchanged`; a new reason for the name or the signature with \
+                nothing else changed is no new version and is not stored, and its row names it in `dropped`. A review that only adds to the entry \
                 — a comment or a plate where it had none, a name or a type in place of a Ghidra placeholder, \
                 an equate or a label it did not name — is the entry's next version, `updated`, whichever \
                 version it was made on. A review that changes the function's name, its signature or \

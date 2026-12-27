@@ -141,10 +141,27 @@ extension GhidraHost {
                                          guids: try? await writer.readGuidRegistry())
         let entries = try await libraryReplacements(module, raw: raw, offer: offer.proposals,
                                                     reviewed: headers["x-owner-reviewed"] == "true")
+        if let why = Self.layoutsHeld(names, module: moduleC, archive: sharedC, entries: entries.count) {
+            throw GhidraHostError(.refused, why, status: 409)
+        }
         return TypeProposalBook.Draft(module: module.hex, name: try? project(module).state().module.name,
                                       bits: Self.archiveBits(language: language), names: names, moduleC: moduleC,
                                       sharedC: sharedC, origins: origins.filter { names.contains($0.key) },
                                       entries: entries)
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: why a proposal made without `c` and
+    /// `description` has nothing to propose, or nil when it has. It is of
+    /// layouts, and would be closed as held already the moment it is agreed.
+    nonisolated static func layoutsHeld(_ names: [String], module: [String: String], archive: [String: String],
+                                        entries: Int) -> String? {
+        guard !names.isEmpty, entries == 0, names.allSatisfy({ TypeText.holdsLayout(archive[$0], of: module[$0]) }) else { return nil }
+        let rows = names.sorted().map { name in
+            name + (module[name] == archive[name] ? " differs in its description" : " differs in its comments or its enum's members")
+        }
+        return "the shared types have this layout already: \(rows.joined(separator: "; ")). A proposal without `c` is of layouts "
+            + "alone. Propose the text itself: `description`, an object of type name to text, for a description; `c`, the whole "
+            + "type, for its comments. Nothing was proposed"
     }
 
     /// TOOL_CONTRACTS §16.1 L2: why an EC module may not propose its own
@@ -158,7 +175,7 @@ extension GhidraHost {
         let twin = name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
         let library = (entry(name)?["library"] as? String) ?? (entry(twin)?["library"] as? String) ?? ""
         guard !library.isEmpty else {
-            return "the archive's \(name) has no library yet: give it one first (`ghidra_type` with `name` and `library`), "
+            return "the archive's \(name) has no library yet: give it one first (`ghidra_type_library` with `name` and `library`), "
                 + "then propose (TOOL_CONTRACTS §16.1 L1)"
         }
         // A mention is the board's name as a word of its own, `-` or `_` between its parts.
@@ -559,10 +576,7 @@ extension GhidraHost {
             guard let held = index.entries[id],
                   let own = completion.proposals.first(where: { $0.basedOn == id }) else { continue }
             let object = try await writer.readObject(held.entry)
-            func fields(_ data: Data) -> [String: Any] {
-                ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
-            }
-            let (before, after) = (fields(object), fields(own.entry))
+            let before = LibraryProposal.reviewFields(object), after = LibraryProposal.reviewFields(own.entry)
             let changed = LibraryProposal.changedFields(from: object, to: own.entry)
             found[id] = .init(name: held.name, proposedName: own.name, heldBy: held.source.module.hex,
                               version: held.version,

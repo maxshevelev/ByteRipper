@@ -913,6 +913,12 @@ public actor GhidraHost {
                               writer: any AnalysisWriter) async throws -> [LibraryProposal] {
         guard !proposals.isEmpty else { return proposals }
         let index = try await writer.readLibraryIndex()
+        var proposals = proposals
+        for place in proposals.indices {
+            var object: Data?
+            if let held = index.held(for: proposals[place]) { object = try await writer.readObject(held.entry) }
+            proposals[place].entry = LibraryProposal.keepingReasons(proposals[place].entry, in: object)
+        }
         // Not left early on an index with no entries: a body taken out of its
         // only entry is still the module's own again, not an offer.
         guard !index.entries.isEmpty || index.takenOut?.isEmpty == false else { return proposals }

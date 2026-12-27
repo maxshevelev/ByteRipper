@@ -528,6 +528,14 @@ public struct LibraryIndex: Codable, Equatable, Sendable {
         key.split(separator: "-").prefix(2).joined(separator: "-")
     }
 
+    /// The entry an offer is of: the one its review was made on, before any
+    /// that only shares its body, and of those the one with its name.
+    public func held(for proposal: LibraryProposal) -> LibraryIndexEntry? {
+        if let made = (proposal.basedOn ?? proposal.variantOf).flatMap({ entries[$0] }) { return made }
+        let sharing = holders(of: proposal.body.key).compactMap { entries[$0] }
+        return sharing.first { $0.name == proposal.name } ?? sharing.first
+    }
+
     /// The entry a body belongs to.
     public func entry(for body: LibraryBody) -> (id: String, entry: LibraryIndexEntry)? {
         guard let id = bodies[body.key], let entry = entries[id] else { return nil }
@@ -705,6 +713,9 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
         /// On an unchanged row whose function was written on, why the write
         /// did not reach the entry; nil where the review is simply the entry's.
         public var why: String?
+        /// The module's own reasons that were not stored: given with no other
+        /// change, or with an addition over a reason the entry has (`name_reason`, `signature_reason`).
+        public var dropped: [String]?
     }
 
     /// The entry for this body holds another review, and this module's was
@@ -848,13 +859,77 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
 }
 
 extension LibraryProposal {
-    /// The top-level fields of a review that differ between two entry objects.
+    /// The fields of a review that differ between two entry objects.
     public static func changedFields(from old: Data, to new: Data) -> [String] {
-        func fields(_ data: Data) -> [String: NSObject] {
-            ((try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject]) ?? [:]
+        let (before, after) = (reviewFields(old), reviewFields(new))
+        var changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+        // Without the function on one side its reasons are no change: it is recorded, not replaced.
+        if before["function"] == nil || after["function"] == nil { changed.subtract(reasonFields) }
+        return changed.sorted()
+    }
+
+    /// The evidence for the name and for the signature, kept in the entry's function.
+    public static let reasonFields: Set<String> = ["name_reason", "signature_reason"]
+
+    /// An entry object's top-level fields, and its function's reasons beside them.
+    public static func reviewFields(_ data: Data) -> [String: NSObject] {
+        var fields = ((try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject]) ?? [:]
+        let function = fields["function"] as? [String: Any]
+        for key in reasonFields { fields[key] = function?[key] as? NSString }
+        return fields
+    }
+
+    /// The offered entry with the held one's reasons where the module gave none
+    /// of its own (TOOL_CONTRACTS §7.5): what a link writes in their place is no
+    /// reason. One goes with the name or the signature it was given for.
+    /// Nothing held, the link's words only go. With `overOwn`, a reason the
+    /// entry has stays over the module's own too: what an addition may not replace.
+    public static func keepingReasons(_ offered: Data, in held: Data?, overOwn: Bool = false) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: offered)) as? [String: Any],
+              var function = object["function"] as? [String: Any] else { return offered }
+        let entry = held.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        let before = entry?["function"] as? [String: Any]
+        var changed = false
+        for (key, of) in [("name_reason", "name"), ("signature_reason", "signature")] {
+            let given = function[key] as? String
+            let own = given.map { !isLinkWords($0) } ?? false
+            let same = entry.map { of == "signature" ? signature($0, namedAs: object) : $0[of] as? String } == object[of] as? String
+            let kept = same ? (before?[key] as? String).flatMap { isLinkWords($0) ? nil : $0 } : nil
+            guard kept != given, !own || overOwn && kept != nil else { continue }
+            function[key] = kept
+            changed = true
         }
-        let (before, after) = (fields(old), fields(new))
-        return Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }.sorted()
+        guard changed else { return offered }
+        object["function"] = function
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? offered
+    }
+
+    /// The entry's signature with the names the offer gives to its placeholder
+    /// parameters: naming one leaves the signature the same.
+    private static func signature(_ held: [String: Any], namedAs offered: [String: Any]) -> String? {
+        guard var signature = held["signature"] as? String else { return nil }
+        let old = held["params"] as? [[String: Any]] ?? [], new = offered["params"] as? [[String: Any]] ?? []
+        guard old.count == new.count else { return signature }
+        for (was, now) in zip(old, new) {
+            guard let oldName = was["name"] as? String, let newName = now["name"] as? String, oldName != newName,
+                  LibraryEntryReview.isPlaceholder(oldName) else { continue }
+            signature = signature.replacingOccurrences(
+                of: "\\b\(NSRegularExpression.escapedPattern(for: oldName))\\b", with: newName, options: .regularExpression)
+        }
+        return signature
+    }
+
+    /// The reasons an offer gives that the entry does not hold, nil for none.
+    static func reasonsAlone(_ offered: Data, in held: Data) -> [String]? {
+        let before = reviewFields(held), after = reviewFields(keepingReasons(offered, in: held))
+        guard before["function"] != nil else { return nil }
+        let new = reasonFields.filter { after[$0] != nil && after[$0] != before[$0] }.sorted()
+        return new.isEmpty ? nil : new
+    }
+
+    /// What the owner writes for a linked function, and for one that is linked no longer.
+    private static func isLinkWords(_ reason: String) -> Bool {
+        ["library registry entry ", "no longer a library function: library registry entry "].contains { reason.hasPrefix($0) }
     }
 
     /// The named labels a C prints. `LAB_<address>` is the decompiler's, no name.
@@ -938,17 +1013,14 @@ extension LibraryProposal {
         // Parameters: same number and types; a placeholder may take a name.
         let oldParams = old["params"] as? [[String: Any]] ?? [], newParams = new["params"] as? [[String: Any]] ?? []
         guard oldParams.count == newParams.count else { return false }
-        var signature = old["signature"] as? String ?? ""
         for (was, now) in zip(oldParams, newParams) {
             guard was["type"] as? String == now["type"] as? String,
                   was["storage"] as? String == now["storage"] as? String else { return false }
             let (oldName, newName) = (was["name"] as? String, now["name"] as? String)
             guard oldName != newName else { continue }
-            guard LibraryEntryReview.isPlaceholder(oldName), let oldName, let newName else { return false }
-            signature = signature.replacingOccurrences(
-                of: "\\b\(NSRegularExpression.escapedPattern(for: oldName))\\b", with: newName, options: .regularExpression)
+            guard LibraryEntryReview.isPlaceholder(oldName), newName != nil else { return false }
         }
-        guard signature == new["signature"] as? String ?? "" else { return false }
+        guard signature(old, namedAs: new) ?? "" == new["signature"] as? String ?? "" else { return false }
         // Locals: a written name and a known type stand, by their place.
         func place(_ row: [String: Any]) -> String { "\(row["storage"] ?? "")\u{0}\(row["first_use"] ?? "")" }
         var offeredLocals: [String: [String: Any]] = [:]
@@ -1138,6 +1210,7 @@ extension LibraryProposal {
               let offeredFunction = offered["function"] as? [String: Any], let new = offeredFunction["c"] as? String
         else { return nil }
         let changed = Set(changedFields(from: held, to: proposal)).subtracting(["body", "constants", "function", "equates"])
+            .subtracting(reasonFields)
         guard !changed.isEmpty, changed.isSubset(of: headFields), nameChanges(from: held, to: proposal).isEmpty,
               let heldHead = CHead(old), let offeredHead = CHead(new) else { return nil }
         let text = old as NSString
@@ -1188,6 +1261,7 @@ extension LibraryProposal {
             function["c_unreachable"] = folded
         }
         function["signature"] = offeredFunction["signature"]
+        function["signature_reason"] = offeredFunction["signature_reason"]
         if function["source"] == nil {
             var origin: [String: Any] = ["module": heldSource.module.hex, "address": heldSource.address]
             origin["rev"] = heldSource.rev
@@ -1688,6 +1762,7 @@ extension ContentStore {
                     && LibraryProposal.sameReview(heldObject, proposal.entry)
                     && LibraryProposal.editsBody(proposal.entry, in: heldObject, heldSource: held.source, source: source)
                 if LibraryProposal.sameReview(heldObject, proposal.entry), !completes, !editsBody {
+                    let dropped = LibraryProposal.reasonsAlone(proposal.entry, in: heldObject)
                     // An entry from before entries recorded their equates learns
                     // them from the module its C came from: no version moves.
                     if let filled = LibraryProposal.fillingEquates(proposal.entry, in: heldObject,
@@ -1703,6 +1778,7 @@ extension ContentStore {
                         histories[id] = history
                         result.updated.append(.init(id: id, name: held.name, version: held.version, changed: ["equates"],
                                                     module: module, reason: recorded))
+                        result.updated[result.updated.count - 1].dropped = dropped
                         became[proposal.address] = id
                         settled[id] = "its review is the entry's own, at version \(held.version)"
                         continue
@@ -1722,13 +1798,16 @@ extension ContentStore {
                         histories[id] = history
                         result.updated.append(.init(id: id, name: held.name, version: held.version, changed: ["function"],
                                                     module: module, reason: printed))
+                        result.updated[result.updated.count - 1].dropped = dropped
                         became[proposal.address] = id
                         settled[id] = "its review is the entry's own, at version \(held.version)"
                         continue
                     }
-                    result.unchanged.append(.init(id: id, name: held.name, version: held.version,
-                                                  why: LibraryProposal.unchangedWhy(proposal, id: id, held: heldObject,
-                                                                                    heldSource: held.source, source: source)))
+                    var left = LibraryWriteResult.Change(id: id, name: held.name, version: held.version,
+                                                         why: LibraryProposal.unchangedWhy(proposal, id: id, held: heldObject,
+                                                                                           heldSource: held.source, source: source))
+                    left.dropped = dropped
+                    result.unchanged.append(left)
                     became[proposal.address] = id
                     settled[id] = "its review is the entry's own, at version \(held.version)"
                     continue
@@ -1766,7 +1845,7 @@ extension ContentStore {
                 } else {
                     moving.insert(id)
                     let added = LibraryProposal.changedFields(from: heldObject, to: proposal.entry)
-                        .filter { !["body", "constants", "function"].contains($0) }
+                        .filter { !["body", "constants", "function"].contains($0) && !LibraryProposal.reasonFields.contains($0) }
                     why = entryReasons[id] ?? taken ?? "added by this module: " + added.joined(separator: ", ")
                 }
                 var next = held
@@ -1780,6 +1859,15 @@ extension ContentStore {
                 // the function goes in: all else of the object stays the entry's.
                 var recorded = digest
                 var written = proposal.entry
+                var dropped: [String]?
+                if adds, taken == nil {
+                    written = LibraryProposal.keepingReasons(proposal.entry, in: heldObject, overOwn: true)
+                    if written != proposal.entry {
+                        recorded = dryRun ? SHA256Digest(data: written) : try putObject(written)
+                        dropped = LibraryProposal.changedFields(from: written, to: proposal.entry)
+                            .filter(LibraryProposal.reasonFields.contains)
+                    }
+                }
                 if lacksFunction {
                     written = try LibraryProposal.recording(proposal.entry, in: heldObject, source: source)
                     recorded = dryRun ? SHA256Digest(data: written) : try putObject(written)
@@ -1802,6 +1890,7 @@ extension ContentStore {
                                             changed: LibraryProposal.changedFields(from: heldObject, to: written),
                                             names: Optional(LibraryProposal.nameChanges(from: heldObject, to: written)).flatMap { $0.isEmpty ? nil : $0 },
                                             module: module, reason: recordedWhy))
+                if dropped?.isEmpty == false { result.updated[result.updated.count - 1].dropped = dropped }
                 became[proposal.address] = id
             }
             // A decision that names an entry already settled — the same review,

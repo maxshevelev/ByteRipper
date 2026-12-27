@@ -630,6 +630,110 @@ final class WriterCases {
                     bytes(0x0F, 0xB6, 0x0D, 0x19, 0x03, 0, 0, 0xBA, 0x10, 0, 0, 0, 0xE8, 0xAF, 0xFF, 0xFF, 0xFF, 0xC3), 0x1400),
                 "000014ec 128 16 null undecided;000014ec 128 32 null undecided;");
         });
+        bench.test("P5 a local's value holds past a call that only reads through its address, and not past one that may write", b -> {
+            // Out(byte *Value): mov al,[rcx]; out 0x80,al; ret
+            ports(b, 0x1700, "void Out(byte *Value)", bytes(0x8A, 0x01, 0xE6, 0x80, 0xC3), 0, null);
+            // First(byte *Value): the one given; Twice(void): sub rsp,28h; mov byte [rsp+20h],5; lea rcx,[rsp+20h]; call First;
+            //   lea rcx,[rsp+20h]; call Out; add rsp,28h; ret
+            int to = 0x1900;
+            Object[][] firsts = {
+                { bytes(0xC6, 0x01, 0x07, 0xC3), "null" },                                             // mov byte [rcx],7; ret
+                { bytes(0x8A, 0x01, 0xE6, 0x84, 0xC3), "5" },                                          // mov al,[rcx]; out 0x84,al; ret
+                { bytes(0x48, 0x89, 0x0D, 0x00, 0x00, 0x00, 0x00, 0xC3), "null" },                     // mov [global],rcx; ret
+                { bytes(0x48, 0x83, 0xC1, 0x00, 0xE9, 0, 0, 0, 0), "5" },                              // add rcx,0; jmp Out
+                { bytes(0xFF, 0x25, 0x00, 0x00, 0x00, 0x00), "null" },                                 // jmp [elsewhere]
+            };
+            for (int i = 0; i < firsts.length; i++, to += 0x30) {
+                byte[] first = (byte[]) firsts[i][0];
+                if (i == 2) { int by = 0x1800 - (to + 7); put(first, 3, by, by >> 8, by >> 16, by >> 24); }
+                if (i == 3) { int by = 0x1700 - (to + 9); put(first, 5, by, by >> 8, by >> 16, by >> 24); }
+                if (i == 4) { int by = 0x1800 - (to + 6); put(first, 2, by, by >> 8, by >> 16, by >> 24); }
+                byte[] twice = bytes(0x48, 0x83, 0xEC, 0x28, 0xC6, 0x44, 0x24, 0x20, 5, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0,
+                    0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3);
+                int caller = to + 0x0C, one = to - (caller + 19), two = 0x1700 - (caller + 29);
+                put(twice, 15, one, one >> 8, one >> 16, one >> 24);
+                put(twice, 25, two, two >> 8, two >> 16, two >> 24);
+                String said = ports(b, to, "void First(byte *Value)", first, caller, twice, 0x1700);
+                String site = String.format("%08x", caller + 24);
+                Bench.has(said, site + " 128 " + firsts[i][1] + " " + (firsts[i][1].equals("5") ? "null" : "value-computed"));
+                Bench.check(!said.contains(site + " 128 " + (firsts[i][1].equals("5") ? "null" : "5")), i + ": " + said);
+            }
+        });
+        bench.test("P5 an address reaches a call inside a local too, or picked by a branch, or kept in memory", b -> {
+            // 0x1700 Out(byte *Value): mov al,[rcx]; out 0x80,al; ret
+            ports(b, 0x1700, "void Out(byte *Value)", bytes(0x8A, 0x01, 0xE6, 0x80, 0xC3), 0, null);
+            // 0x1710 Send(byte **Packet): mov rax,[rcx]; mov byte [rax],7; ret
+            ports(b, 0x1710, "void Send(byte **Packet)", bytes(0x48, 0x8B, 0x01, 0xC6, 0x00, 0x07, 0xC3), 0, null);
+            // 0x1720 Write(byte *Value): mov byte [rcx],7; ret
+            ports(b, 0x1720, "void Write(byte *Value)", bytes(0xC6, 0x01, 0x07, 0xC3), 0, null);
+            // 0x1900 First(byte *Value): sub rsp,38h; mov [rsp+28h],rcx; lea rcx,[rsp+28h]; call Send; add rsp,38h; ret
+            byte[] first = bytes(0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0x4C, 0x24, 0x28, 0x48, 0x8D, 0x4C, 0x24, 0x28,
+                0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(first, 14, 0x1900, 0x1710);
+            // 0x1920: sub rsp,38h; mov byte [rsp+20h],5; lea rcx,[rsp+20h]; call First; lea rcx,[rsp+20h]; call Out; add rsp,38h; ret
+            byte[] twice = bytes(0x48, 0x83, 0xEC, 0x38, 0xC6, 0x44, 0x24, 0x20, 5, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(twice, 14, 0x1920, 0x1900);
+            call(twice, 24, 0x1920, 0x1700);
+            unknown(ports(b, 0x1900, "void First(byte *Value)", first, 0x1920, twice, 0x1700, 0x1710), 0x1938);
+            // 0x1950: the same, the caller's own packet: lea rax,[rsp+20h]; mov [rsp+28h],rax; lea rcx,[rsp+28h]; call Send
+            byte[] packet = bytes(0x48, 0x83, 0xEC, 0x38, 0xC6, 0x44, 0x24, 0x20, 5, 0x48, 0x8D, 0x44, 0x24, 0x20,
+                0x48, 0x89, 0x44, 0x24, 0x28, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0xE8, 0, 0, 0, 0,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(packet, 24, 0x1950, 0x1710);
+            call(packet, 34, 0x1950, 0x1700);
+            unknown(ports(b, 0x1950, "void Packet(void)", packet, 0, null, 0x1700, 0x1710), 0x1972);
+            // The pointer behind another field, in a frame with no type for it.
+            // 0x1740 Send2(byte **Packet): mov rax,[rcx+8]; mov byte [rax],7; ret
+            ports(b, 0x1740, "void Send2(byte **Packet)", bytes(0x48, 0x8B, 0x41, 0x08, 0xC6, 0x00, 0x07, 0xC3), 0, null);
+            // 0x1A00 Second(byte *Value): sub rsp,38h; mov dword [rsp+20h],1; mov [rsp+28h],rcx; lea rcx,[rsp+20h]; call Send2
+            byte[] second = bytes(0x48, 0x83, 0xEC, 0x38, 0xC7, 0x44, 0x24, 0x20, 1, 0, 0, 0, 0x48, 0x89, 0x4C, 0x24, 0x28,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(second, 22, 0x1A00, 0x1740);
+            call(twice, 14, 0x1A30, 0x1A00);
+            call(twice, 24, 0x1A30, 0x1700);
+            unknown(ports(b, 0x1A00, "void Second(byte *Value)", second, 0x1A30, twice, 0x1700, 0x1740), 0x1A48);
+            // 0x1A60: sub rsp,48h; mov byte [rsp+38h],5; mov dword [rsp+20h],1; lea rax,[rsp+38h]; mov [rsp+28h],rax;
+            //   lea rcx,[rsp+20h]; call Send2; lea rcx,[rsp+38h]; call Out; add rsp,48h; ret
+            byte[] behind = bytes(0x48, 0x83, 0xEC, 0x48, 0xC6, 0x44, 0x24, 0x38, 5, 0xC7, 0x44, 0x24, 0x20, 1, 0, 0, 0,
+                0x48, 0x8D, 0x44, 0x24, 0x38, 0x48, 0x89, 0x44, 0x24, 0x28, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0,
+                0x48, 0x8D, 0x4C, 0x24, 0x38, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x48, 0xC3);
+            call(behind, 32, 0x1A60, 0x1740);
+            call(behind, 42, 0x1A60, 0x1700);
+            unknown(ports(b, 0x1A60, "void Behind(void)", behind, 0, null, 0x1700, 0x1740), 0x1A8A);
+            // The packet's address kept in a global, and a function that takes it from there.
+            // 0x1750 Run(): mov rax,[0x1800]; mov rax,[rax+8]; mov byte [rax],7; ret
+            byte[] run = bytes(0x48, 0x8B, 0x05, 0xA9, 0, 0, 0, 0x48, 0x8B, 0x40, 0x08, 0xC6, 0x00, 0x07, 0xC3);
+            ports(b, 0x1750, "void Run(void)", run, 0, null);
+            // 0x1B00 Third(byte *Value): the same packet; lea rax,[rsp+20h]; mov [0x1800],rax; call Run
+            byte[] third = bytes(0x48, 0x83, 0xEC, 0x38, 0xC7, 0x44, 0x24, 0x20, 1, 0, 0, 0, 0x48, 0x89, 0x4C, 0x24, 0x28,
+                0x48, 0x8D, 0x44, 0x24, 0x20, 0x48, 0x89, 0x05, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            int global = 0x1800 - (0x1B00 + 29);
+            put(third, 25, global, global >> 8, global >> 16, global >> 24);
+            call(third, 29, 0x1B00, 0x1750);
+            call(twice, 14, 0x1B30, 0x1B00);
+            call(twice, 24, 0x1B30, 0x1700);
+            unknown(ports(b, 0x1B00, "void Third(byte *Value)", third, 0x1B30, twice, 0x1700, 0x1750), 0x1B48);
+            // A parameter that came on the stack is no part of the frame below it.
+            // 0x1B60 Fifth: sub rsp,38h; mov rax,[rsp+60h]; mov al,[rax]; out 0x84,al; mov byte [rsp+20h],1; lea rcx,[rsp+20h]; call Out
+            byte[] fifth = bytes(0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x44, 0x24, 0x60, 0x8A, 0x00, 0xE6, 0x84, 0xC6, 0x44, 0x24, 0x20, 1,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(fifth, 23, 0x1B60, 0x1700);
+            // 0x1B90: sub rsp,48h; mov byte [rsp+30h],5; lea rax,[rsp+30h]; mov [rsp+20h],rax; call Fifth; lea rcx,[rsp+30h]; call Out
+            byte[] stacked = bytes(0x48, 0x83, 0xEC, 0x48, 0xC6, 0x44, 0x24, 0x30, 5, 0x48, 0x8D, 0x44, 0x24, 0x30,
+                0x48, 0x89, 0x44, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x8D, 0x4C, 0x24, 0x30, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x48, 0xC3);
+            call(stacked, 19, 0x1B90, 0x1B60);
+            call(stacked, 29, 0x1B90, 0x1700);
+            Bench.has(ports(b, 0x1B60, "void Fifth(int A, int B, int C, int D, byte *Value)", fifth, 0x1B90, stacked, 0x1700),
+                "00001bad 128 5 null");
+            // 0x1990 Pick(uint Which): two locals; test ecx,ecx; lea rcx,[rsp+20h]; jz +5; lea rcx,[rsp+28h]; call Write
+            byte[] pick = bytes(0x48, 0x83, 0xEC, 0x38, 0xC6, 0x44, 0x24, 0x20, 5, 0xC6, 0x44, 0x24, 0x28, 6, 0x85, 0xC9,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0x74, 0x05, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0xE8, 0, 0, 0, 0,
+                0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x38, 0xC3);
+            call(pick, 28, 0x1990, 0x1720);
+            call(pick, 38, 0x1990, 0x1700);
+            unknown(ports(b, 0x1990, "void Pick(uint Which)", pick, 0, null, 0x1700, 0x1720), 0x19B6);
+        });
         bench.test("P4 a parameter less a constant on one way is that code (SiInitPreMemFsp's MeDeviceInit)", b -> {
             // 0x1600 OutCode(uint Code): mov eax,ecx; out 0x80,al; ret
             ports(b, 0x1600, "void OutCode(uint Code)", bytes(0x89, 0xC8, 0xE6, 0x80, 0xC3), 0, null);
@@ -743,6 +847,17 @@ final class WriterCases {
             Bench.check(gaps(b, 0x1EA0).equals("[]"), "named: " + gaps(b, 0x1EA0) + printed(b, 0x1EA0));
         });
         return bench;
+    }
+
+    /** A call at `from` in the code that starts at `base`. */
+    private static void call(byte[] code, int from, int base, int target) {
+        int by = target - (base + from + 5);
+        put(code, from + 1, by, by >> 8, by >> 16, by >> 24);
+    }
+
+    private static void unknown(String said, int site) {
+        Bench.has(said, String.format("%08x 128 null value-computed", site));
+        Bench.check(!said.contains(String.format("%08x 128 5", site)), said);
     }
 
     /** The port writes of a helper put at `entry` and, when there is one, of its caller. */

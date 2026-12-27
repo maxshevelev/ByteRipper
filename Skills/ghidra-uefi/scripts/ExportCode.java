@@ -2207,6 +2207,14 @@ public class ExportCode extends GhidraScript {
             List<Test> when = List.of();
             /** A way of a helper's branch that the call did not decide (P4). */
             boolean undecided;
+            /** The calls that were given the address of the local it was read from: it holds if none writes there (P5). */
+            final java.util.Set<Passed> past = new java.util.HashSet<>();
+
+            Value past(java.util.Set<Passed> calls) {
+                past.addAll(calls);
+                if (ways != null) for (Value way : ways) way.past.addAll(calls);
+                return this;
+            }
 
             List<Value> each() { return ways == null ? List.of(this) : ways; }
 
@@ -2233,6 +2241,7 @@ public class ExportCode extends GhidraScript {
                     v.when = way.when;
                     v.undecided = way.undecided;
                     v.crowded |= way.crowded;
+                    v.past.addAll(way.past);
                     changed.add(v);
                 }
                 return join(changed);
@@ -2260,6 +2269,7 @@ public class ExportCode extends GhidraScript {
             static Value computed() { Value v = new Value(); v.computed = true; return v; }
 
             void merge(Value other) {
+                past.addAll(other.past);
                 constants.addAll(other.constants);
                 if (other.parameter >= 0) {
                     if (parameter < 0) parameter = other.parameter;
@@ -2390,6 +2400,257 @@ public class ExportCode extends GhidraScript {
             }
         }
 
+        /** An address passed on: the callee, null where it is not known, and which of its parameters takes it. */
+        record Passed(Address callee, int parameter) { }
+
+        /** The parameters through which a function writes, or loses sight of the pointer. */
+        private final java.util.Set<Passed> writing = new java.util.HashSet<>();
+        /** What a function does with the pointer a parameter brings: the calls it passes it to. */
+        private final Map<Passed, java.util.Set<Passed>> passing = new java.util.HashMap<>();
+        private final Map<Passed, Boolean> written = new java.util.HashMap<>();
+
+        /** Follows every parameter through the function's code (P5). */
+        private void followParameters(Function function, HighFunction high) {
+            Address entry = function.getEntryPoint();
+            for (int slot = 0; slot < high.getLocalSymbolMap().getNumParams(); slot++) {
+                passing.put(new Passed(entry, slot), new java.util.HashSet<>());
+            }
+            // A jump or call through a pointer shown with no arguments may still
+            // hand on the registers the parameters came in.
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                if (op.getOpcode() == PcodeOp.CALL) {
+                    // Nor is an argument the callee takes and the call does not show.
+                    Function callee = program.getFunctionManager().getFunctionAt(op.getInput(0).getAddress());
+                    for (int i = op.getNumInputs() - 1; callee != null && i < callee.getParameterCount(); i++) {
+                        for (int slot = 0; slot < high.getLocalSymbolMap().getNumParams(); slot++) {
+                            var storage = high.getLocalSymbolMap().getParamSymbol(slot).getStorage();
+                            if (storage != null && storage.isRegisterStorage()
+                                && storage.intersects(callee.getParameter(i).getVariableStorage())) {
+                                passing.get(new Passed(entry, slot)).add(new Passed(entryOf(callee), i));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (op.getOpcode() != PcodeOp.CALLIND || op.getNumInputs() > 1) continue;
+                for (int slot = 0; slot < high.getLocalSymbolMap().getNumParams(); slot++) writing.add(new Passed(entry, slot));
+            }
+            for (java.util.Iterator<ghidra.program.model.pcode.VarnodeAST> all = high.locRange(); all.hasNext();) {
+                Varnode start = all.next();
+                if (start.getDef() != null || !(start.getHigh() instanceof HighParam param) || param.getSlot() < 0) continue;
+                Passed own = new Passed(entry, param.getSlot());
+                if (!passing.containsKey(own)) continue;
+                java.util.Set<Varnode> seen = new java.util.HashSet<>(List.of(start));
+                java.util.ArrayDeque<Varnode> queue = new java.util.ArrayDeque<>(seen);
+                while (!queue.isEmpty() && !writing.contains(own)) {
+                    Varnode pointer = queue.removeFirst();
+                    // Kept in a local that others can reach: whoever is given that one may write through it.
+                    if (pointer.getAddress().isStackAddress()
+                        && exposed.computeIfAbsent(pointer.getAddress().getOffset(), this::isExposed)) {
+                        writing.add(own);
+                        break;
+                    }
+                    for (java.util.Iterator<PcodeOp> uses = pointer.getDescendants(); uses.hasNext();) {
+                        PcodeOp use = uses.next();
+                        switch (use.getOpcode()) {
+                            case PcodeOp.LOAD: case PcodeOp.CBRANCH: case PcodeOp.BRANCHIND:
+                            case PcodeOp.INT_EQUAL: case PcodeOp.INT_NOTEQUAL: case PcodeOp.INT_LESS: case PcodeOp.INT_LESSEQUAL:
+                            case PcodeOp.INT_SLESS: case PcodeOp.INT_SLESSEQUAL:
+                                break;
+                            case PcodeOp.CALL: {
+                                Function callee = program.getFunctionManager().getFunctionAt(use.getInput(0).getAddress());
+                                for (int i = 1; i < use.getNumInputs(); i++) {
+                                    if (use.getInput(i) == pointer) passing.get(own).add(new Passed(entryOf(callee), i - 1));
+                                }
+                                break;
+                            }
+                            case PcodeOp.CALLIND: {
+                                // Called itself, it is no pointer to data.
+                                for (int i = 1; i < use.getNumInputs(); i++) if (use.getInput(i) == pointer) writing.add(own);
+                                break;
+                            }
+                            case PcodeOp.STORE: case PcodeOp.CALLOTHER: case PcodeOp.RETURN:
+                                writing.add(own);
+                                break;
+                            default:
+                                // Kept in a global, anyone may write through it later.
+                                if (use.getOutput() == null || use.getOutput().getAddress().isMemoryAddress()) writing.add(own);
+                                else if (seen.add(use.getOutput())) queue.addLast(use.getOutput());
+                        }
+                    }
+                }
+            }
+        }
+
+        private static Address entryOf(Function function) {
+            if (function == null) return null;
+            Function real = function.isThunk() ? function.getThunkedFunction(true) : function;
+            return real == null || real.isExternal() ? null : real.getEntryPoint();
+        }
+
+        /** Whether a call may write through the address it is given: so, unless its code shows that it does not. */
+        private boolean writes(Passed first) {
+            Boolean known = written.get(first);
+            if (known != null) return known;
+            java.util.Set<Passed> seen = new java.util.HashSet<>(List.of(first));
+            java.util.ArrayDeque<Passed> queue = new java.util.ArrayDeque<>(seen);
+            boolean found = false;
+            while (!queue.isEmpty() && !found) {
+                Passed next = queue.removeFirst();
+                java.util.Set<Passed> on = passing.get(next);
+                found = on == null || writing.contains(next);
+                if (!found) for (Passed each : on) if (seen.add(each)) queue.addLast(each);
+            }
+            written.put(first, found);
+            return found;
+        }
+
+        /** What is known now that every function was read: a value a call may have written over is not. */
+        private Value settled(Value value) {
+            return value.map(way -> {
+                for (Passed each : way.past) if (writes(each)) return Value.computed();
+                Value v = way.plain();
+                v.past.clear();
+                return v;
+            });
+        }
+
+        private HighFunction high;
+
+        /** Whether the address of a local is kept in memory, and the locals that hold it. */
+        private final Map<Held, Boolean> kept = new java.util.HashMap<>();
+        private final Map<Held, java.util.Set<Long>> holders = new java.util.HashMap<>();
+        private final Map<Long, Boolean> exposed = new java.util.HashMap<>();
+
+        /** The calls at `site` that can reach the local at `offset` (P5): given its address, that of what
+            it is part of, or that of a local that holds it; any call, once the address is kept in memory. */
+        private java.util.Set<Passed> given(Address site, long offset) {
+            java.util.Set<Passed> found = new java.util.HashSet<>();
+            given(site, offset, false, found, new java.util.HashSet<>());
+            return found;
+        }
+
+        private void given(Address site, long offset, boolean holds, java.util.Set<Passed> found, java.util.Set<Long> seen) {
+            if (!seen.add(offset)) return;
+            boolean called = false;
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(site); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                if (op.getOpcode() != PcodeOp.CALL && op.getOpcode() != PcodeOp.CALLIND) continue;
+                called = true;
+                Function callee = op.getOpcode() == PcodeOp.CALLIND ? null
+                    : program.getFunctionManager().getFunctionAt(op.getInput(0).getAddress());
+                for (int i = 1; i < op.getNumInputs(); i++) {
+                    if (pointsInto(op.getInput(i), offset, holds)) found.add(new Passed(entryOf(callee), i - 1));
+                }
+                // Shown with fewer arguments than it takes, it may be given it in one not shown.
+                for (int i = op.getNumInputs() - 1; callee != null && i < callee.getParameterCount(); i++) {
+                    found.add(new Passed(entryOf(callee), i));
+                }
+            }
+            if (!called) return;
+            if (kept.computeIfAbsent(new Held(offset, holds), this::isKept)) found.add(new Passed(null, 0));
+            for (long at : holders.computeIfAbsent(new Held(offset, holds), this::holding)) {
+                java.util.Set<Passed> reached = new java.util.HashSet<>();
+                given(site, at, true, reached, seen);
+                if (!reached.isEmpty()) found.add(new Passed(null, 0));
+            }
+        }
+
+        /** The locals that hold the address of the one at `offset`, at any time. */
+        private java.util.Set<Long> holding(Held local) {
+            java.util.Set<Long> found = new java.util.TreeSet<>();
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
+                Varnode out = ops.next().getOutput();
+                if (out != null && out.getAddress().isStackAddress() && pointsInto(out, local.offset(), local.holds())) found.add(out.getAddress().getOffset());
+            }
+            found.remove(local.offset());
+            return found;
+        }
+
+        /** Whether the address of the local at `offset` is passed to a call or kept in memory. */
+        private boolean isExposed(long offset) {
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                if (op.getOpcode() != PcodeOp.CALL && op.getOpcode() != PcodeOp.CALLIND && op.getOpcode() != PcodeOp.CALLOTHER) continue;
+                for (int i = 1; i < op.getNumInputs(); i++) if (pointsInto(op.getInput(i), offset, true)) return true;
+            }
+            return isKept(new Held(offset, true)) || !holding(new Held(offset, true)).isEmpty();
+        }
+
+        private boolean isKept(Held local) {
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                Varnode value = op.getOpcode() == PcodeOp.STORE ? op.getInput(2)
+                    : (op.getOpcode() == PcodeOp.COPY || op.getOpcode() == PcodeOp.CAST)
+                        && op.getOutput().getAddress().isMemoryAddress() ? op.getInput(0) : null;
+                if (value != null && pointsInto(value, local.offset(), local.holds())) return true;
+            }
+            return false;
+        }
+
+        private record Held(long offset, boolean holds) { }
+
+        private record Step(Varnode at, long added, boolean exact) { }
+
+        private boolean pointsInto(Varnode argument, long offset) {
+            return pointsInto(argument, offset, false);
+        }
+
+        /** Whether an address may be of the local at `offset`: every way it was made is followed. Where the
+            local `holds` an address, one of a local below it counts too: a structure nobody has typed is
+            shown as a local for each field. None spans the return address, at 0. */
+        private boolean pointsInto(Varnode argument, long offset, boolean holds) {
+            var stack = program.getCompilerSpec().getStackPointer();
+            java.util.Set<Varnode> seen = new java.util.HashSet<>();
+            java.util.ArrayDeque<Step> queue = new java.util.ArrayDeque<>(List.of(new Step(argument, 0, true)));
+            while (!queue.isEmpty()) {
+                Step step = queue.removeFirst();
+                if (!seen.add(step.at())) continue;
+                // Too long a way to read: it may be.
+                if (seen.size() > 200) return true;
+                PcodeOp def = step.at().getDef();
+                if (def == null) continue;
+                Varnode first = def.getInput(0);
+                switch (def.getOpcode()) {
+                    case PcodeOp.PTRSUB: case PcodeOp.INT_ADD: {
+                        Varnode second = def.getInput(1);
+                        long by = second.isConstant() ? signed(second.getOffset(), second.getSize()) : 0;
+                        if (stack != null && first.isRegister() && first.getDef() == null && first.getAddress().equals(stack.getAddress())) {
+                            if (!second.isConstant() || holds && by <= offset && (by < 0) == (offset < 0) || within(by, offset) || step.exact() && by + step.added() == offset) return true;
+                            break;
+                        }
+                        queue.add(new Step(first, step.added() + by, step.exact() && second.isConstant()));
+                        if (!second.isConstant()) queue.add(new Step(second, step.added(), false));
+                        break;
+                    }
+                    case PcodeOp.PTRADD: case PcodeOp.INT_SUB: case PcodeOp.INT_AND: case PcodeOp.SUBPIECE:
+                        queue.add(new Step(first, step.added(), false));
+                        break;
+                    case PcodeOp.COPY: case PcodeOp.CAST: case PcodeOp.INT_ZEXT: case PcodeOp.INT_SEXT: case PcodeOp.INDIRECT:
+                        queue.add(new Step(first, step.added(), step.exact()));
+                        break;
+                    case PcodeOp.MULTIEQUAL: case PcodeOp.PIECE: case PcodeOp.INT_OR:
+                        for (Varnode way : def.getInputs()) queue.add(new Step(way, step.added(), step.exact()));
+                        break;
+                    default:
+                }
+            }
+            return false;
+        }
+
+        /** Whether the local at `offset` is the one `base` is an address in. */
+        private boolean within(long base, long offset) {
+            if (base == offset) return true;
+            for (java.util.Iterator<ghidra.program.model.pcode.HighSymbol> all = high.getLocalSymbolMap().getSymbols(); all.hasNext();) {
+                var storage = all.next().getStorage();
+                if (storage == null || !storage.isStackStorage()) continue;
+                long start = storage.getStackOffset(), end = start + storage.size();
+                if (start <= base && base < end) return start <= offset && offset < end;
+            }
+            return false;
+        }
+
         // A call of a function with a known entry: each argument, and what
         // it points at when it is the address of a local.
         static final class Call {
@@ -2438,6 +2699,11 @@ public class ExportCode extends GhidraScript {
 
         void collect(Function function, DecompileResults results) {
             HighFunction high = results.getHighFunction();
+            this.high = high;
+            kept.clear();
+            holders.clear();
+            exposed.clear();
+            followParameters(function, high);
             markup = results.getCCodeMarkup();
             printed = null;
             memo.clear();
@@ -2562,8 +2828,13 @@ public class ExportCode extends GhidraScript {
             PcodeOp def = varnode.getDef();
             if (def == null || depth > 12) return Value.computed();
             switch (def.getOpcode()) {
-                case PcodeOp.COPY: case PcodeOp.CAST: case PcodeOp.INT_ZEXT: case PcodeOp.INDIRECT:
+                case PcodeOp.COPY: case PcodeOp.CAST: case PcodeOp.INT_ZEXT:
                     return value(def.getInput(0), depth + 1).masked(size);
+                case PcodeOp.INDIRECT: {
+                    Value before = value(def.getInput(0), depth + 1).masked(size);
+                    return varnode.getAddress().isStackAddress()
+                        ? before.past(given(def.getSeqnum().getTarget(), varnode.getAddress().getOffset())) : before;
+                }
                 case PcodeOp.INT_SEXT: {
                     int from = def.getInput(0).getSize();
                     return value(def.getInput(0), depth + 1).map(inner -> {
@@ -2638,6 +2909,10 @@ public class ExportCode extends GhidraScript {
         }
 
         private static Value combined(int op, Value left, Value right) {
+            return joined(op, left, right).past(left.past).past(right.past);
+        }
+
+        private static Value joined(int op, Value left, Value right) {
                     if (op == PcodeOp.INT_ADD) {
                         Value base = left.parameter >= 0 ? left : right, added = base == left ? right : left;
                         if (base.parameter >= 0 && base.pointee < 0 && !base.computed && base.constants.isEmpty()
@@ -2698,7 +2973,12 @@ public class ExportCode extends GhidraScript {
             while (ops.hasNext()) {
                 PcodeOpAST op = ops.next();
                 Varnode out = op.getOutput();
-                if (!isLocal(out, offset) || op.getOpcode() == PcodeOp.INDIRECT) continue;
+                if (!isLocal(out, offset)) continue;
+                if (op.getOpcode() == PcodeOp.INDIRECT) {
+                    Address by = op.getSeqnum().getTarget();
+                    if (!by.equals(site)) v.past(given(by, offset));
+                    continue;
+                }
                 Value stored;
                 if (op.getOpcode() == PcodeOp.MULTIEQUAL) {
                     // A store may be left only as one way of the join.
@@ -2810,6 +3090,11 @@ public class ExportCode extends GhidraScript {
         }
 
         List<Write> resolve() {
+            for (Sink sink : sinks) { sink.port = settled(sink.port); sink.value = settled(sink.value); }
+            for (List<Call> calls : callsTo.values()) for (Call call : calls) {
+                call.arguments.replaceAll(this::settled);
+                call.pointees.replaceAll(this::settled);
+            }
             List<Sink> done = new ArrayList<>();
             java.util.ArrayDeque<Sink> queue = new java.util.ArrayDeque<>(sinks);
             while (!queue.isEmpty()) {

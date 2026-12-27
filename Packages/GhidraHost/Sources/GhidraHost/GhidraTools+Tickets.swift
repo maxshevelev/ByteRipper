@@ -128,9 +128,9 @@ extension GhidraTools {
             }
             let request = TicketBook.Request(
                 action: .reply, agent: try arguments.string("agent"), module: try arguments.string("module"),
-                id: try arguments.string("id"), text: try arguments.optionalString("text"), status: status,
+                id: try arguments.recordID("id"), text: try arguments.optionalString("text"), status: status,
                 revision: arguments["revision"] == nil ? nil : Int(clamping: try arguments.integer("revision")))
-            let id = try arguments.string("id")
+            let id = try arguments.recordID("id")
             return try await answer { ticketWrite(try await backend.tickets(request), remark: .id(id)) }
         }
     }

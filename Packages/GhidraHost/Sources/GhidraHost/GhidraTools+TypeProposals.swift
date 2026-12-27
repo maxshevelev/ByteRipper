@@ -75,7 +75,7 @@ extension GhidraTools {
             annotations: .readOnly
         ) { call in
             let arguments = call.arguments
-            let id = try arguments.optionalString("id")
+            let id = try arguments.optionalRecordID("id")
             let entry = try arguments.optionalString("entry")
             if entry != nil, id == nil { throw AgentToolError("`entry` reads one entry of the proposal `id` names.") }
             let request = TypeProposalBook.Request(action: id == nil ? .list : .read,
@@ -166,7 +166,7 @@ extension GhidraTools {
                                                    change: change)
             request.c = c
             if let said = arguments["description"], said != .null {
-                if let object = said.objectValue {
+                if let object = Self.descriptions(said) {
                     var texts: [String: String] = [:]
                     for (name, value) in object {
                         guard let text = value.stringValue else { throw AgentToolError("`description` of \(name) is a text.") }
@@ -181,6 +181,14 @@ extension GhidraTools {
             }
             return try await answer { try await backend.typeProposals(request) }
         }
+    }
+
+    /// The object form of `description`, also as the JSON text some clients send.
+    static func descriptions(_ said: JSONValue) -> [String: JSONValue]? {
+        if let object = said.objectValue { return object }
+        guard let text = said.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), text.hasPrefix("{"),
+              let read = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { return nil }
+        return read.objectValue
     }
 
     static func typeVoteTool(_ backend: GhidraBackend) -> AgentTool {
@@ -211,7 +219,7 @@ extension GhidraTools {
             let arguments = call.arguments
             let choice = try arguments.string("choice")
             var request = TypeProposalBook.Request(action: .vote, agent: try arguments.string("agent"),
-                                                   id: try arguments.string("id"),
+                                                   id: try arguments.recordID("id"),
                                                    text: try arguments.optionalString("text"), view: .summary)
             if choice == "withdraw" {
                 request.action = .withdraw

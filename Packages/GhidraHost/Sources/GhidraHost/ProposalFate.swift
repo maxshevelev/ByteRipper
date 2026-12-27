@@ -50,6 +50,15 @@ enum ProposalFate: Equatable, Sendable {
         var offered: [String: [Field]]? = [:]
     }
 
+    /// The fields in which what is offered is not what was agreed.
+    static func differing(_ agreed: [Field], _ offered: [Field]) -> [String] {
+        func texts(_ fields: [Field]) -> [String: String] {
+            Dictionary(fields.filter { !$0.isUnseen }.map { ($0.field, $0.offered) }, uniquingKeysWith: { first, _ in first })
+        }
+        let voted = texts(agreed), now = texts(offered)
+        return Set(voted.keys).union(now.keys).filter { voted[$0] != now[$0] }.sorted()
+    }
+
     static func decide(_ agreed: Agreed, _ found: Found) -> ProposalFate {
         let changed = agreed.names.filter { !agreed.describedOnly.contains($0) }
         /// The text agreed as the archive would hold it now: what the proposal

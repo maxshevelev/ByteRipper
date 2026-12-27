@@ -448,7 +448,7 @@ public actor TypeProposalBook {
                 + "entries \(shared): vote on it, or wait until it is decided", status: 409)
         }
         var proposal = Proposal(
-            id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), module: module,
+            id: RecordID.new(), at: Self.second(now), module: module,
             name: draft.name, bits: draft.bits, names: draft.names.sorted(), moduleC: draft.moduleC,
             sharedC: draft.sharedC, origins: draft.origins,
             entries: draft.entries.isEmpty ? nil : draft.entries, change: nil, author: author, holder: caller.holder,
@@ -483,7 +483,7 @@ public actor TypeProposalBook {
         guard !names.isEmpty else { return nil }
         let held = draft.name ?? module
         var proposal = Proposal(
-            id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), module: module,
+            id: RecordID.new(), at: Self.second(now), module: module,
             name: draft.name, bits: draft.bits, names: names,
             moduleC: draft.moduleC.filter { names.contains($0.key) }, sharedC: draft.sharedC.filter { names.contains($0.key) },
             origins: draft.origins.filter { names.contains($0.key) }, entries: nil, change: nil,
@@ -534,7 +534,7 @@ public actor TypeProposalBook {
                 + "vote on it, or wait until it is decided", status: 409)
         }
         let proposal = Proposal(
-            id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), module: module,
+            id: RecordID.new(), at: Self.second(now), module: module,
             name: draft.name, bits: draft.bits, names: [], moduleC: [:], sharedC: [:], origins: [:],
             entries: nil, change: change, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)

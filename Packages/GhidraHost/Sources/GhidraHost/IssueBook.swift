@@ -177,7 +177,7 @@ public actor IssueBook {
         guard !expected.isEmpty else {
             throw GhidraHostError(.refused, "say what was expected instead", status: 400)
         }
-        let issue = Issue(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), reporter: reporter,
+        let issue = Issue(id: RecordID.new(), at: Self.second(now), reporter: reporter,
                           tool: String(tool.prefix(200)), arguments: Self.cut(report.arguments),
                           answer: Self.cut(report.answer), expected: Self.cut(expected) ?? expected,
                           module: report.module.map { String($0.prefix(64)) }, note: Self.cut(report.note))

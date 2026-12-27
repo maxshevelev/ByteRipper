@@ -269,7 +269,7 @@ public actor TicketBook {
         if let name { ticket.name = name }
         if ticket.reviewer == nil { ticket.reviewer = reviewer }
         ticket.remarks.append(Remark(
-            id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), author: author,
+            id: RecordID.new(), at: Self.second(now), author: author,
             holder: caller.holder, revision: remark.revision, function: Self.cut(remark.function, 200),
             address: Self.cut(remark.address, 40), severity: remark.severity, text: Self.cut(text) ?? text,
             status: .open, thread: []))

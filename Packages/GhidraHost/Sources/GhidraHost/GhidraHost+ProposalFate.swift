@@ -72,7 +72,11 @@ extension GhidraHost {
             // Entries all held already: its types wait, or it would be closed.
             let fate = ProposalFate.decide(facts, found)
             if fate == .heldAlready { continue }
-            if let closing = try await close(proposal, fate, there: [:], dry: dry) {
+            var differs: [String] = []
+            if case .noLongerOffered(let id) = fate, let offered = found.offered?[id] {
+                differs = ProposalFate.differing(facts.entries[id] ?? [], offered)
+            }
+            if let closing = try await close(proposal, fate, there: [:], differs: differs, dry: dry) {
                 settled.closed.insert(proposal.id)
                 settled.warnings.append(closing)
             }
@@ -115,7 +119,7 @@ extension GhidraHost {
         var fields: [String: [String: String]] = [:]
         for (id, entry) in entries {
             guard let held = index.entries[id] else { continue }
-            let object = (try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry)) as? [String: Any]) ?? [:]
+            let object = LibraryProposal.reviewFields(try await writer.readObject(held.entry))
             fields[id] = Dictionary(entry.fields.map { ($0.field, Self.fieldText($0.field, object[$0.field])) },
                                     uniquingKeysWith: { first, _ in first })
         }
@@ -124,7 +128,7 @@ extension GhidraHost {
 
     /// Closes a proposal its fate closes, and says so; nil for a live one.
     private func close(_ proposal: TypeProposalBook.Proposal, _ fate: ProposalFate, there: [String: SharedDefinition],
-                       dry: Bool) async throws -> PublishWarning? {
+                       differs: [String] = [], dry: Bool) async throws -> PublishWarning? {
         func named(_ name: String) -> String { (proposal.entries?[name]).map { "the registry entry \($0.name) (\(name))" } ?? name }
         var note: String, advice = ""
         switch fate {
@@ -148,6 +152,7 @@ extension GhidraHost {
         case .noLongerOffered(let name):
             note = proposal.entries?[name] == nil ? "the module no longer has \(name) as the voters read it"
                 : "the module no longer offers \(named(name)) as the voters read it"
+                    + (differs.isEmpty ? "" : ": \(differs.joined(separator: ", ")) differ" + (differs.count == 1 ? "s" : ""))
             advice = "; propose anew what is still wanted"
         }
         if !dry { _ = try await typeProposals?.notApplied(proposal.id, note: note) }

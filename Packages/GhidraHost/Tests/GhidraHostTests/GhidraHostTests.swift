@@ -942,6 +942,10 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
         XCTAssertEqual(library["updated"]?.arrayValue?.count, 1)
         XCTAssertEqual(library["conflicts"]?.arrayValue?.count, 1)
         XCTAssertEqual(compact["type_conflicts"]?.arrayValue?.count, 0)
+        // But one whose reason was not stored is told (TOOL_CONTRACTS §7.5).
+        let dropped = AgentAnswer.json(["library": ["unchanged": [["id": "b"], ["id": "c", "dropped": ["name_reason"]]]]])
+        guard case .json(.object(let told)) = GhidraTools.compactPublish(dropped) else { return XCTFail("no answer") }
+        XCTAssertEqual(told["library"]?.objectValue?["unchanged"]?.arrayValue?.count, 1)
     }
 
     /// An apply answers what it did: the functions already carrying their

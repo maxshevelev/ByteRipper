@@ -469,6 +469,9 @@ nothing said so.
   at start, and the host replaces an owner with another number before the first call. The
   old owner saves first, the lease stays with its holder, and a module being published is
   not touched until the publish is finished.
+- **M16.** The id of a remark, a proposal or a report never reads as a number, because some clients
+  send such a word as one: a new id begins with a letter. An older one (`775940e3`) is also taken
+  as `id-775940e3`, and a call that brings a number in its place is told so.
 - What is *stored* — marks in a project, journals, revisions — outlives a build. It
   carries a version, and an older version is read by a migration step, as
   `WORKSPACE_PLAN.md` does it. Strictness applies to each version.
@@ -600,8 +603,8 @@ one of:
 | Verdict | When | Result |
 |---|---|---|
 | `new` | no entry is identified and the body may enter (§7.6) | a new entry, version 1 |
-| `same` | the review says what the entry says | nothing written, the function becomes `linked` |
-| `addition` | it only fills what the entry left empty | next version |
+| `same` | the review says what the entry says, or only gives another reason for its name or signature | nothing written, the function becomes `linked` |
+| `addition` | it only fills what the entry left empty, more than a reason | next version |
 | `replacement` | it changes something the entry says | refused, unless decided (below) |
 | `variant` | §7.3, assert codes only, and the review is the same | a further body of the entry |
 | `recut` | the entry's only module gives the function another body | as `replacement` |
@@ -619,6 +622,17 @@ Two completions write to an entry with no new version, because they say nothing 
 the function: the constants, equates and referenced bytes an older entry lacks,
 given by a module for which the entry is identified; and the same C printed anew by the
 module it came from. Both are part of the plan and listed in the answer.
+
+**The reasons of an entry's name and signature are the entry's.** They stay through every
+version that keeps the name, or the signature (one that only names a placeholder parameter does), unless the module gives a new reason of its own.
+The words a link writes in their place ("library registry entry …") are no reason and enter no
+entry. A reason that changes, or that goes because the name or the signature it was given for
+changed and no new one came, is a field of the change like any other (`name_reason`,
+`signature_reason`): the dry run, the proposal its voters read and the publish's answer name it.
+A new reason alone, also where the entry has none, is `same`: it makes no version and is not
+stored, and the answer names it in the entry's row (`dropped`). So is one that comes with an
+`addition` while the entry has a reason for the same name or signature: the entry's stays, since an
+addition replaces nothing. A `replacement` takes it, as its voters read it.
 
 ### 7.6 What may enter
 
@@ -1635,7 +1649,12 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   tag both named; a typedef that only gives another type a second name, which has no description
   of its own; an empty text; a description over 16 KB, or those of one proposal over 128 KB
   together. A text the archive has already is passed over as a C it has already is, and a proposal
-  with nothing left is refused. It is agreed by two agents other than its author, or decided by
+  with nothing left is refused. So is one made without `c` and `description` when it has no
+  registry entry and the archive has the layout of each of its types already: such a proposal is of layouts alone
+  (line 1 below), so the refusal names the types and what does differ, their comments or their
+  description, and that `c` or `description` proposes that. A proposal the publish itself files (L5) is
+  no such one, nor is a `change` of the registry (§7.5). The object of `description` is taken
+  as a JSON text too, as some clients send it. It is agreed by two agents other than its author, or decided by
   the person in the console. An EC module proposes the same way a type of its own that differs
   from the archive's (L5) when the archive's type is no other board's: its library is a chip's, a
   standard's or a vendor's and the proposed text, its description included, names no board
@@ -1660,7 +1679,9 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
      neither.
   3. *Closed: no longer offered*, for a proposal made without `c`, an L5 migration excepted, when
      the module no longer has the layout of any one of its types, or no longer offers one of its
-     entries with the fields the voters read. A comment is no layout.
+     entries with the fields the voters read: a reason (§7.5) the voters were not shown is such a
+     field too. The note names the fields that differ. A comment is no layout. Entries are proposed
+     only without `c`, so this line decides for every proposal that has one.
   4. *Applied*, when the publish is stored and leaves the archive with all its texts and the
      registry with all its entries, whatever of them it changed: a type replaced or amended (a
      comment, an added enum member, a name over a placeholder), a description, an entry.
@@ -2087,6 +2108,14 @@ judged: a call of one that writes only on a condition has its row either way.
 More than sixteen ways are not kept apart: what is known of them is listed as undecided, and of two
 parameters among them one is followed through the calls; the way through the other is a row that says
 it was not read (`unresolved`), which may be undecided too.
+
+**P5.** What a local holds is known up to the first call that is given its address and may write
+through it. After such a call the value is not known (`unresolved`), until the function stores
+another. A call may write through an address unless the code of the called function, and of those it
+passes the address on to, shows that it only reads there: a function that is not in the module, or
+is called through a pointer, may. A call is given the address also when it is given that of a
+structure the local is part of, or of a local that holds the address; once the function keeps the
+address in memory, every call after may write. What the code does not show counts as given.
 
 ## 20. `code_catalog`
 

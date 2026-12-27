@@ -111,6 +111,18 @@ final class ProposalFateTests: XCTestCase {
         XCTAssertEqual(at(type(), "old", offered: [.init(field: "comment", held: "old", offered: "other")]), .noLongerOffered("e1"))
     }
 
+    /// TOOL_CONTRACTS §16.1, line 3: a reason the voters were not shown.
+    func testAReasonGivenSinceTheVoteClosesTheProposalAndIsNamed() {
+        let plate = ProposalFate.Field(field: "plate", held: "old", offered: "new")
+        let reason = ProposalFate.Field(field: "signature_reason", held: "", offered: "SetMem.c:42")
+        var change = ProposalFate.Agreed(names: [], proposed: [:], read: [:], whole: false)
+        change.entries = ["e1": [plate]]
+        XCTAssertEqual(ProposalFate.decide(change, .init(archive: [:], registry: ["e1": ["plate": "old"]], offered: ["e1": [plate, reason]])),
+                       .noLongerOffered("e1"))
+        XCTAssertEqual(ProposalFate.differing([plate], [plate, reason]), ["signature_reason"])
+        XCTAssertEqual(ProposalFate.differing([plate], [plate]), [])
+    }
+
     func testAFieldTheRegistryTookMeanwhileIsNoLongerNeededInTheOffer() {
         let comment = ProposalFate.Field(field: "comment", held: "old", offered: "new")
         let name = ProposalFate.Field(field: "name", held: "A", offered: "B")

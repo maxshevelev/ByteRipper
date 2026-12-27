@@ -538,6 +538,7 @@ extension GhidraHost {
             // replacement only an agreed proposal takes.
             if take.all || take.reasons[id] != nil || LibraryProposal.onlyAdds(to: object, offered: own.entry) {
                 var taken = own
+                taken.entry = LibraryProposal.keepingReasons(own.entry, in: object)
                 taken.basedOn = id
                 taken.base = held.version
                 taken.linked = false
@@ -776,10 +777,7 @@ extension GhidraHost {
             guard let id = candidates.first(where: wanted.contains), found[id] == nil,
                   let held = index.entries[id] else { continue }
             let heldObject = try await writer.readObject(held.entry)
-            func fields(_ data: Data) -> [String: Any] {
-                ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
-            }
-            let (before, after) = (fields(heldObject), fields(proposal.entry))
+            let before = LibraryProposal.reviewFields(heldObject), after = LibraryProposal.reviewFields(proposal.entry)
             let changed = conflicts.first(where: { $0.id == id })?.changed
                 ?? LibraryProposal.changedFields(from: heldObject, to: proposal.entry)
             found[id] = changed.map { field in
