@@ -42,6 +42,28 @@ final class HTTPParserTests: XCTestCase {
         XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"), 411)
         XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nContent-Length: 11\r\n\r\n"), 413)
         XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nContent-Length: x\r\n\r\n"), 400)
+        // One reading only: a proxy in front sends many clients' requests over
+        // one connection, and where the two disagree on a body's end, a part of
+        // one client's request is read as another's.
+        XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nTransfer-Encoding: identity\r\n\r\n"), 411)
+        XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nContent-Length: 4\r\nTransfer-Encoding: identity\r\n\r\n"), 411)
+        XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n"), 411)
+        for lengths in ["Content-Length: 4\r\ncontent-length: 5", "Content-Length: 4\r\nContent-Length: 4", "Content-Length: 4, 4",
+                        "Content-Length: +4", "Content-Length: -4", "Content-Length:", "Content-Length : 4", "A: b\r\n Content-Length: 4",
+                        "A: b\nContent-Length: 4", "A: b\rContent-Length: 4", "A: \0", ": b",
+                        "Content-Length:\u{301}4", "Content-Length:\u{301}4 :", "Content-Length: 4\u{A0}", "Content-Length: \u{664}",
+                        "Content-Length\u{A0}: 4", "\u{212A}: b", "A(b): c", "Host: a\r\nhost: a",
+                        "Authorization: Bearer a\r\nAuthorization: Bearer b", "X-Forwarded-For: 1.2.3.4\r\nx-forwarded-for: 1.2.3.4"] {
+            XCTAssertEqual(refusal("GET /a HTTP/1.1\r\n\(lengths)\r\n\r\n"), 400, lengths)
+        }
+        for line in ["GET /a HTTP/1.1\nContent-Length:4", "GET /a HTTP/1.1\rContent-Length:4", "GET /a\0 HTTP/1.1", "GET /a\tb HTTP/1.1",
+                     "GET /a\u{85} HTTP/1.1", "GET /a HTTP/1.2", "GET /a HTTP/1.1x", "GET /a HTTP/1.", "GET /a HTTP/1.1 ", "GET  /a HTTP/1.1"] {
+            XCTAssertEqual(refusal("\(line)\r\n\r\n"), 400, line.debugDescription)
+        }
+        var plain = HTTPParser(maxBodyBytes: 10)
+        plain.feed(Data("GET /a HTTP/1.0\r\nA:\t b c \t\r\nCookie: x\r\nCookie: y\r\nUser-Agent: Caf\u{E9}\r\n\r\n".utf8))
+        guard case .request(let request) = plain.next() else { return XCTFail("an ordinary request refused") }
+        XCTAssertEqual(request.headers, ["a": "b c", "cookie": "y", "user-agent": "Caf\u{E9}"])
         XCTAssertEqual(refusal("GARBAGE\r\n\r\n"), 400)
         XCTAssertEqual(refusal("GET /a HTTP/1.1\r\nno colon\r\n\r\n"), 400)
         var parser = HTTPParser(maxBodyBytes: 10)
@@ -210,6 +232,27 @@ final class HTTPServerTests: XCTestCase {
             }
             return (text, nil)
         }.value
+    }
+
+    /// After a request that is refused nobody knows where the next one begins:
+    /// what follows it is not answered, and the connection goes.
+    func testNothingAfterARefusedRequestIsAnswered() async throws {
+        signal(SIGPIPE, SIG_IGN)
+        var router = HTTPRouter()
+        router.add("GET", "/open", access: .open) { _ in .json(["reached": true]) }
+        let server = HTTPServer(configuration: .init(port: 0, token: "s3cret"), router: router)
+        let base = URL(string: "http://127.0.0.1:\(try await server.start())")!
+        defer { server.stop() }
+        let good = "GET /open HTTP/1.1\r\nHost: a\r\n\r\n"
+        for (bad, status) in [("Content-Length: 4\r\nContent-Length: 40", "400"), ("Transfer-Encoding: identity", "411")] {
+            let together = await talk(to: base, [(0, "GET /open HTTP/1.1\r\n\(bad)\r\n\r\n\(good)")], limit: 5)
+            XCTAssertNotNil(together.closedAfter, bad)
+            XCTAssertTrue(together.text.hasPrefix("HTTP/1.1 \(status)"), together.text)
+            XCTAssertFalse(together.text.contains("reached"), together.text)
+            let later = await talk(to: base, [(0, "GET /open HTTP/1.1\r\n\(bad)\r\n\r\n"), (0.3, good)], limit: 5)
+            XCTAssertNotNil(later.closedAfter, bad)
+            XCTAssertFalse(later.text.contains("reached"), later.text)
+        }
     }
 
     /// Nobody holds a connection by saying nothing, or by saying it slowly; a

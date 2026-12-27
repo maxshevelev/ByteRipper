@@ -71,25 +71,44 @@ public struct HTTPParser: Sendable {
         guard let head = String(data: buffer[buffer.startIndex..<end.lowerBound], encoding: .utf8) else {
             return .refused(.badRequest, "the request's headers are not UTF-8")
         }
+        // One reading only: a proxy in front may send many clients' requests
+        // over one connection, and a line the two read differently makes a part
+        // of one client's request the next client's. So nothing is guessed, and
+        // the lines are read by their bytes: a `Character` can hold a colon and
+        // an accent, and a no-break space counts as white space.
         var lines = head.components(separatedBy: "\r\n")
-        let requestLine = lines.removeFirst().split(separator: " ", omittingEmptySubsequences: false)
-        guard requestLine.count == 3, requestLine[2].hasPrefix("HTTP/1.") else {
+        guard !lines.contains(where: { $0.utf8.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0 } }) else {
+            return .refused(.badRequest, "a lone line end or a zero in the request's headers")
+        }
+        let start = lines.removeFirst()
+        let requestLine = start.split(separator: " ", omittingEmptySubsequences: false)
+        guard requestLine.count == 3, !start.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+              ["HTTP/1.1", "HTTP/1.0"].contains(where: { $0.utf8.elementsEqual(requestLine[2].utf8) }) else {
             return .refused(.badRequest, "not an HTTP/1.x request line")
         }
         var headers: [String: String] = [:]
         for line in lines where !line.isEmpty {
-            guard let colon = line.firstIndex(of: ":") else {
+            guard let colon = line.utf8.firstIndex(of: UInt8(ascii: ":")) else {
                 return .refused(.badRequest, "a header line without a colon")
             }
-            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard Self.isToken(line.utf8[..<colon]) else {
+                return .refused(.badRequest, "a header's name is not one")
+            }
+            let name = String(decoding: line.utf8[..<colon], as: UTF8.self).lowercased()
+            guard headers[name] == nil || !Self.once.contains(name) else {
+                return .refused(.badRequest, "more than one \(name)")
+            }
+            var value = line.utf8[line.utf8.index(after: colon)...]
+            while let first = value.first, first == 0x20 || first == 0x09 { value = value.dropFirst() }
+            while let last = value.last, last == 0x20 || last == 0x09 { value = value.dropLast() }
+            headers[name] = String(decoding: value, as: UTF8.self)
         }
-        if let encoding = headers["transfer-encoding"], encoding.lowercased() != "identity" {
+        if headers["transfer-encoding"] != nil {
             return .refused(.lengthRequired, "send the body with a Content-Length")
         }
         var length = 0
         if let text = headers["content-length"] {
-            guard let value = Int(text), value >= 0 else {
+            guard text.utf8.allSatisfy({ (0x30...0x39).contains($0) }), let value = Int(text) else {
                 return .refused(.badRequest, "Content-Length is not a number")
             }
             length = value
@@ -123,6 +142,21 @@ public struct HTTPParser: Sendable {
             request.principal = principal
             buffer = Data(buffer[(bodyStart + length)...])
             return .request(request)
+        }
+    }
+
+    /// The headers whose second line is refused: where a body ends, who asks
+    /// and from where are said once. Of any other the last line counts.
+    private static let once: Set = ["content-length", "host", "authorization", "x-forwarded-for"]
+
+    /// A header's name (RFC 9110, 5.6.2).
+    private static func isToken(_ name: some Collection<UInt8>) -> Bool {
+        !name.isEmpty && name.allSatisfy {
+            switch $0 {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                 UInt8(ascii: "0")...UInt8(ascii: "9"): return true
+            default: return "!#$%&'*+-.^_`|~".utf8.contains($0)
+            }
         }
     }
 
