@@ -56,15 +56,18 @@ enum PublicEntrance {
         return try router.only(routes)
     }
 
-    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore,
+    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, limits given: EntranceLimits? = nil,
                        log: @escaping @Sendable (String) -> Void) -> HTTPServer {
+        let limits = given ?? EntranceLimits(log: { log("public \($0)") })
         var configuration = HTTPServer.Configuration(
-            authorizer: PublicAuthorizer(tokens: tokens, log: log), maxBodyBytes: maxBodyBytes,
+            authorizer: PublicAuthorizer(tokens: tokens, limits: limits, log: log), maxBodyBytes: maxBodyBytes,
             log: { log("public \($0)") },
             screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : nil })
         configuration.socket = socket.path
         configuration.client = { client(of: $0) }
         configuration.hidesNothingServed = true
+        configuration.gate = limits
+        configuration.patience.send = 60
         return HTTPServer(configuration: configuration, router: router)
     }
 
@@ -100,14 +103,18 @@ enum PublicEntrance {
 /// found one learns nothing from the answer.
 struct PublicAuthorizer: HTTPAuthorizer {
     let tokens: TokenStore
+    let limits: EntranceLimits
     let log: @Sendable (String) -> Void
 
     func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
         let known = try HTTPBearer.token(request.headers["authorization"]).flatMap { try tokens.principal(for: $0) }
         guard let known, known.account != nil, !known.rights.contains(.admin) else {
+            guard limits.stranger(from: PublicEntrance.client(of: request) ?? "") else {
+                throw HTTPError(.tooManyRequests, "too many requests without a token of this server")
+            }
             if let known {
                 // Used in the wrong place, or lost: worth a look either way.
-                log("public: the token \"\(known.name)\" is refused here: "
+                log("public: the token \"\(HTTPServer.loggable(known.name))\" is refused here: "
                     + (known.rights.contains(.admin) ? "it is an administrator's" : "it is no account's"))
             }
             throw HTTPError(.unauthorized, "a token of this server is required")

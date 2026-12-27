@@ -1,6 +1,22 @@
 import Foundation
 import HTTPTransport
 
+/// Decides whether an admitted request is served now: a listener's limits.
+public protocol HTTPGate: Sendable {
+    /// Nil lets it in, and `leave` follows; an answer is given in its place,
+    /// and its line in the log is the gate's own to write.
+    func enter(_ request: HTTPRequest) -> HTTPResponse?
+    /// The answer has gone, or its client has. `bytes` is its body, a stream's
+    /// not counted.
+    func leave(_ request: HTTPRequest, sent bytes: Int)
+    /// A request was refused from its headers. Whether the log says so.
+    func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool
+}
+
+extension HTTPGate {
+    public func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool { true }
+}
+
 /// The listener: one address, one authorizer, one router.
 ///
 /// Requests on a connection are answered in order, one at a time; a slow
@@ -35,6 +51,9 @@ public final class HTTPServer: @unchecked Sendable {
         /// A path nothing is served at is "not found" to anybody, a stranger
         /// too, and no token is looked at for it.
         public var hidesNothingServed = false
+        /// Asked before each admitted request is served, and told when its
+        /// answer has gone.
+        public var gate: (any HTTPGate)?
 
         public init(host: String = "127.0.0.1", port: UInt16 = 8765,
                     authorizer: any HTTPAuthorizer,
@@ -76,6 +95,9 @@ public final class HTTPServer: @unchecked Sendable {
         public var body: TimeInterval = 60
         /// For the next request of a known sender.
         public var idle: TimeInterval = 300
+        /// For a client to take the next piece of an answer; nil waits for
+        /// ever.
+        public var send: TimeInterval?
 
         public init() {}
     }
@@ -242,7 +264,8 @@ public final class HTTPServer: @unchecked Sendable {
             waiting.due = nil
             waiting.known = false
             report(HTTPActivity(method: request.method, path: request.path, status: error.status,
-                                duration: 0, principal: request.principal, peer: peer(of: request, on: connection)))
+                                duration: 0, principal: request.principal, peer: peer(of: request, on: connection)),
+                   logged: configuration.gate?.logsRefusal(of: request, error) ?? true)
             let keepAlive = canContinue && request.headers["connection"]?.lowercased() != "close"
             send(.error(error), on: connection, next: keepAlive ? (parser, waiting) : nil)
             return
@@ -304,18 +327,23 @@ public final class HTTPServer: @unchecked Sendable {
         // the route works, then the answer takes its place.
         report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .started,
                             started: started, principal: request.principal, peer: peer))
-        Task {
-            let response = await router.handle(request)
+        let gate = configuration.gate
+        let refusal = gate?.enter(request)
+        Task { [request] in
+            let response: HTTPResponse
+            if let refusal { response = refusal } else { response = await router.handle(request) }
+            let left: @Sendable (Int) -> Void = { if refusal == nil { gate?.leave(request, sent: $0) } }
             self.report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .finished,
                                      started: started, status: response.status,
                                      duration: Date().timeIntervalSince(started),
-                                     principal: request.principal, peer: peer))
+                                     principal: request.principal, peer: peer), logged: refusal == nil)
             self.queue.async {
                 if let stream = response.stream {
-                    self.send(stream, head: response.streamHead(), on: connection)
+                    self.send(stream, head: response.streamHead(), on: connection, left: left)
                     return
                 }
-                self.send(response, on: connection, next: keepAlive && !presence.isWatched ? (parser, waiting) : nil)
+                self.send(response, on: connection, next: keepAlive && !presence.isWatched ? (parser, waiting) : nil,
+                          left: left)
             }
         }
     }
@@ -331,13 +359,27 @@ public final class HTTPServer: @unchecked Sendable {
         }
     }
 
+    /// A text a client chose, as one line of a log takes it: cut, and with
+    /// nothing in it that ends the line or changes how it is shown.
+    public static func loggable(_ text: String, limit: Int = 200) -> String {
+        var line = ""
+        for scalar in text.unicodeScalars.prefix(limit) {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator:
+                line += "\\u{\(String(scalar.value, radix: 16))}"
+            default: line.unicodeScalars.append(scalar)
+            }
+        }
+        return text.unicodeScalars.count > limit ? line + "…" : line
+    }
+
     /// One report of a request, to the log and to the activity rows. A
     /// request's start is for the activity only: the log keeps one line per
     /// answered request, as it always has.
-    private func report(_ activity: HTTPActivity) {
-        if activity.phase == .finished, let status = activity.status {
+    private func report(_ activity: HTTPActivity, logged: Bool = true) {
+        if logged, activity.phase == .finished, let status = activity.status {
             let milliseconds = Int((activity.duration * 1000).rounded())
-            configuration.log?("\(activity.method) \(activity.path) \(status.code) \(milliseconds) ms")
+            configuration.log?("\(Self.loggable(activity.method)) \(Self.loggable(activity.path)) \(status.code) \(milliseconds) ms")
         }
         configuration.onRequest?(activity)
     }
@@ -346,26 +388,49 @@ public final class HTTPServer: @unchecked Sendable {
     /// before: the wait for another request does not run against a client
     /// still reading this one's. Without it the connection is closed.
     private func send(_ response: HTTPResponse, on connection: any HTTPTransportConnection,
-                      next: (parser: HTTPParser, waiting: Waiting)? = nil) {
-        connection.send(response.serialized(keepAlive: next != nil)) { [weak self] went in
+                      next: (parser: HTTPParser, waiting: Waiting)? = nil,
+                      left: @escaping @Sendable (Int) -> Void = { _ in }) {
+        write(response.serialized(keepAlive: next != nil), on: connection) { [weak self] went in
+            left(response.body.count)
             guard went, let next, let self else { return connection.close() }
             self.receive(on: connection, parser: next.parser, waiting: next.waiting)
+        }
+    }
+
+    /// Sends `data`, in pieces where a client is given a time to take each.
+    private func write(_ data: Data, on connection: any HTTPTransportConnection,
+                       _ completion: @escaping @Sendable (Bool) -> Void) {
+        guard let patience = configuration.patience.send else { return connection.send(data, completion) }
+        final class Taken: @unchecked Sendable { var value = false }   // the server's queue alone
+        let piece = data.prefix(256 << 10), rest = data.dropFirst(piece.count), taken = Taken()
+        connection.send(Data(piece)) { [weak self] went in
+            taken.value = true
+            guard went, !rest.isEmpty, let self else { return completion(went && rest.isEmpty) }
+            self.write(rest, on: connection, completion)
+        }
+        queue.asyncAfter(deadline: .now() + patience) { [weak connection] in
+            if !taken.value { connection?.close() }
         }
     }
 
     /// A long-lived answer: the head now, then each piece as `body` writes it.
     /// A client that went away ends it at its next write, and `stop` the same.
     private func send(_ body: @escaping @Sendable (HTTPStreamWriter) async -> Void, head: Data,
-                      on connection: any HTTPTransportConnection) {
+                      on connection: any HTTPTransportConnection, left: @escaping @Sendable (Int) -> Void) {
         connection.send(head) { _ in }
         watchForTheEnd(of: connection)
-        let writer = HTTPStreamWriter { data in
+        let queue = self.queue
+        let writer = HTTPStreamWriter { [weak self] data in
             await withCheckedContinuation { written in
-                connection.send(HTTPResponse.chunk(data)) { written.resume(returning: $0) }
+                queue.async {
+                    guard let self else { return written.resume(returning: false) }
+                    self.write(HTTPResponse.chunk(data), on: connection) { written.resume(returning: $0) }
+                }
             }
         }
         Task {
             await body(writer)
+            left(0)
             connection.send(HTTPResponse.lastChunk) { _ in connection.close() }
         }
     }

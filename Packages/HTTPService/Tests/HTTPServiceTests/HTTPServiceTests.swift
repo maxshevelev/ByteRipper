@@ -340,6 +340,99 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertGreaterThan(got, size, "the answer and its head")
     }
 
+    /// What a gate is told, in order.
+    private final class Gate: HTTPGate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var lines: [String] = []
+        var told: [String] { lock.withLock { lines } }
+        func enter(_ request: HTTPRequest) -> HTTPResponse? {
+            lock.withLock { lines.append("enter \(request.path)") }
+            return request.path == "/shut" ? .error(HTTPError(.tooManyRequests, "wait")) : nil
+        }
+        func leave(_ request: HTTPRequest, sent bytes: Int) {
+            lock.withLock { lines.append("leave \(request.path) \(bytes)") }
+        }
+        func waits(for count: Int) async throws {
+            for _ in 0..<500 where told.count < count { try await Task.sleep(nanoseconds: 10_000_000) }
+        }
+    }
+
+    /// One request on a connection of its own; the answer is read to its end,
+    /// or not at all while `rest` runs.
+    private static func ask(_ port: UInt16, _ path: String, rest: useconds_t = 0) async -> (text: String, count: Int) {
+        await Task.detached {
+            let fd = socket(AF_INET, Platform.streamSocketType, 0)
+            defer { close(fd) }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            _ = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            var timeout = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let request = "GET \(path) HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer s3cret\r\nConnection: close\r\n\r\n"
+            _ = request.withCString { write(fd, $0, strlen($0)) }
+            usleep(rest)
+            var buffer = [UInt8](repeating: 0, count: 1 << 20), head = "", total = 0
+            while true {
+                let count = recv(fd, &buffer, buffer.count, 0)
+                guard count > 0 else { return (head, total) }
+                if head.isEmpty { head = String(decoding: buffer[0..<min(count, 200)], as: UTF8.self) }
+                total += count
+            }
+        }.value
+    }
+
+    /// A gate is asked once for each request and told once when it has gone;
+    /// one it refuses never reaches its route, and is not told of again.
+    func testAGateIsAskedAndTold() async throws {
+        let gate = Gate()
+        var router = HTTPRouter()
+        router.add("GET", "/open") { _ in .bytes(Data(repeating: 0x41, count: 5)) }
+        router.add("GET", "/shut") { _ in .bytes(Data("served".utf8)) }
+        router.add("GET", "/stream") { _ in .stream(type: "text/plain") { _ = await $0.write(Data("piece".utf8)) } }
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret")
+        configuration.gate = gate
+        let server = HTTPServer(configuration: configuration, router: router)
+        let port = try await server.start()
+        defer { server.stop() }
+        _ = await Self.ask(port, "/open")
+        let refused = await Self.ask(port, "/shut")
+        XCTAssertTrue(refused.text.hasPrefix("HTTP/1.1 429"), refused.text)
+        _ = await Self.ask(port, "/stream")
+        try await gate.waits(for: 5)
+        XCTAssertEqual(gate.told, ["enter /open", "leave /open 5", "enter /shut", "enter /stream", "leave /stream 0"])
+    }
+
+    func testALineOfTheLogIsOneLine() {
+        XCTAssertEqual(HTTPServer.loggable("/a\nGET /b\u{1B}[2J\u{202E}é"), "/a\\u{a}GET /b\\u{1b}[2J\\u{202e}é")
+        XCTAssertEqual(HTTPServer.loggable(String(repeating: "a", count: 300)), String(repeating: "a", count: 200) + "…")
+    }
+
+    /// With a time to take each piece, a client that takes nothing loses its
+    /// connection, and the gate hears of its end; one that reads gets it all.
+    func testAClientThatTakesNothingIsLetGo() async throws {
+        let size = 32 << 20, gate = Gate()
+        var router = HTTPRouter()
+        router.add("GET", "/large") { _ in .bytes(Data(repeating: 0x41, count: size)) }
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret")
+        configuration.patience.send = 0.5
+        configuration.gate = gate
+        let server = HTTPServer(configuration: configuration, router: router)
+        let port = try await server.start()
+        defer { server.stop() }
+        let whole = await Self.ask(port, "/large")
+        XCTAssertGreaterThan(whole.count, size)
+        let idle = await Self.ask(port, "/large", rest: 2_000_000)
+        XCTAssertLessThan(idle.count, size)
+        try await gate.waits(for: 4)
+        XCTAssertEqual(gate.told.count, 4, "\(gate.told)")
+    }
+
     /// A stream reaches the client piece by piece, while it runs, and ends at
     /// its next write once the client has gone.
     func testAStreamArrivesAsItIsWrittenAndEndsWithItsClient() async throws {

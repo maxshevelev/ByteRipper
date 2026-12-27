@@ -71,7 +71,7 @@ final class PublicEntranceTests: XCTestCase {
     func testATokenIsAnAccountsAndNoAdministrators() async throws {
         final class Lines: @unchecked Sendable { var all: [String] = [] }
         let lines = Lines()
-        let door = PublicAuthorizer(tokens: authorizer.tokens) { lines.all.append($0) }
+        let door = PublicAuthorizer(tokens: authorizer.tokens, limits: EntranceLimits()) { lines.all.append($0) }
         func enter(_ secret: String?) throws -> HTTPPrincipal {
             try door.principal(for: HTTPRequest(method: "GET", path: "/cas/v1/hello", query: [:],
                                                 headers: secret.map { ["authorization": "Bearer \($0)"] } ?? [:], body: Data()))
