@@ -146,7 +146,6 @@
 "Add Cut…" = "Розрізати…";
 "Add Favorite" = "Додати до вибраного";
 "Add File Type" = "Додати тип файлу";
-"Add from Selection" = "Додати з виділення";
 "Add Intel Microcode" = "Додати мікрокод Intel";
 "Add Microcode" = "Додати мікрокод";
 "Add Microcode…" = "Додати мікрокод…";
@@ -523,7 +522,6 @@
 "Exactly one character" = "Рівно один символ";
 "Excerpt Hex" = "Уривок (hex)";
 "Excerpt Text" = "Уривок (текст)";
-"Export…" = "Експортувати…";
 "Extended signatures" = "Розширені сигнатури";
 "Extension" = "Розширення";
 "Extensions" = "Розширення";
@@ -531,9 +529,6 @@
 "File sizes %1$@ and %2$@ bytes." = "Розміри файлів у байтах: %1$@ і %2$@.";
 "file was" = "файл";
 "files were" = "файли";
-"Fill %1$@" = "Заповнити %1$@";
-"Fill FF" = "Заповнити FF";
-"Filled %1$@ with FF. The change can be undone." = "Заповнено байтами FF: %1$@. Зміну можна скасувати.";
 "FIT Table" = "Таблиця FIT";
 "FIT at %1$@" = "FIT за адресою %1$@";
 "FIT pointer" = "Вказівник FIT";
@@ -568,7 +563,6 @@
 "Flash chips in VSCC table" = "Чипи пам’яті в таблиці VSCC";
 "Follow the Mac, or pick a language of your own. Firmware terms — $FPT, Boot Guard, FIT — keep their English names in every language, because that is what the datasheets and the other tools call them." = "Можна використовувати мову Mac або вибрати іншу. Терміни прошивок — $FPT, Boot Guard, FIT — у всіх мовах залишаються англійськими, бо саме так їх наведено в технічній документації та інших програмах.";
 "Font:" = "Шрифт:";
-"Forget the selected zone" = "Прибрати вибрану зону зі списку";
 "Forward" = "Вперед";
 "Free space" = "Вільне місце";
 "In use" = "Зайнято";
@@ -685,7 +679,6 @@
 "Loading…" = "Завантаження…";
 "Local" = "Поблизу";
 "macOS has no way to un-set a default application. Choose another app for .%1$@ in Finder: select a file, press ⌘I, and use Open with ▸ Change All." = "У macOS неможливо скасувати призначення типової програми. Виберіть для .%1$@ іншу програму у Finder: виділіть файл, натисніть ⌘I і скористайтеся пунктом «Відкривати програмою ▸ Застосувати до всіх».";
-"Make a zone of what is selected in the dump" = "Створити зону з виділеного в дампі";
 "match case" = "з урахуванням регістру";
 "ME Analyzer" = "ME Analyzer";
 "MFS Backup" = "Резервна копія MFS";
@@ -773,7 +766,6 @@
 "Offset" = "Адреса";
 "Offset beyond end of file" = "Адреса за кінцем файлу";
 "Offset:" = "Адреса:";
-"Offsets" = "Адреси";
 "One conflicting change" = "Одна розбіжність";
 "Only CPUID %1$@" = "Лише CPUID %1$@";
 "Only CPUIDs in this image" = "Лише CPUID із цього образу";
@@ -834,7 +826,6 @@
 "Protected by" = "Чим захищено";
 "Protection" = "Захист";
 "Put a microcode in the image and name it in the table" = "Записати мікрокод в образ і внести його в таблицю";
-"Put the caret somewhere in the dump first." = "Спочатку встановіть курсор у дампі.";
 "Put “%1$@” back into %2$@?" = "Записати «%1$@» назад у %2$@?";
 "Quit ByteRipper" = "Завершити ByteRipper";
 "R%1$@ #%2$@" = "R%1$@ #%2$@";
@@ -863,7 +854,6 @@
 "Reload Segments" = "Перечитати сегменти";
 "Reload and Discard Changes" = "Перечитати й відкинути зміни";
 "Reload file?" = "Перечитати файл?";
-"Remove" = "Прибрати";
 "Remove Favorite" = "Прибрати з вибраного";
 "Remove File Type" = "Прибрати тип файлу";
 "Remove Microcode" = "Видалити мікрокод";
@@ -917,7 +907,6 @@
 "Save Segment %1$@…" = "Зберегти сегмент %1$@…";
 "Save Segment…" = "Зберегти сегмент…";
 "Save Selection as…" = "Зберегти виділення як…";
-"Save the selected zone's bytes to a file" = "Зберегти байти вибраної зони у файл";
 "Save Zone as…" = "Зберегти зону як…";
 "Save and Replace" = "Зберегти й замінити";
 "Save changes before closing?" = "Зберегти зміни перед закриттям?";
@@ -945,7 +934,6 @@
 "Select Block from Here at %1$@" = "Виділити блок звідси, з адреси %1$@";
 "Select Block…" = "Виділити блок…";
 "Select Segment %1$@" = "Виділити сегмент %1$@";
-"Select some bytes in the dump and press Add." = "Виділіть байти в дампі й натисніть «Додати з виділення».";
 "Select Zone" = "Вибрати зону";
 "Select a byte range by absolute offsets. End is the block's last byte." = "Задайте діапазон байтів абсолютними адресами. «Кінець» — останній байт блока.";
 "Select a node to see what it is." = "Виберіть вузол, щоб переглянути відомості про нього.";
@@ -1129,14 +1117,10 @@
 "Word Size" = "Розмір слова";
 "Word Size:" = "Розмір слова:";
 "Write" = "Запис";
-"Write FF over the selected zone — one undo step" = "Записати FF поверх вибраної зони одним кроком скасування";
 "Writing %1$@ segments…" = "Запис сегментів: %1$@…";
 "Writing 1 segment…" = "Запис одного сегмента…";
 "Yes" = "Так";
 "You have %1$@ documents with unsaved changes. Do you want to review these changes before quitting?" = "Документів із незбереженими змінами: %1$@. Переглянути ці зміни перед виходом?";
-"Zone" = "Зона";
-"Zone %1$@" = "Зона %1$@";
-"Zone Sketch" = "Розмітка зон";
 "Zoom" = "Змінити масштаб";
 "Zoom In" = "Збільшити";
 "Zoom Out" = "Зменшити";

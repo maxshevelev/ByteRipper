@@ -147,8 +147,6 @@ packages:
   # service and the seam will.
   AgentKit:
     path: Packages/AgentKit
-  ZoneSketch:
-    path: Modules/ZoneSketch
   FITTool:
     path: Modules/FITTool
   UEFITool:
@@ -305,8 +303,6 @@ targets:
       - package: HelpIDs
       # One line per tool-module the app ships. The registry lists them; this is
       # what puts them in the binary.
-      - package: ZoneSketch
-        product: ZoneSketchUI
       - package: FITTool
         product: FITToolUI
       - package: UEFITool
@@ -567,8 +563,6 @@ targets:
       - package: KeyBindings
       - package: Localization
       - package: LocalizedText
-      - package: ZoneSketch
-        product: ZoneSketchUI
       - package: FITTool
         product: FITTool
       - package: FITTool

@@ -543,6 +543,24 @@ final class UEFIToolFlowTests: XCTestCase {
         pane.finishTransitionForTesting()
     }
 
+    /// Picking a panel from Tools, the toolbar or its shortcut gives it the
+    /// keyboard, so the arrow keys walk its rows at once; None gives it back
+    /// to the dump.
+    func testThePickedPanelTakesTheKeyboardAndNoneGivesItBack() throws {
+        let controller = try open(UEFITestImage.intelImage())
+        let window = try XCTUnwrap(controller.view.window)
+        controller.tools.activate(nil, animated: false)
+        controller.filePaneView(for: controller.windowModel.pane1)?.focusHexView()
+        XCTAssertTrue(window.firstResponder is HexView)
+        let item = NSMenuItem()
+        item.representedObject = UEFIToolModule.identifier
+        controller.frontSurface.commands.activateTool(item)
+        XCTAssertTrue(pumpUntil(5) { window.firstResponder is NSTableView }, "the panel's table has the keyboard")
+
+        controller.frontSurface.commands.activateTool(NSMenuItem())
+        XCTAssertTrue(window.firstResponder is HexView, "None hands it back to the dump")
+    }
+
     /// Back over Show Descriptor opens the ME Analyzer again, with the large
     /// view still up, and Forward the UEFI Structure. Only over that step: a
     /// tool the user has changed or closed since is left as it is.

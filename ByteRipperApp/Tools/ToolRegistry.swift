@@ -3,9 +3,6 @@ import Foundation
 import MEAToolUI
 import ToolModuleKit
 import UEFIToolUI
-#if DEBUG
-import ZoneSketchUI
-#endif
 
 /// Every tool-module the app ships, in the order the Tools menu lists them
 /// (`Design/TOOL_MODULES_PLAN.md`).
@@ -18,41 +15,14 @@ import ZoneSketchUI
 /// tool-module says in its own panel rather than a grey menu item that explains
 /// nothing.
 enum ToolRegistry {
-    /// The tool-modules a shipping build offers, in the order the menu lists
-    /// them. One line per module; the package it comes from is a line in
-    /// `project.yml`.
-    static let shipping: [any ToolModule.Type] =
+    /// The tool-modules the app offers, in the order the menu lists them. One
+    /// line per module; the package it comes from is a line in `project.yml`.
+    static let builtIn: [any ToolModule.Type] =
         [MEAToolModule.self, FITToolModule.self, UEFIToolModule.self]
 
     /// UEFI Structure: what a fragment panel of decoded firmware bytes is
     /// opened with when the place in it is a node of the tree.
     static let uefiStructure = UEFIToolModule.identifier
-
-    /// What this build offers: the shipping ones, and — in a debug build only —
-    /// Zone Sketch.
-    ///
-    /// Zone Sketch is a demonstration: it draws zones to show what the seam can
-    /// do, and answers no question about a dump. That is worth having while the
-    /// seam is being worked on and worth nothing to a bench, so a release build
-    /// does not offer it — the menu does not list it and its identifier
-    /// resolves to nothing, which is the same as a module removed between
-    /// builds.
-    ///
-    /// Its code is still linked there. The app target depends on the package in
-    /// `project.yml`, an Xcode target's dependencies cannot be made
-    /// configuration-specific, and the conformance records keep the linker from
-    /// stripping what nothing references (measured: 66 `ZoneSketch` symbols in
-    /// a release binary). Keeping it out of the binary as well would mean the
-    /// app not linking the package at all — and then a debug *run* would not
-    /// have the panel either, only the tests that register it themselves. The
-    /// panel is for using while developing, so it stays linked and unoffered.
-    static let builtIn: [any ToolModule.Type] = {
-        #if DEBUG
-        return shipping + [ZoneSketchModule.self]
-        #else
-        return shipping
-        #endif
-    }()
 
     /// What the menu is built from. A `var` so a test can install its own
     /// stand-ins without a real tool-module existing, the way the minimap's

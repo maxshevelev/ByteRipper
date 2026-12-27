@@ -292,9 +292,7 @@ after that nothing in it could be checked against anything.
 zones: park what is cheap and re-derive what is not. A selection, an expanded
 row, a half-typed field are worth a few bytes. A parsed tree of ten thousand
 nodes is worth parsing again — one parked per tool-module per tab is how an app
-comes to hold four copies of an image it is not showing. Zone Sketch is the
-exception that proves the rule: its model *is* its knowledge, nothing was
-derived, so it parks the whole thing.
+comes to hold four copies of an image it is not showing.
 
 Where it is *not* kept: in the tool-module. A static box inside the package
 would be shared by every window and every tab and would never die. The host

@@ -5483,7 +5483,7 @@
       "openWorldHint" : false,
       "readOnlyHint" : false
     },
-    "description" : "Opens a tool panel on a document, the way the Tools menu does: the panel down the left of its tab switches to `module` and reads that document. The panel that was there keeps its place for when the person returns to it, and the switch is a step of the navigation history. Refused while the person is in the middle of something in that window — a dialog, a sheet. Modules: \"me-analyzer\" (ME Analyzer), \"fit\" (FIT Table), \"uefi-structure\" (UEFI Structure), \"zonesketch\" (Zone Sketch).",
+    "description" : "Opens a tool panel on a document, the way the Tools menu does: the panel down the left of its tab switches to `module` and reads that document. The panel that was there keeps its place for when the person returns to it, and the switch is a step of the navigation history. Refused while the person is in the middle of something in that window — a dialog, a sheet. Modules: \"me-analyzer\" (ME Analyzer), \"fit\" (FIT Table), \"uefi-structure\" (UEFI Structure).",
     "inputSchema" : {
       "additionalProperties" : false,
       "properties" : {
@@ -5496,8 +5496,7 @@
           "enum" : [
             "me-analyzer",
             "fit",
-            "uefi-structure",
-            "zonesketch"
+            "uefi-structure"
           ],
           "type" : "string"
         }

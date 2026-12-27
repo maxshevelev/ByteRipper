@@ -151,9 +151,7 @@ final class HelpDestinationsTests: XCTestCase {
     /// pages is written. A panel nobody explained is a panel with a `?` that
     /// opens nothing.
     func testEveryShippedToolModuleHasItsPage() {
-        // `shipping`, not `modules`: a debug build adds Zone Sketch, which
-        // is a demonstration of the seam and names no page on purpose.
-        for module in ToolRegistry.shipping {
+        for module in ToolRegistry.builtIn {
             guard let topic = module.helpTopic else {
                 return XCTFail("\(module.title) names no help page")
             }

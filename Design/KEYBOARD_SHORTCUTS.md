@@ -151,7 +151,7 @@ from the profile — `KeyboardShortcuts.gesture(for:)`, which falls back to the
 menu path ("Edit ▸ Undo") when the profile gives the command none: the Go To
 form's empty bookmark list, the line after an Update in Parent.
 
-**Known limitation:** the tool-modules (UEFITool, FITTool, ZoneSketch) say "⌘Z
+**Known limitation:** the tool-modules (UEFITool, FITTool) say "⌘Z
 takes it back" after an edit. A module cannot see the app, so it cannot read
 the profile; ⌘Z is Undo in both shipped profiles, and only a custom profile
 that moves Undo makes the sentence wrong. Passing the undo key through

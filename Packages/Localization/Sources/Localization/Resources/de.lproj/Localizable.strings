@@ -146,7 +146,6 @@
 "Add Cut…" = "Schnitt hinzufügen…";
 "Add Favorite" = "Favorit hinzufügen";
 "Add File Type" = "Dateityp hinzufügen";
-"Add from Selection" = "Aus Auswahl hinzufügen";
 "Add Intel Microcode" = "Intel-Microcode hinzufügen";
 "Add Microcode" = "Microcode hinzufügen";
 "Add Microcode…" = "Microcode hinzufügen…";
@@ -523,7 +522,6 @@
 "Exactly one character" = "Genau ein Zeichen";
 "Excerpt Hex" = "Ausschnitt (Hex)";
 "Excerpt Text" = "Ausschnitt (Text)";
-"Export…" = "Exportieren…";
 "Extended signatures" = "Erweiterte Signaturen";
 "Extension" = "Endung";
 "Extensions" = "Erweiterungen";
@@ -531,9 +529,6 @@
 "File sizes %1$@ and %2$@ bytes." = "Dateigrößen %1$@ und %2$@ Byte.";
 "file was" = "Datei wurde";
 "files were" = "Dateien wurden";
-"Fill %1$@" = "%1$@ füllen";
-"Fill FF" = "Mit FF füllen";
-"Filled %1$@ with FF. The change can be undone." = "%1$@ mit FF gefüllt. Die Änderung kann rückgängig gemacht werden.";
 "FIT Table" = "FIT-Tabelle";
 "FIT at %1$@" = "FIT bei %1$@";
 "FIT pointer" = "FIT-Zeiger";
@@ -568,7 +563,6 @@
 "Flash chips in VSCC table" = "Flash-Chips in der VSCC-Tabelle";
 "Follow the Mac, or pick a language of your own. Firmware terms — $FPT, Boot Guard, FIT — keep their English names in every language, because that is what the datasheets and the other tools call them." = "Dem Mac folgen oder eine eigene Sprache wählen. Firmware-Begriffe — $FPT, Boot Guard, FIT — bleiben in jeder Sprache englisch: so heißen sie in den Datenblättern und in den übrigen Werkzeugen.";
 "Font:" = "Schrift:";
-"Forget the selected zone" = "Die ausgewählte Zone verwerfen";
 "Forward" = "Vorwärts";
 "Free space" = "Freier Platz";
 "In use" = "Belegt";
@@ -685,7 +679,6 @@
 "Loading…" = "Wird geladen…";
 "Local" = "Lokal";
 "macOS has no way to un-set a default application. Choose another app for .%1$@ in Finder: select a file, press ⌘I, and use Open with ▸ Change All." = "macOS bietet keine Möglichkeit, eine Standardanwendung aufzuheben. Wählen Sie im Finder eine andere App für .%1$@: Datei auswählen, ⌘I drücken und unter „Öffnen mit ▸ Alle ändern“ festlegen.";
-"Make a zone of what is selected in the dump" = "Aus der Auswahl im Dump eine Zone bilden";
 "match case" = "Groß-/Kleinschreibung beachten";
 "ME Analyzer" = "ME Analyzer";
 "MFS Backup" = "MFS-Sicherung";
@@ -773,7 +766,6 @@
 "Offset" = "Offset";
 "Offset beyond end of file" = "Offset hinter dem Dateiende";
 "Offset:" = "Offset:";
-"Offsets" = "Offsets";
 "One conflicting change" = "Eine abweichende Änderung";
 "Only CPUID %1$@" = "Nur CPUID %1$@";
 "Only CPUIDs in this image" = "Nur CPUIDs aus diesem Image";
@@ -834,7 +826,6 @@
 "Protected by" = "Geschützt durch";
 "Protection" = "Schutz";
 "Put a microcode in the image and name it in the table" = "Einen Microcode ins Image legen und ihn in der Tabelle eintragen";
-"Put the caret somewhere in the dump first." = "Setzen Sie den Cursor zuerst an eine Stelle im Dump.";
 "Put “%1$@” back into %2$@?" = "„%1$@“ zurück in %2$@ schreiben?";
 "Quit ByteRipper" = "ByteRipper beenden";
 "R%1$@ #%2$@" = "R%1$@ #%2$@";
@@ -863,7 +854,6 @@
 "Reload Segments" = "Segmente neu laden";
 "Reload and Discard Changes" = "Neu laden und Änderungen verwerfen";
 "Reload file?" = "Datei neu laden?";
-"Remove" = "Entfernen";
 "Remove Favorite" = "Favorit entfernen";
 "Remove File Type" = "Dateityp entfernen";
 "Remove Microcode" = "Microcode entfernen";
@@ -917,7 +907,6 @@
 "Save Segment %1$@…" = "Segment %1$@ sichern…";
 "Save Segment…" = "Segment sichern…";
 "Save Selection as…" = "Auswahl sichern unter…";
-"Save the selected zone's bytes to a file" = "Die Bytes der ausgewählten Zone in eine Datei schreiben";
 "Save Zone as…" = "Zone sichern unter…";
 "Save and Replace" = "Sichern und ersetzen";
 "Save changes before closing?" = "Änderungen vor dem Schließen sichern?";
@@ -945,7 +934,6 @@
 "Select Block from Here at %1$@" = "Block ab hier auswählen, bei %1$@";
 "Select Block…" = "Block auswählen…";
 "Select Segment %1$@" = "Segment %1$@ auswählen";
-"Select some bytes in the dump and press Add." = "Wählen Sie Bytes im Dump aus und drücken Sie „Aus Auswahl hinzufügen“.";
 "Select Zone" = "Zone auswählen";
 "Select a byte range by absolute offsets. End is the block's last byte." = "Wählen Sie einen Byte-Bereich über absolute Offsets. „Ende“ ist das letzte Byte des Blocks.";
 "Select a node to see what it is." = "Wählen Sie einen Knoten, um zu sehen, was er ist.";
@@ -1129,14 +1117,10 @@
 "Word Size" = "Wortbreite";
 "Word Size:" = "Wortbreite:";
 "Write" = "Schreiben";
-"Write FF over the selected zone — one undo step" = "FF über die ausgewählte Zone schreiben — ein Widerrufsschritt";
 "Writing %1$@ segments…" = "%1$@ Segmente werden geschrieben…";
 "Writing 1 segment…" = "1 Segment wird geschrieben…";
 "Yes" = "Ja";
 "You have %1$@ documents with unsaved changes. Do you want to review these changes before quitting?" = "%1$@ Dokumente haben ungesicherte Änderungen. Möchten Sie sie vor dem Beenden durchsehen?";
-"Zone" = "Zone";
-"Zone %1$@" = "Zone %1$@";
-"Zone Sketch" = "Zonen-Skizze";
 "Zoom" = "Zoomen";
 "Zoom In" = "Vergrößern";
 "Zoom Out" = "Verkleinern";

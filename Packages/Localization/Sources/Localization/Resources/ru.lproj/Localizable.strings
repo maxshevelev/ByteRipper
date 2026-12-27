@@ -146,7 +146,6 @@
 "Add Cut…" = "Разрезать…";
 "Add Favorite" = "Добавить в избранное";
 "Add File Type" = "Добавить тип файла";
-"Add from Selection" = "Добавить из выделения";
 "Add Intel Microcode" = "Добавить микрокод Intel";
 "Add Microcode" = "Добавить микрокод";
 "Add Microcode…" = "Добавить микрокод…";
@@ -523,7 +522,6 @@
 "Exactly one character" = "Ровно один символ";
 "Excerpt Hex" = "Выдержка (hex)";
 "Excerpt Text" = "Выдержка (текст)";
-"Export…" = "Экспортировать…";
 "Extended signatures" = "Расширенные сигнатуры";
 "Extension" = "Расширение";
 "Extensions" = "Расширения";
@@ -531,9 +529,6 @@
 "File sizes %1$@ and %2$@ bytes." = "Размеры файлов: %1$@ и %2$@ байт.";
 "file was" = "файл";
 "files were" = "файла";
-"Fill %1$@" = "Залить %1$@";
-"Fill FF" = "Залить FF";
-"Filled %1$@ with FF. The change can be undone." = "%1$@ залита значением FF. Изменение можно отменить.";
 "FIT Table" = "Таблица FIT";
 "FIT at %1$@" = "FIT по адресу %1$@";
 "FIT pointer" = "Указатель FIT";
@@ -568,7 +563,6 @@
 "Flash chips in VSCC table" = "Микросхемы flash в таблице VSCC";
 "Follow the Mac, or pick a language of your own. Firmware terms — $FPT, Boot Guard, FIT — keep their English names in every language, because that is what the datasheets and the other tools call them." = "Следовать языку Mac или выбрать свой. Термины прошивок — $FPT, Boot Guard, FIT — во всех языках остаются английскими: так они обозначены в даташитах и остальных инструментах.";
 "Font:" = "Шрифт:";
-"Forget the selected zone" = "Убрать выбранную зону из списка";
 "Forward" = "Вперёд";
 "Free space" = "Свободное место";
 "In use" = "Занято";
@@ -685,7 +679,6 @@
 "Loading…" = "Загрузка…";
 "Local" = "Вблизи";
 "macOS has no way to un-set a default application. Choose another app for .%1$@ in Finder: select a file, press ⌘I, and use Open with ▸ Change All." = "В macOS нет способа снять назначение программы по умолчанию. Выберите другую программу для .%1$@ в Finder: выделите файл, нажмите ⌘I и воспользуйтесь пунктом «Открывать в программе ▸ Настроить для всех».";
-"Make a zone of what is selected in the dump" = "Создать зону из выделенного в дампе";
 "match case" = "с учётом регистра";
 "ME Analyzer" = "ME Analyzer";
 "MFS Backup" = "Резервная копия MFS";
@@ -773,7 +766,6 @@
 "Offset" = "Адрес";
 "Offset beyond end of file" = "Адрес за концом файла";
 "Offset:" = "Адрес:";
-"Offsets" = "Адреса";
 "One conflicting change" = "Одно расхождение";
 "Only CPUID %1$@" = "Только CPUID %1$@";
 "Only CPUIDs in this image" = "Только CPUID из этого образа";
@@ -834,7 +826,6 @@
 "Protected by" = "Чем защищено";
 "Protection" = "Защита";
 "Put a microcode in the image and name it in the table" = "Положить микрокод в образ и внести его в таблицу";
-"Put the caret somewhere in the dump first." = "Сначала установите курсор в дампе.";
 "Put “%1$@” back into %2$@?" = "Записать «%1$@» обратно в %2$@?";
 "Quit ByteRipper" = "Завершить ByteRipper";
 "R%1$@ #%2$@" = "R%1$@ #%2$@";
@@ -863,7 +854,6 @@
 "Reload Segments" = "Перечитать сегменты";
 "Reload and Discard Changes" = "Перечитать, отменив изменения";
 "Reload file?" = "Перечитать файл?";
-"Remove" = "Убрать";
 "Remove Favorite" = "Убрать из избранного";
 "Remove File Type" = "Убрать тип файла";
 "Remove Microcode" = "Удалить микрокод";
@@ -917,7 +907,6 @@
 "Save Segment %1$@…" = "Сохранить сегмент %1$@…";
 "Save Segment…" = "Сохранить сегмент…";
 "Save Selection as…" = "Сохранить выделение как…";
-"Save the selected zone's bytes to a file" = "Записать байты выбранной зоны в файл";
 "Save Zone as…" = "Сохранить зону как…";
 "Save and Replace" = "Сохранить и заменить";
 "Save changes before closing?" = "Сохранить изменения перед закрытием?";
@@ -945,7 +934,6 @@
 "Select Block from Here at %1$@" = "Выделить блок отсюда, с %1$@";
 "Select Block…" = "Выделить блок…";
 "Select Segment %1$@" = "Выделить сегмент %1$@";
-"Select some bytes in the dump and press Add." = "Выделите байты в дампе и нажмите «Добавить из выделения».";
 "Select Zone" = "Выбрать зону";
 "Select a byte range by absolute offsets. End is the block's last byte." = "Задайте диапазон байтов абсолютными адресами. «Конец» — последний байт блока.";
 "Select a node to see what it is." = "Выберите узел, чтобы увидеть, что это.";
@@ -1129,14 +1117,10 @@
 "Word Size" = "Размер слова";
 "Word Size:" = "Размер слова:";
 "Write" = "Запись";
-"Write FF over the selected zone — one undo step" = "Записать FF поверх выбранной зоны — одним шагом отмены";
 "Writing %1$@ segments…" = "Запись сегментов: %1$@…";
 "Writing 1 segment…" = "Запись одного сегмента…";
 "Yes" = "Да";
 "You have %1$@ documents with unsaved changes. Do you want to review these changes before quitting?" = "Документов с несохранёнными изменениями: %1$@. Просмотреть их перед выходом?";
-"Zone" = "Зона";
-"Zone %1$@" = "Зона %1$@";
-"Zone Sketch" = "Разметка зон";
 "Zoom" = "Изменить масштаб";
 "Zoom In" = "Увеличить";
 "Zoom Out" = "Уменьшить";
