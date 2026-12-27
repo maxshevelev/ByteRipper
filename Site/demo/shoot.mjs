@@ -28,8 +28,11 @@ try {
   await cdp("Emulation.setLocaleOverride", { locale: lang }).catch(() => {});
   await cdp("Emulation.setUserAgentOverride", { userAgent: await js("navigator.userAgent"), acceptLanguage: lang });
   await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/ByteRipperWeb/` }); await sleep(3000); await shot("0-empty");
-  const drop = async (name, x = 640, y = 380) => { const data = { items: [], files: [path.join(here, name)], dragOperationsMask: 1 };
-    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) { await cdp("Input.dispatchDragEvent", { type, x, y, data }); await sleep(250); } await sleep(2500); };
+  // Drops a dump and waits until its name stands on the page. Under load a drop is sometimes lost, so it is repeated if nothing opened.
+  const drop = async (name, x = 640, y = 380) => { const data = { items: [], files: [path.join(here, name)], dragOperationsMask: 1 }, opened = () => js(`[...document.querySelectorAll('*')].some(e=>!e.children.length&&e.textContent.trim()===${JSON.stringify(name)}&&e.getBoundingClientRect().width)`);
+    for (let n = 0; n < 4; n++) { for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) { await cdp("Input.dispatchDragEvent", { type, x, y, data }); await sleep(250); }
+      for (let i = 0; i < 30; i++) { if (await opened()) return void (await sleep(2500)); await sleep(200); } console.log("dropped again:", name); }
+    throw Error("not opened: " + name); };
   if (!process.env.NODROP) { await drop("Lenovo_BIOS_16MB.bin"); await shot("1-open"); }
   if (process.env.LABELS) fs.writeFileSync(path.join(out, "labels.txt"), await js(`[...document.querySelectorAll('button,[role=button]')].map(e=>[e.getAttribute('aria-label'),e.title,e.textContent.slice(0,60)].join(' | ')).join('\\n')`));
   if (process.env.STEPS) await (await import(process.env.STEPS)).default({ cdp, js, shot, click, press, find, sleep, lang, clicks, drop }); fs.writeFileSync(path.join(out, 'clicks.json'), JSON.stringify(clicks));

@@ -85,4 +85,4 @@ for(const[k,repo,end]of[['win','ByteRipperWeb','-setup.exe'],['mac','ByteRipper'
 fetch(`https://api.github.com/repos/maxshevelev/${repo}/releases/latest`).then(r=>r.ok?r.json():Promise.reject()).then(r=>{const u=r.assets.find(a=>a.name.endsWith(end))?.browser_download_url;
 if(u?.startsWith(`https://github.com/maxshevelev/${repo}/releases/download/`))for(const a of document.querySelectorAll(`[data-dl=${k}]`)){a.href=u;a.title=u.split('/').pop()}}).catch(()=>{});
 }</script>
-<script src="{{up}}stat.js" defer></script></body></html>
+<script src="{{up}}film.js" defer></script><script src="{{up}}stat.js" defer></script></body></html>

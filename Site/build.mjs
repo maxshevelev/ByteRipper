@@ -93,5 +93,5 @@ fs.writeFileSync(path.join(root, "page", "sitemap.xml"), `<?xml version="1.0" en
 // The statistics: the script of this folder, and PostHog's SDK as the web edition installs it, served from this site.
 // PostHog answers "Ok" to a wrong key and drops the events, so a cut key has to fail here.
 if (!/TOKEN = "phc_\w{44}"/.test(fs.readFileSync(path.join(root, "stat.js"), "utf8"))) throw new Error("stat.js: the PostHog key is not whole");
-fs.copyFileSync(path.join(root, "stat.js"), path.join(root, "page", "stat.js"));
+for (const f of ["stat.js", "film.js"]) fs.copyFileSync(path.join(root, f), path.join(root, "page", f));
 fs.copyFileSync(path.join(root, "../../ByteRipperWeb/node_modules/posthog-js/dist/array.no-external.js"), path.join(root, "page", "posthog.js"));
