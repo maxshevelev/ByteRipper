@@ -144,6 +144,23 @@ final class CodeUsagesTests: XCTestCase {
         XCTAssertEqual(table.first?.place, .node(3))
     }
 
+    /// A datum is defined where its name stands, not where a value that is a
+    /// name too does.
+    func testADatumWithANameForItsValueIsDefinedAtItsOwnName() throws {
+        let nodes = CodeNodes(nodes: [
+            .init(kind: .constant, name: "gST",
+                  c: "/* The system table */\nconst EFI_SYSTEM_TABLE * gST = NULL; /* at 0x32BB0 */",
+                  level: .full, gaps: [], address: nil)], registerNames: [])
+        var usages = CodeUsages()
+        usages.add(nodes: nodes, names: .init(globals: ["gST": CodeAddress(0x32BB0)]))
+        let found = usages.usages(of: .global(CodeAddress(0x32BB0)))
+        XCTAssertEqual(found.map(\.kind), [.definition], "and its name is no read of itself")
+        let usage = try XCTUnwrap(found.first)
+        XCTAssertEqual((nodes.nodes[0].c as NSString).substring(with: usage.range), "gST")
+        XCTAssertEqual((usage.lineText as NSString).substring(
+            with: NSRange(location: usage.rangeInLine.lowerBound, length: usage.rangeInLine.count)), "gST")
+    }
+
     /// Two subjects read as one: one subject's order, a shared place once.
     func testSeveralSubjectsAreOneList() {
         let nodes = CodeNodes(nodes: [

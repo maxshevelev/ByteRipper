@@ -29,8 +29,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// updated at once. The folders are named by it, a function's key and
     /// every part carry it, and a part of another version is not read.
     public static let currentVersion = 4
-    /// What the nodes' own C looks like. Raised when `CodeNodes` writes the
-    /// same node otherwise: a store that makes indexes makes them again, and
+    /// What the nodes' own C looks like, and where its usages stand. Raised
+    /// when `CodeNodes` writes the same node otherwise, or `CodeUsages` places
+    /// a name in it otherwise: a store that makes indexes makes them again, and
     /// a reader of any build shows what it is given.
     /// 1: an array in a constant is its elements, not one number.
     /// 2: a single structure datum prints a field on each line.
@@ -44,7 +45,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     ///    typedef a structure's field is declared with comes with the structure.
     /// 8: the nodes say what no group holds (`ungrouped`); kept nodes of 7
     ///    have none, and read it as not known.
-    public static let currentNodesText = 8
+    /// 9: a datum whose value is a name (`gST = NULL`) is defined at its own
+    ///    name, not at the value.
+    public static let currentNodesText = 9
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.

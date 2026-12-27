@@ -443,15 +443,18 @@ public struct CodeUsages: Equatable, Sendable {
     }
 
     /// The global a node's line declares, and where its name stands:
-    /// `UINT8 gFan; /* at 0x80000 */` or `#define GPIO_A (*(volatile T *)0xF000)`.
+    /// `UINT8 gFan; /* at 0x80000 */`, `const T *gST = NULL; /* at 0x32BB0 */`
+    /// or `#define GPIO_A (*(volatile T *)0xF000)`.
     static func declaredGlobal(in line: String) -> (address: CodeAddress, name: NSRange)? {
         let ns = line as NSString
         let marker = ns.range(of: "/* at ")
         if marker.location != NSNotFound {
             let rest = ns.substring(from: NSMaxRange(marker))
             let digits = rest.prefix { $0 != " " && $0 != ";" }
+            // Up to the `=`: a value may be a name too.
+            let head = ns.substring(to: marker.location).prefix { $0 != "=" }
             guard let address = CodeAddress(hex: String(digits)),
-                  let last = identifierRanges(in: ns.substring(to: marker.location)).last else { return nil }
+                  let last = identifierRanges(in: String(head)).last else { return nil }
             return (address, last)
         }
         let trimmed = line.trimmingCharacters(in: .whitespaces)
