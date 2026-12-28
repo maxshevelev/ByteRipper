@@ -292,8 +292,9 @@ one before it.
 
 ## 9. Two entrances (accepted on 2026-12-24)
 
-> Not built. Until it is, the server answers the same on every address, and no
-> address of it is opened to the internet. Opening one is a decision of its own.
+> Being built since 2026-12-27, off unless the configuration names its socket.
+> No address of the server is opened to the internet. Opening one, a trial
+> included, is a decision of its own.
 
 The administration is apart from the internet; a person with an account still
 reaches the part of the site that is about them.
@@ -325,6 +326,13 @@ reaches the part of the site that is about them.
   when the request comes from the proxy. A limit on an account must not let a
   stranger keep its owner out.
 - The public card (§8), once built, is served at the public entrance.
+- A module's own bytes are not given at the public entrance, whatever the
+  account's level: a person reads the analysis beside a dump of their own (the
+  person, 2026-12-28). A request for them is answered as for an object the store
+  does not have. Inside, a `cas.read` token still gets them.
+- The first stage is reading only: no module is created, taken or published
+  there (the person, 2026-12-27). Its address, for the time of the trial service,
+  is `https://bserver.taila1bfc9.ts.net`.
 
 ### What an observer does not see
 
