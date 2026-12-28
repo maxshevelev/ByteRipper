@@ -347,7 +347,7 @@ final class PublicEntranceTests: XCTestCase {
         XCTAssertTrue(answered.hasPrefix("HTTP/1.1 401"), answered)
     }
 
-    private static func talk(_ path: String, _ text: String, answers: Int = .max) async -> String {
+    static func talk(_ path: String, _ text: String, answers: Int = .max) async -> String {
         await Task.detached {
             let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
             defer { close(fd) }

@@ -21,6 +21,8 @@ public struct SiteLimits: Equatable, Sendable {
     public var rightHour = 60
     /// Sessions of one account at once: the oldest go.
     public var sessions = 20
+    /// Tokens of one account made or renewed in a day.
+    public var tokensDay = 20
     /// Browsers remembered of an account.
     public var browsers = 10
     /// Addresses, and logins, remembered at once.

@@ -1,6 +1,7 @@
 import CodeAnalysis
 import DumpHost
 import Foundation
+import ServerSite
 import GhidraHost
 import PlatformKit
 import ServerAuth
@@ -25,7 +26,7 @@ public enum ServerCommand: Equatable {
                                  [--server-name <name>] [--store <dir>] [--tokens <file>]
                                  [--support <dir>] [--max-documents <n>] [--remote-mcp]
                                  [--max-open-bytes <n>] [--max-upload-bytes <n>] [--mcp-socket <path>]
-                                 [--public-socket <path>]
+                                 [--public-socket <path>] [--public-origin <https://name>]
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>] [--max-owners <n>]
                byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|agent|admin>]
                byteripper-server token list | rotate <id|name> | revoke <id|name>
@@ -85,14 +86,17 @@ public enum ServerCommand: Equatable {
           --public-socket the public entrance's socket, for the proxy that faces
                           the internet: an account's token reads there, and
                           nothing else is served. None by default. Not finished:
-                          it has no limits yet, so it is not to face anybody
+                          it is not to face anybody yet
+          --public-origin the address people reach that entrance at, written
+                          https://name: with it the entrance also serves the
+                          site where they see to their own account
           --config        a configuration file — ~/.byteripper-server.json by
                           default — read before the flags, which still win
           --no-config     read no configuration file
 
           ~/.byteripper-server.json takes the flags above as its keys — support,
           store, projects, ghidraHome, ghidraScripts, tokens, mcpSocket,
-          publicSocket, serverName, listen, idle, remoteMCP, maxDocuments, maxOpenBytes,
+          publicSocket, publicOrigin, serverName, listen, idle, remoteMCP, maxDocuments, maxOpenBytes,
           maxUploadBytes — paths as strings, lists as arrays, sizes as numbers
           or "512 MiB"; serverName is a name or a list of names.
 
@@ -125,6 +129,13 @@ public enum ServerCommand: Equatable {
         }
         guard let value = UInt64(text) else { throw Failure(description: "\(flag) takes a size, not \(text)") }
         return value
+    }
+
+    static func origin(_ text: String) throws -> String {
+        guard let origin = Site.origin(text) else {
+            throw Failure(description: "the public origin is https://name in small letters, with no path, not \(text)")
+        }
+        return origin
     }
 
     /// `host:port`, with an IPv6 host in brackets.
@@ -297,6 +308,8 @@ public enum ServerCommand: Equatable {
                 case "--mcp-socket":
                     configuration.mcpSocket = try path(flag)
                     socketGiven = true
+                case "--public-origin":
+                    configuration.publicOrigin = try Self.origin(value(flag))
                 case "--public-socket":
                     configuration.publicSocket = try path(flag)
                 case "--config":
@@ -408,6 +421,9 @@ public struct ServerConfiguration: Equatable, Sendable {
     /// The socket of the public entrance (`PublicEntrance`); nil, and there is
     /// none.
     public var publicSocket: URL?
+    /// The address people reach it at, `https://name`; nil, and it serves no
+    /// site.
+    public var publicOrigin: String?
     /// Whether the configuration file named `mcpSocket` itself — the socket
     /// stays where it says when a `--support` comes from the line.
     public var socketFromFile = false
@@ -513,7 +529,7 @@ public struct ServerConfiguration: Equatable, Sendable {
             throw ServerCommand.Failure(description: "\(file.path): \(Self.jsonProblem(data) ?? "not a JSON object")")
         }
         let known: Set<String> = ["support", "store", "projects", "ghidraHome", "ghidraScripts",
-                                  "tokens", "mcpSocket", "publicSocket", "serverName", "serverNames",
+                                  "tokens", "mcpSocket", "publicSocket", "publicOrigin", "serverName", "serverNames",
                                   "listen", "idle", "maxDocuments", "maxOpenBytes", "maxUploadBytes", "remoteMCP"]
         if object["dumpRoots"] != nil {
             throw ServerCommand.Failure(description: "\(file.path): " + ServerCommand.noDumpRoots("\"dumpRoots\""))
@@ -583,6 +599,12 @@ public struct ServerConfiguration: Equatable, Sendable {
             configuration.socketFromFile = true
         }
         if let entrance = try path("publicSocket") { configuration.publicSocket = entrance }
+        if let value = object["publicOrigin"] {
+            guard let text = value as? String else {
+                throw ServerCommand.Failure(description: "\(file.path): publicOrigin is a text, not \(value)")
+            }
+            configuration.publicOrigin = try ServerCommand.origin(text)
+        }
         if let store = try path("store") { configuration.store = store }
         if let projects = try path("projects") { configuration.projects = projects }
         if let home = try path("ghidraHome") { configuration.ghidraHome = home }

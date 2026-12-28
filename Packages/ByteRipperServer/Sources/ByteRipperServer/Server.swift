@@ -279,17 +279,21 @@ public final class Server {
             guard let cas else { throw ServerCommand.Failure(description: "the public entrance needs the store") }
             do {
                 try PublicEntrance.prepareFolder(of: path)
+                let site = configuration.publicOrigin.map {
+                    PublicEntrance.site(origin: $0, authorizer: authorizer, book: book, ghidra: ghidra, log: log)
+                }
                 let http = PublicEntrance.server(
                     socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens,
-                                                                       book: book),
-                    tokens: tokens, book: book, log: log)
+                                                                       book: book, site: site),
+                    tokens: tokens, book: book, site: site, log: log)
                 try await http.start()
                 servers.append(http)
             } catch {
                 stop()
                 throw error
             }
-            log("public entrance on \(path.path), \(PublicEntrance.routes.count) routes")
+            log("public entrance on \(path.path), \(PublicEntrance.routes.count) routes, "
+                + (configuration.publicOrigin.map { "site at \($0)" } ?? "no site"))
         }
         log("console at http://\(Self.hostForURL(configuration.listens[0].host)):\(first)/admin")
         noteStart()

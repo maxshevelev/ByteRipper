@@ -17,11 +17,13 @@ final class SignInShares: @unchecked Sendable {
         /// The password was right. Counted for good, so that whoever has an
         /// account does not sign in without end.
         case right(account: String)
+        /// A token made or given a new secret.
+        case token(account: String)
     }
 
     struct Reservation { fileprivate let counted: [(table: Table, key: String, starts: [TimeInterval])] }
 
-    fileprivate enum Table: String { case addresses, logins, browsers, changes, right }
+    fileprivate enum Table: String { case addresses, logins, browsers, changes, right, tokens }
 
     private struct Share {
         var windows: [(start: TimeInterval, count: Int)]
@@ -49,6 +51,7 @@ final class SignInShares: @unchecked Sendable {
         case .browsers: return [(3600, limits.browserHour)]
         case .changes: return [(3600, limits.changeHour)]
         case .right: return [(3600, limits.rightHour)]
+        case .tokens: return [(86400, limits.tokensDay)]
         }
     }
 
@@ -60,6 +63,7 @@ final class SignInShares: @unchecked Sendable {
         case .browser(let browser): keys = [(.browsers, browser)]
         case .change(let account, let address): keys = [(.addresses, address), (.changes, account)]
         case .right(let account): keys = [(.right, account)]
+        case .token(let account): keys = [(.tokens, account)]
         }
         return try lock.withLock {
             let time = now()

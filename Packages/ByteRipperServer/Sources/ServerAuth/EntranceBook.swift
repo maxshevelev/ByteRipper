@@ -114,6 +114,9 @@ public final class EntranceBook: @unchecked Sendable {
     private var changed: Set<Key> = []
     private var limits: [String: [Limit: Int]] = [:]
 
+    /// What the site of the entrance is counted under, beside the tokens' ids.
+    public static let site = "site"
+
     /// What does not read is left out and said: a limit is then the standard
     /// one, never none.
     public init(database: Database, now: @escaping @Sendable () -> Date = { Date() },

@@ -161,9 +161,7 @@ public final class TokenStore: @unchecked Sendable {
         guard !name.contains("/") else { throw Failure.slashInName }
         // Whoever reads a list sees what the name is: nothing that ends a line
         // or turns the direction of the text.
-        guard name.count <= 40, name.unicodeScalars.count <= 80, name.unicodeScalars.allSatisfy({
-            ![.control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned].contains($0.properties.generalCategory)
-        }) else { throw Failure.badName }
+        guard Self.isVisible(name, atMost: 40) else { throw Failure.badName }
         let rights = rights.union([.casRead])
         if let account {
             let beyond = rights.subtracting(account.permissions.tokenRights)
@@ -248,6 +246,12 @@ public final class TokenStore: @unchecked Sendable {
     }
 
     // MARK: - Inside
+
+    static func isVisible(_ text: String, atMost most: Int) -> Bool {
+        text.count <= most && text.unicodeScalars.count <= 2 * most && text.unicodeScalars.allSatisfy {
+            ![.control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned].contains($0.properties.generalCategory)
+        }
+    }
 
     /// Refused where the account has all the live tokens it may, or more: those
     /// it keeps. Called in the transaction that adds one.

@@ -363,6 +363,19 @@ reaches the part of the site that is about them.
 - So the site at the public entrance is there when the service opens, not after
   it: sign-in and the first change of the password, the account's tokens, its
   usage, its profile, its issues and tickets.
+- The site is a target of its own (`ServerSite`) that holds nothing of the
+  console. It is served only where the configuration names its address
+  (`publicOrigin`), and every change, signing in and out too, needs that address
+  as its `Origin` and a JSON body. A session is a `__Host-` cookie that opens
+  only the site; a bearer token opens nothing there.
+- A token made or renewed at the site reads, and is an agent's where the
+  account's level allows it. One made inside with more is seen and revoked there
+  and not renewed. At most 20 are made or renewed in a day.
+- The site's requests are counted in the account's usage as "web site". They are
+  refused by a minute limit of their own and not by the day's bytes: whoever has
+  read all of the day comes there to see it. No answer of the site is over 1 MB:
+  lists hold the newest 50 without their texts, and one record is asked for by
+  its name.
 - The public card (§8), once built, is served at the public entrance.
 - A module's own bytes are not given at the public entrance, whatever the
   account's level: a person reads the analysis beside a dump of their own (the

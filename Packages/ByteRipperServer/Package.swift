@@ -66,6 +66,13 @@ let package = Package(
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFITool", package: "UEFITool")
         ]),
+        // The site at the public entrance, where a person sees to their own
+        // account. Nothing of the console is in it or linked by it.
+        .target(name: "ServerSite", dependencies: [
+            "ServerAuth",
+            .product(name: "AgentKit", package: "AgentKit"),
+            .product(name: "HTTPService", package: "HTTPService")
+        ]),
         // The web console at /admin: its pages, sign-in and the JSON behind
         // them (`Design/SERVER_HEADLESS_PLAN.md` §8). The page, its style and
         // its script are resources, read once at start; `icon.png` is the
@@ -89,6 +96,7 @@ let package = Package(
             "ServerAuth",
             "ServerMCP",
             "ServerConsole",
+            "ServerSite",
             "ServerRelay",
             "DumpHost",
             .product(name: "AgentDocuments", package: "AgentDocuments"),
@@ -116,6 +124,7 @@ let package = Package(
             "DumpHost",
             "ServerMCP",
             "ServerConsole",
+            "ServerSite",
             "ServerRelay",
             .product(name: "AgentDocuments", package: "AgentDocuments"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),

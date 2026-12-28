@@ -94,7 +94,7 @@ extension Console {
     /// One account's numbers and the limits in force. The console asks for any
     /// account; a person's own page only for the one of its session, never for
     /// one the request names.
-    static func usage(of account: String, in book: EntranceBook, tokens: TokenStore) throws -> [String: JSONValue] {
+    public static func usage(of account: String, in book: EntranceBook, tokens: TokenStore) throws -> [String: JSONValue] {
         let days = book.days(of: account), today = book.today(of: account)
         let named = Dictionary(uniqueKeysWithValues: try tokens.tokens(of: account).map { ($0.id, $0) })
         // A revoked token keeps its numbers. One given to another account has
@@ -103,8 +103,8 @@ extension Console {
             let its = days.compactMap { day in day.tokens[id].map { (day, $0) } }
             let seen = its.first?.1.seen ?? .distantPast
             return (seen, [
-                "id": .string(id), "name": named[id].map { .string($0.name) } ?? .null,
-                "revoked": .bool(named[id]?.revoked ?? true), "seen": .string(date(seen)),
+                "id": .string(id), "name": id == EntranceBook.site ? "web site" : named[id].map { .string($0.name) } ?? .null,
+                "revoked": .bool(id != EntranceBook.site && named[id]?.revoked ?? true), "seen": .string(date(seen)),
                 "today": today?.tokens[id].map { .object(amounts($0)) } ?? .null,
                 "days": .array(its.map { day, used in .object(amounts(used).merging(["day": .string(name(of: day))]) { $1 }) })
             ])

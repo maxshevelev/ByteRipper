@@ -15,9 +15,11 @@ public final class SiteDoor: Sendable {
     }
 
     public let sessions: SiteSessions
-    private let accounts: AccountStore
+    let database: Database
+    let accounts: AccountStore
+    let tokens: TokenStore
     private let browsers: KnownBrowsers
-    private let shares: SignInShares
+    let shares: SignInShares
     private let places: HashPlaces
 
     public convenience init(database: Database, accounts: AccountStore, limits: SiteLimits = SiteLimits()) {
@@ -26,7 +28,9 @@ public final class SiteDoor: Sendable {
 
     init(database: Database, accounts: AccountStore, limits: SiteLimits, now: @escaping @Sendable () -> TimeInterval) {
         sessions = SiteSessions(database: database, limits: limits)
+        self.database = database
         self.accounts = accounts
+        tokens = TokenStore(database: database)
         browsers = KnownBrowsers(database: database, most: limits.browsers)
         shares = SignInShares(limits, now: now)
         places = HashPlaces(limits)

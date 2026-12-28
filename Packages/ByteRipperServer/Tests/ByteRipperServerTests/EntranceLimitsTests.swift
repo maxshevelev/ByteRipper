@@ -201,6 +201,42 @@ final class EntranceLimitsTests: XCTestCase {
         XCTAssertEqual(later, 200)
     }
 
+    /// The site's calls: a number of their own, and the same room as the others.
+    func testTheSitesCallsAreHeldToo() async throws {
+        let limits = limits { $0.accountMemory = 2 << 20; $0.turn = 0.3; $0.siteBytes = 1000 }
+        let list = request("ada", "/site/v1/issues", token: EntranceBook.site)
+        XCTAssertEqual((0..<5).map { _ in limits.enter(list)?.status.code }, [nil, nil, nil, nil, 429])
+        XCTAssertNil(limits.enter(request("ada")), "the app's calls are counted apart")
+        limits.leave(list, sent: 0)
+        XCTAssertNil(limits.enter(list))
+        // Two answers on their way fill the account's room: a third waits in vain.
+        var codes: [Int] = []
+        for sent in [false, false, true] {
+            let answer = await limits.serve(list) { .bytes(Data(count: 1 << 20)) }
+            codes.append(answer.status.code)
+            if sent { limits.leave(list, sent: answer.body.count) }
+        }
+        XCTAssertEqual(codes, [200, 200, 503])
+        limits.leave(list, sent: 1 << 20)
+        let later = await limits.serve(list) { .bytes(Data()) }.status.code
+        XCTAssertEqual(later, 200)
+        // The day's share of the site is read: the usage and every change stay.
+        limits.leave(list, sent: 0)
+        XCTAssertEqual(limits.enter(list)?.status.code, 429)
+        for (path, method) in [("usage", "GET"), ("me", "GET"), ("password", "POST"), ("tokens/x/revoke", "POST")] {
+            let call = request("ada", "/site/v1/\(path)", method, token: EntranceBook.site)
+            XCTAssertNil(limits.enter(call), path)
+            limits.leave(call, sent: 0)
+        }
+    }
+
+    /// Who names no account comes in at the site alone.
+    func testNobodyComesInAtTheApi() {
+        let limits = limits()
+        XCTAssertEqual(limits.enter(HTTPRequest(method: "GET", path: "/cas/v1/guids"))?.status.code, 401)
+        XCTAssertNil(limits.enter(HTTPRequest(method: "POST", path: "/site/v1/sign-in")))
+    }
+
     func testOneSender() {
         XCTAssertEqual(EntranceLimits.sender("2001:db8:1:2:3::4"), EntranceLimits.sender("2001:db8:1:2:ffff::1"))
         XCTAssertNotEqual(EntranceLimits.sender("2001:db8:1:2::1"), EntranceLimits.sender("2001:db8:1:3::1"))

@@ -57,6 +57,9 @@ public final class HTTPServer: @unchecked Sendable {
         /// Asked before each admitted request is served, and told when its
         /// answer has gone.
         public var gate: (any HTTPGate)?
+        /// Headers every answer carries, a refusal before any route too, unless
+        /// it has its own.
+        public var headers: [String: String] = [:]
         /// Open connections on a `socket`; nil for no limit.
         public var connections: Int?
 
@@ -370,7 +373,7 @@ public final class HTTPServer: @unchecked Sendable {
                                      principal: request.principal, peer: peer))
             self.queue.async {
                 if let stream = response.stream {
-                    self.send(stream, head: response.streamHead(), on: connection, left: left)
+                    self.send(stream, head: self.dressed(response).streamHead(), on: connection, left: left)
                     return
                 }
                 self.send(response, on: connection, next: keepAlive && !presence.isWatched ? (parser, waiting) : nil,
@@ -421,11 +424,18 @@ public final class HTTPServer: @unchecked Sendable {
     private func send(_ response: HTTPResponse, on connection: any HTTPTransportConnection,
                       next: (parser: HTTPParser, waiting: Waiting)? = nil,
                       left: @escaping @Sendable (Int) -> Void = { _ in }) {
-        write(response.serialized(keepAlive: next != nil), on: connection) { [weak self] went in
+        write(dressed(response).serialized(keepAlive: next != nil), on: connection) { [weak self] went in
             left(response.body.count)
             guard went, let next, let self else { return connection.close() }
             self.receive(on: connection, parser: next.parser, waiting: next.waiting)
         }
+    }
+
+    private func dressed(_ response: HTTPResponse) -> HTTPResponse {
+        guard !configuration.headers.isEmpty else { return response }
+        var response = response
+        response.headers.merge(configuration.headers) { own, _ in own }
+        return response
     }
 
     /// Sends `data`, in pieces where a client is given a time to take each.

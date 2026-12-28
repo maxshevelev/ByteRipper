@@ -5,6 +5,7 @@ import GhidraHost
 import HTTPService
 import ServerAuth
 import ServerConsole
+import ServerSite
 
 /// The entrance for people outside the server's own network
 /// (`Design/SERVER_ACCOUNTS.md` §9): a listener of its own on a Unix socket,
@@ -13,7 +14,8 @@ import ServerConsole
 /// none unless the configuration names the socket.
 ///
 /// Stage 1: an account's token reads the published analyses. Nothing here
-/// starts Ghidra, and no page is served.
+/// starts Ghidra. The site, where a person sees to their own account, is served
+/// only where the configuration names its address.
 enum PublicEntrance {
     /// Everything this entrance serves. A route the server gains is not here
     /// until somebody writes it here.
@@ -63,7 +65,7 @@ enum PublicEntrance {
     /// `all` is what the server serves inside; the store's routes are made anew,
     /// without the modules' own images, and a report's with its limit.
     static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore,
-                       book: EntranceBook) throws -> HTTPRouter {
+                       book: EntranceBook, site: Site? = nil) throws -> HTTPRouter {
         var router = cas.routes(moduleBytes: false)
         if let host {
             router.add("POST", "\(GhidraRoutes.prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
@@ -80,16 +82,53 @@ enum PublicEntrance {
             }
         }
         router.merge(all)
-        return try router.only(routes)
+        site?.add(to: &router)
+        return try router.only(routes + (site == nil ? [] : Site.routes))
     }
 
-    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, book: EntranceBook, limits given: EntranceLimits? = nil,
+    /// The site of the accounts in `authorizer`, at `origin`.
+    static func site(origin: String, authorizer: ServerAuthorizer, book: EntranceBook, ghidra host: GhidraHost?,
+                     log: @escaping @Sendable (String) -> Void) -> Site {
+        let tokens = authorizer.tokens
+        return Site(door: SiteDoor(database: tokens.database, accounts: authorizer.accounts), accounts: authorizer.accounts,
+                    tokens: tokens, records: .init(
+                        usage: { .object(try Console.usage(of: $0, in: book, tokens: tokens)) },
+                        issues: { account in
+                            let own = try await host?.issues?.list(of: Console.holders(of: account, in: tokens)) ?? []
+                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.issue($0, texts: false) }, all: own.count)
+                        }, issue: { account, id in
+                            try await host?.issues?.list(of: Console.holders(of: account, in: tokens)).first { $0.id == id }
+                                .map { SiteRecords.issue($0, texts: true) }
+                        }, tickets: { account in
+                            let holders = try Console.holders(of: account, in: tokens), own = await host?.tickets?.list(of: holders) ?? []
+                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.ticket($0, of: holders, texts: false) }, all: own.count)
+                        }, ticket: { account, module in
+                            let holders = try Console.holders(of: account, in: tokens)
+                            return await host?.tickets?.list(of: holders).first { $0.module == module }
+                                .map { SiteRecords.ticket($0, of: holders, texts: true) }
+                        }),
+                    origin: origin, sender: { client(of: $0).map(EntranceLimits.sender) }, log: { log("public \($0)") })
+    }
+
+    /// What every answer here carries, a refusal too. The header that keeps a
+    /// browser to HTTPS is short: it holds for the host's other ports as well,
+    /// the console's under the long name too, and for an app that reads here.
+    static let headers = [
+        "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+            + "form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "referrer-policy": "no-referrer", "strict-transport-security": "max-age=86400",
+        "x-content-type-options": "nosniff", "x-frame-options": "DENY", "x-robots-tag": "noindex",
+    ]
+
+    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, book: EntranceBook, site: Site? = nil,
+                       limits given: EntranceLimits? = nil,
                        log: @escaping @Sendable (String) -> Void) -> HTTPServer {
         let limits = given ?? EntranceLimits(book: book, log: { log("public \($0)") })
         var configuration = HTTPServer.Configuration(
-            authorizer: PublicAuthorizer(tokens: tokens, limits: limits, log: log), maxBodyBytes: maxBodyBytes,
+            authorizer: PublicAuthorizer(tokens: tokens, limits: limits, site: site, log: log), maxBodyBytes: maxBodyBytes,
             log: { log("public \($0)") },
-            screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : nil })
+            screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : site?.screen($0) })
+        configuration.headers = headers
         configuration.socket = socket.path
         configuration.client = { client(of: $0) }
         configuration.hidesNothingServed = true
@@ -127,15 +166,24 @@ enum PublicEntrance {
     }
 }
 
-/// Takes the token of an account and no other. An administrator's and one of
+/// Takes the token of an account and no other, and at the site its session and
+/// no other. An administrator's and one of
 /// nobody's are answered as a token this server does not know: a stranger who
 /// found one learns nothing from the answer.
 struct PublicAuthorizer: HTTPAuthorizer {
     let tokens: TokenStore
     let limits: EntranceLimits
+    var site: Site?
     let log: @Sendable (String) -> Void
 
     func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
+        if Site.isSite(request) {
+            if let signedIn = try site?.principal(for: request) { return signedIn }
+            guard limits.visitor(from: PublicEntrance.client(of: request) ?? "") else {
+                throw HTTPError(.tooManyRequests, "too many requests: wait a minute")
+            }
+            throw HTTPError(.unauthorized, "sign in first")
+        }
         let known = try HTTPBearer.token(request.headers["authorization"]).flatMap { try tokens.principal(for: $0) }
         guard let known, known.account != nil, !known.rights.contains(.admin) else {
             guard limits.stranger(from: PublicEntrance.client(of: request) ?? "") else {
