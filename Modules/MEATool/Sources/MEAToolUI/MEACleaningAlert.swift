@@ -14,6 +14,8 @@ import MEATool
 @MainActor final class MEACleaningAlert {
     private static let width: CGFloat = 320
     private static let markSize: CGFloat = 16
+    /// What stays of the text on a screen too low even for a scrolled dialog.
+    private static let leastHeight: CGFloat = 80
 
     struct Words {
         let action: String
@@ -39,11 +41,21 @@ import MEATool
     private let cancel: NSButton
     /// The accessory, one for the alert's whole life: an alert keeps an earlier
     /// one on screen under the new.
-    private let box = NSView()
+    private let box = NSScrollView()
+    private let content = Content()
     private let body = NSStackView()
+    /// The height the whole dialog may take.
+    private let room: CGFloat
 
-    init(_ words: Words, steps: [MEACleaning.Step] = []) {
+    private final class Content: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    /// `room` is the height the dialog may take: more text than fits scrolls,
+    /// so that the title and the buttons are always on the screen.
+    init(_ words: Words, steps: [MEACleaning.Step] = [], room: CGFloat) {
         self.words = words
+        self.room = room
         self.steps = steps
         agree = alert.addButton(withTitle: words.action)
         cancel = alert.addButton(withTitle: L("Cancel"))
@@ -53,14 +65,30 @@ import MEATool
         body.alignment = .leading
         body.spacing = 6
         body.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(body)
+        content.addSubview(body)
+        box.documentView = content
+        box.drawsBackground = false
+        box.borderType = .noBorder
+        // Always drawn where there is more to read: an overlay scroller hides
+        // that a warning is below.
+        box.scrollerStyle = .legacy
+        box.autohidesScrollers = false
         NSLayoutConstraint.activate([
-            body.topAnchor.constraint(equalTo: box.topAnchor),
-            body.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            body.topAnchor.constraint(equalTo: content.topAnchor),
+            body.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             body.widthAnchor.constraint(equalToConstant: Self.width),
         ])
         alert.accessoryView = box
         showStep(steps.first)
+    }
+
+    /// The height a dialog over `window` may take: the screen's without the
+    /// window's title bar and toolbar, as a sheet opens under them. A window
+    /// that stands low is moved up (`bringOntoScreen`).
+    static func room(over window: NSWindow) -> CGFloat {
+        guard let screen = window.screen ?? NSScreen.main else { return .greatestFiniteMagnitude }
+        let content = window.convertToScreen(window.contentLayoutRect)
+        return screen.visibleFrame.height - (window.frame.maxY - content.maxY)
     }
 
     /// `answer` is called once, when the dialog is closed: whether the user agreed.
@@ -114,8 +142,34 @@ import MEATool
         } else {
             body.setViews(views + rows, in: .leading)
         }
-        // An alert places its accessory by its frame.
-        box.setFrameSize(NSSize(width: Self.width, height: body.fittingSize.height))
+        let height = ceil(body.fittingSize.height)
+        content.setFrameSize(NSSize(width: Self.width, height: height))
+        place(height: height, scrolls: false)
+        let excess = alert.window.frame.height - room
+        if excess > 0 {
+            place(height: max(Self.leastHeight, height - excess), scrolls: true)
+        }
+        content.scroll(.zero)
+        bringOntoScreen()
+    }
+
+    /// The system moves a window that stands low up for a sheet that opens, but
+    /// not for one that grows. It puts the window back in either case when the
+    /// sheet closes.
+    private func bringOntoScreen() {
+        guard let window = alert.window.sheetParent, let screen = window.screen,
+              !window.styleMask.contains(.fullScreen) else { return }
+        let below = screen.visibleFrame.minY - alert.window.frame.minY
+        guard below > 0 else { return }
+        window.setFrameOrigin(NSPoint(x: window.frame.minX, y: window.frame.minY + below))
+    }
+
+    /// An alert places its accessory by its frame.
+    private func place(height: CGFloat, scrolls: Bool) {
+        box.hasVerticalScroller = scrolls
+        box.verticalScrollElasticity = scrolls ? .automatic : .none
+        let scroller = scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        box.setFrameSize(NSSize(width: Self.width + scroller, height: height))
         alert.layout()
     }
 

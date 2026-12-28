@@ -3,6 +3,7 @@ import AppPalette
 import XCTest
 import MEFirmware
 import UEFIImage
+import MEATool
 @testable import MEAToolUI
 import ToolModuleKit
 @testable import ByteRipper
@@ -139,6 +140,47 @@ final class MEAToolFlowTests: XCTestCase {
         controller.tools.activate(MEAToolModule.identifier, animated: false)
         window.layoutIfNeeded()
         return controller
+    }
+
+    /// The text grows while the dialog is up. More than the screen holds
+    /// scrolls, and a window standing low is moved up, then back.
+    func testTheCleaningDialogStaysOnTheScreen() throws {
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        // Tall enough for the steps, not for the question.
+        let window = NSWindow(contentRect: NSRect(x: screen.minX, y: screen.minY, width: 800, height: 450),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        let stood = window.frame.origin
+
+        for (names, scrolls) in [(1, false), (400, true)] {
+            let dialog = MEACleaningAlert(.clean, steps: MEACleaning.steps(major: 14),
+                                          room: MEACleaningAlert.room(over: window))
+            let closed = expectation(description: "closed")
+            dialog.present(on: window) { agreed in
+                XCTAssertFalse(agreed)
+                closed.fulfill()
+            }
+            let files = (0 ..< names).map { "home/dir/setting\($0)" }
+            dialog.ask(MEACleaning.confirmation(
+                .init(major: 13, areas: ["MFS"], writes: [], configuration: .init(
+                    isIntelReplaced: true, isOEMRebuilt: true, dropped: files, unread: files, uncertain: files)),
+                manufacturing: .unknown))
+
+            let sheet = dialog.alert.window
+            XCTAssertTrue(screen.contains(sheet.frame), "\(sheet.frame) is outside \(screen)")
+            for button in dialog.alert.buttons {
+                XCTAssertTrue(sheet.frame.contains(sheet.convertToScreen(button.convert(button.bounds, to: nil))))
+            }
+            let text = try XCTUnwrap(dialog.alert.accessoryView as? NSScrollView)
+            XCTAssertEqual(text.hasVerticalScroller, scrolls)
+            XCTAssertEqual(text.contentView.bounds.minY, 0, "it opens at the top")
+
+            window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            wait(for: [closed], timeout: 5)
+            XCTAssertEqual(window.frame.origin, stood)
+        }
     }
 
     /// The dialog after Unlock FD: what has changed in the ME configuration and

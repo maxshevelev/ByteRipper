@@ -660,7 +660,8 @@ struct MEAParkedState: PersistableToolSessionState {
         isCleaning = true
         showClean()
 
-        let dialog = MEACleaningAlert(.clean, steps: MEACleaning.steps(major: major))
+        let dialog = MEACleaningAlert(.clean, steps: MEACleaning.steps(major: major),
+                                      room: MEACleaningAlert.room(over: window))
         var plan: MEACleaning.Plan?
         dialog.present(on: window) { [weak self] agreed in
             self?.cleaningTask?.cancel()
@@ -724,7 +725,7 @@ struct MEAParkedState: PersistableToolSessionState {
         showClean()
         cleaningTask = Task { [weak self] in
             // Quick enough to need no steps: the dialog opens with the question.
-            let dialog = MEACleaningAlert(.unlock)
+            let dialog = MEACleaningAlert(.unlock, room: MEACleaningAlert.room(over: window))
             var plan: MEADescriptorUnlock.Plan?
             do {
                 let ready = try await MEADescriptorUnlock.plan(snapshot, meRegion: meRegion)

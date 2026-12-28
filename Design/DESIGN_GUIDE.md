@@ -230,6 +230,9 @@ The C (`CodeTextView`) and the ASM listing (`CodeListingTableView`,
   warning triangle: `ToolNoticeBanner` (`Packages/ToolModuleKit`). Several
   warnings are a list in one plate. In a dialog a warning is a line with the
   same triangle in `systemOrange`.
+- A dialog whose text can grow long is no taller than the screen: the text
+  scrolls under a scroller that is always drawn, and the title and the buttons
+  stay in sight (`MEACleaningAlert`).
 - A failure leaves what was on screen in place and says why in secondary or
   `SemanticColors.bad` text next to the place it concerns, until the next
   choice.

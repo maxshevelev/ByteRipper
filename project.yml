@@ -573,6 +573,8 @@ targets:
       - package: MEFirmware
         product: MEFirmware
       - package: MEATool
+        product: MEATool
+      - package: MEATool
         product: MEAToolUI
       - package: AgentKit
       # A compressed section built in a test, for the agent's search inside one.
