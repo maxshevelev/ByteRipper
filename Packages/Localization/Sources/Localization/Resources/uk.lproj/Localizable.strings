@@ -2509,7 +2509,7 @@
 "These files are encrypted or damaged and get Intel's defaults: %1$@." = "Ці файли зашифровані або пошкоджені й отримають типові значення Intel: %1$@.";
 "The rebuilt settings can differ from the factory's. The vendor's BIOS image for this board is more exact if it has a clean ME region." = "Відновлені налаштування можуть відрізнятися від заводських. Точнішим буде образ BIOS від виробника цієї плати, якщо в ньому є чистий ME-регіон.";
 "The rebuilt settings can differ from the factory's, most often in %1$@. The vendor's BIOS image for this board is more exact if it has a clean ME region." = "Відновлені налаштування можуть відрізнятися від заводських, найчастіше в %1$@. Точнішим буде образ BIOS від виробника цієї плати, якщо в ньому є чистий ME-регіон.";
-"AMT may have been in use on this board: its settings can differ from the factory's." = "На цій платі могли використовувати AMT, тому налаштування AMT можуть відрізнятися від заводських.";
+"AMT (Active Management Technology, Intel's remote management) may have been in use on this board: its settings can differ from the factory's." = "На цій платі могли використовувати AMT (Active Management Technology, технологія віддаленого керування від Intel), тому налаштування AMT можуть відрізнятися від заводських.";
 "The first boot closes End of Manufacturing. This cannot be undone." = "Під час першого ввімкнення закриється End of Manufacturing. Це незворотно.";
 "The first boot may close End of Manufacturing. This cannot be undone." = "Під час першого ввімкнення може закритися End of Manufacturing. Це незворотно.";
 "The fTPM keys are lost: BitLocker will ask for its recovery key." = "Ключі fTPM буде втрачено: BitLocker запитає ключ відновлення.";

@@ -113,7 +113,7 @@ public enum MEACleaning {
                 : L("The rebuilt settings can differ from the factory's, most often in %1$@. The vendor's BIOS image for this board is more exact if it has a clean ME region.",
                     names(uncertain)), isWarning: true))
             if outcome.configuration.isAMTUsed {
-                lines.append(Line(text: L("AMT may have been in use on this board: its settings can differ from the factory's."),
+                lines.append(Line(text: L("AMT (Active Management Technology, Intel's remote management) may have been in use on this board: its settings can differ from the factory's."),
                                   isWarning: true))
             }
         }

@@ -2509,7 +2509,7 @@
 "These files are encrypted or damaged and get Intel's defaults: %1$@." = "Эти файлы зашифрованы или повреждены и получат значения Intel по умолчанию: %1$@.";
 "The rebuilt settings can differ from the factory's. The vendor's BIOS image for this board is more exact if it has a clean ME region." = "Восстановленные настройки могут отличаться от заводских. Точнее будет образ BIOS от производителя этой платы, если в нём есть чистый ME-регион.";
 "The rebuilt settings can differ from the factory's, most often in %1$@. The vendor's BIOS image for this board is more exact if it has a clean ME region." = "Восстановленные настройки могут отличаться от заводских, чаще всего в %1$@. Точнее будет образ BIOS от производителя этой платы, если в нём есть чистый ME-регион.";
-"AMT may have been in use on this board: its settings can differ from the factory's." = "На этой плате могли использовать AMT, поэтому настройки AMT могут отличаться от заводских.";
+"AMT (Active Management Technology, Intel's remote management) may have been in use on this board: its settings can differ from the factory's." = "На этой плате могли использовать AMT (Active Management Technology, технология удалённого управления от Intel), поэтому настройки AMT могут отличаться от заводских.";
 "The first boot closes End of Manufacturing. This cannot be undone." = "При первом включении закроется End of Manufacturing. Это необратимо.";
 "The first boot may close End of Manufacturing. This cannot be undone." = "При первом включении может закрыться End of Manufacturing. Это необратимо.";
 "The fTPM keys are lost: BitLocker will ask for its recovery key." = "Ключи fTPM будут потеряны: BitLocker запросит ключ восстановления.";
