@@ -132,9 +132,7 @@ public final class AccountStore: Sendable {
                 throw Failure.wrongPassword
             }
             // Run out is the same answer too: whoever has only found it learns nothing.
-            if account.temporaryPassword, now().timeIntervalSince(try temporarySince(row)) > Self.temporaryLifetime {
-                throw Failure.wrongPassword
-            }
+            if try hasRunOut(row) { throw Failure.wrongPassword }
             try database.run("UPDATE account SET signed_in = ? WHERE id = ?",
                              [.real(Date().timeIntervalSince1970), .text(account.id)])
             return try then(account)
@@ -233,6 +231,19 @@ public final class AccountStore: Sendable {
     private func noteTemporary(_ id: String, _ hash: String?) throws {
         guard let hash else { return try temporaries.remove(id) }
         try temporaries.put(Temporary(at: now(), of: TokenStore.hash(hash)), id: id)
+    }
+
+    private func hasRunOut(_ row: Database.Row) throws -> Bool {
+        try row.int("temporary") != 0 && now().timeIntervalSince(temporarySince(row)) > Self.temporaryLifetime
+    }
+
+    /// The accounts whose temporary password lets nobody in any more: only
+    /// administrators are told, the person who signs in is not.
+    public func withPasswordsRunOut() throws -> Set<String> {
+        // One transaction: a look may write down since when, and a reset beside it wins.
+        try database.transaction {
+            Set(try database.rows("SELECT * FROM account WHERE temporary = 1").filter(hasRunOut).compactMap { $0.text("id") })
+        }
     }
 
     private func temporarySince(_ row: Database.Row) throws -> Date {

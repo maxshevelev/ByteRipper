@@ -89,13 +89,16 @@ final class SiteDoorTests: XCTestCase {
         await refused("eve", right)
         clock.time += 6.9 * 24 * 3600
         _ = try await site.signIn(login: "ada", password: right, address: "x", browser: nil)
+        XCTAssertEqual(try accounts.withPasswordsRunOut(), [])
         clock.time += 0.2 * 24 * 3600
         await refused("ada", right)
+        XCTAssertEqual(try accounts.withPasswordsRunOut(), [ada.id, eve.id])
         XCTAssertEqual(said.count, 1, "\(said)")
         // The person's own never runs out, and a new temporary one begins anew.
         try accounts.resetPassword(ada.id, to: right)
         try accounts.changePassword(ada.id, from: right, to: new)
         clock.time += 400 * 24 * 3600
+        XCTAssertEqual(try accounts.withPasswordsRunOut(), [eve.id])
         XCTAssertNoThrow(try accounts.signIn(login: "ada", password: new))
     }
 

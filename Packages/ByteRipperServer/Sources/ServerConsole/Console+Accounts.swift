@@ -74,7 +74,8 @@ extension Console {
         // Accounts.
         add("GET", "/admin/api/accounts", .permission(.accountsManage), nil) { request in
             let all = try authorizer.accounts.all()
-            return Self.json(["accounts": .array(all.map { Self.account($0, you: request.principal?.account) }),
+            let over = try authorizer.accounts.withPasswordsRunOut()
+            return Self.json(["accounts": .array(all.map { Self.account($0, you: request.principal?.account, over: over) }),
                               "roles": .array(Role.allCases.map { .string($0.rawValue) })])
         }
         add("POST", "/admin/api/accounts", .permission(.accountsManage), 4096) { request in
@@ -303,7 +304,7 @@ extension Console {
 
     // MARK: - Shapes
 
-    static func account(_ account: AccountStore.Account, you: String?) -> JSONValue {
+    static func account(_ account: AccountStore.Account, you: String?, over: Set<String> = []) -> JSONValue {
         var members: [String: JSONValue] = [
             "id": .string(account.id),
             "login": .string(account.login),
@@ -314,6 +315,7 @@ extension Console {
             "token_rights": .array(account.permissions.tokenRights.map(\.rawValue).sorted().map { .string($0) }),
             "disabled": .bool(account.disabled),
             "must_change_password": .bool(account.temporaryPassword),
+            "password_run_out": .bool(over.contains(account.id)),
             "created": .string(date(account.created)),
             "you": .bool(account.id == you)
         ]

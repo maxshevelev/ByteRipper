@@ -2668,6 +2668,7 @@
         h("td", { text: account.role }),
         h("td", { text: account.level }),
         h("td", {}, account.disabled ? h("span", { class: "pill danger", text: "Disabled" })
+          : account.password_run_out ? h("span", { class: "pill danger", title: "Not used within 7 days: give a new one", text: "Temporary password run out" })
           : account.must_change_password ? h("span", { class: "pill warn", title: "Signed in, the user must choose a password first", text: "Temporary password" })
             : h("span", { class: "pill ok", text: "Active" })),
         h("td", { class: "muted", text: ago(account.signed_in) }),
