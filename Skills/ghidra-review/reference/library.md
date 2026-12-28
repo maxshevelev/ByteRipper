@@ -426,11 +426,12 @@ then replaces them: the types as the shared types' next version, each entry as i
 version with the proposal's reason, id and voters in the entry's history. A
 `ghidra_done` publishes only when the module has changes; otherwise it names the
 proposal in `proposals_waiting`, as `ghidra_take` does, and `ghidra_publish` applies it.
-Publish an agreed proposal before you change anything else in its types or entries: a
+Publish an agreed proposal before you change anything else in its types or entries, a
+reason for a name or signature included: a
 publish whose text is no longer the one voted on closes the proposal, also when that
 publish is refused, and putting the text back needs a new proposal. The same publish
 closes a proposal the shared types hold already, and one whose shared version has
-changed since. A dry run foretells each case, in `types_agreed`, `library_agreed` or
+changed since. The note on the closed proposal names the fields that differ. A dry run foretells each case, in `types_agreed`, `library_agreed` or
 `warnings`.
 
 **Writing `c`.** Start from the archive's current text (`ghidra_type_definition`), with
@@ -462,3 +463,5 @@ live proposal beside its lease and opens it. The author
   Why: piecemeal extensions mean withdrawn proposals and extra vote rounds.
 - **T6.** For an agreed library proposal, read its `state` with `ghidra_type_proposals`, then publish the module unchanged. The dry run names the proposal in `library_agreed`; an entry it covers that is still listed under `library.conflicts` is reported with `ghidra_report_issue`.
   Why: the dry run and the publish make one plan, so a difference is a defect.
+- **T7.** A reason you give for the name or signature of a linked function becomes the entry's text, shared by every module: say what the code shows, and name no module and no address. A new reason alone is not stored, also where the entry has none, and neither is one sent with an `addition` to an entry that has a reason: the publish names it in the entry's row, in `dropped`. Give it with the entry's next real change.
+  Why: a module's name or address means nothing in the other modules, and a reason alone makes no version.
