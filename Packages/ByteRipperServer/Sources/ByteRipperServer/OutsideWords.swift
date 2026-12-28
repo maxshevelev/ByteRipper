@@ -57,6 +57,8 @@ struct OutsideWords: Sendable {
 
     /// A route's answer, its refusals told without the server's insides: what
     /// went wrong here is said in the log.
+    /// Other accounts' names are not taken out of a refusal: it may repeat what
+    /// was asked, and a name that vanishes from it is a name that exists.
     static func guarded(_ request: HTTPRequest, log: @Sendable (String) -> Void,
                         _ handler: HTTPRouter.Handler) async throws -> HTTPResponse {
         do {

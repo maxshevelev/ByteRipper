@@ -273,12 +273,15 @@ public actor IssueBook {
 
     /// The reporter's answer to a fix: it works, and the report is resolved;
     /// or it does not, said in `note`, and the report is looked at again.
-    /// Only the reporter, and only a report waiting on its confirmation.
+    /// Only the reporter, and only a report waiting on its confirmation;
+    /// from `outside` another's report is answered as one that is not there.
     public func confirm(_ id: String, by reporter: String, works: Bool, note: String?, outside: Bool = false,
                         now: Date = Date()) throws -> Issue {
         let index = try position(id)
         var issue = issues[index]
         guard issue.reporter == reporter else {
+            // Outside nobody learns that there is one, nor whose it is.
+            if outside { throw Self.missing(id) }
             throw GhidraHostError(.refused, "only its reporter, \(issue.reporter), confirms report \(id)",
                                   status: 403)
         }
@@ -304,9 +307,13 @@ public actor IssueBook {
 
     private func position(_ id: String) throws -> Int {
         guard let index = issues.firstIndex(where: { $0.id == id }) else {
-            throw GhidraHostError(.refused, "no issue \(id)", status: 404)
+            throw Self.missing(id)
         }
         return index
+    }
+
+    private static func missing(_ id: String) -> GhidraHostError {
+        GhidraHostError(.refused, "no issue \(id)", status: 404)
     }
 
     /// A time as the file keeps it: ISO 8601, to the second.

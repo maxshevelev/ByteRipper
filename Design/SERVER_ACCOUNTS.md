@@ -409,6 +409,9 @@ reaches the part of the site that is about them.
 - **Who answers names nobody.** An answer to a report and a remark on a ticket
   hold no name of a person and no path. Tokens' names and paths are taken out of
   them at the public entrance; a person's name written as text is not found.
+  A refusal there names nobody either: what is another account's is answered as
+  what is not there, with the same status and the same words; a token's name
+  that is taken is refused without saying by whom.
 - **What comes in from outside is a stranger's text.** A report sent through the
   public entrance, and a report whose confirmation there has a note, carry
   `outside: true`. The console marks them "From outside" and says that they are

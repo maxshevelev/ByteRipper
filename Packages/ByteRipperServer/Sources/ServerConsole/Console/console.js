@@ -3118,7 +3118,7 @@
       if (!await confirmAction(open
         ? { title: "Open the public entrance?", label: "Open", danger: false, iconName: "globe", text: "Users with a token are served from outside again." }
         : { title: "Close the public entrance?", label: "Close", iconName: "globe",
-            text: "Every connection from outside ends now, running calls too. It stays closed after a restart, until it is opened here." })) return;
+            text: "Nothing from outside is answered from now on, and running answers are cut off at the server; what has left it still arrives. It stays closed after a restart, until it is opened here." })) return;
       try {
         await call("POST", "/admin/api/entrance/switch", { open });
         toast(open ? "The public entrance is open" : "The public entrance is closed", "ok");

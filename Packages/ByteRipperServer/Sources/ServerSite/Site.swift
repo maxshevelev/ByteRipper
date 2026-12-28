@@ -218,6 +218,9 @@ public struct Site: Sendable {
             response = try await work()
         } catch let error as HTTPError {
             response = .error(error)
+        } catch TokenStore.Failure.nameOfAnother {
+            // Not that another account has it: that is nobody's to learn here.
+            response = .error(HTTPError(.conflict, "this name cannot be taken: choose another"))
         } catch let error as TokenStore.Failure {
             response = .error(HTTPError(Self.status(of: error), error.description))
         } catch let error as AccountStore.Failure {

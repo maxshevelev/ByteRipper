@@ -262,6 +262,61 @@ final class PublicEntranceTests: XCTestCase {
         }
     }
 
+    /// Whose a thing is, is nobody else's to learn: every refusal that speaks of
+    /// one thing, asked for as the wrong account, is the answer for a thing that
+    /// is not there. Inside, a report's reporter is named.
+    func testWhatIsAnothersIsNotThere() async throws {
+        let site = try PublicEntrance.site(origin: "https://x.example", authorizer: authorizer, book: book, ghidra: host, log: { _ in })
+        let entrance = try PublicEntrance.router(cas: CASService(store: store), all: all, ghidra: host, tokens: authorizer.tokens,
+                                                 book: book, site: site)
+        func account(_ login: String) throws -> (token: HTTPPrincipal, session: HTTPPrincipal) {
+            let account = try authorizer.accounts.add(login: login, name: "", role: .user, level: .analyse, temporaryPassword: "correct horse")
+            try authorizer.accounts.changePassword(account.id, from: "correct horse", to: "battery staple")
+            let secret = try authorizer.tokens.add(name: "one", rights: [.casRead], account: account).secret
+            return (try XCTUnwrap(try authorizer.tokens.principal(for: secret)),
+                    HTTPPrincipal(id: EntranceBook.site, name: login, rights: [], account: account.id, login: login,
+                                  readOnly: true, mayAnalyse: false))
+        }
+        let ada = try account("ada"), bob = try account("bob"), report = try JSONEncoder().encode(IssueBook.Report(tool: "t", expected: "e"))
+        let made = await ask(entrance, "POST", "/ghidra/v1/issues", ada.token, body: report)
+        XCTAssertEqual(made.status.code, 200)
+        let listed = await host.issues?.list(all: true), id = try XCTUnwrap(listed?.first?.id), missing = "00000000"
+        let confirmation = try JSONEncoder().encode(IssueBook.Confirmation(works: true, note: nil))
+
+        func same(_ method: String, _ path: (String) -> String, _ theirs: String, as principal: HTTPPrincipal, body: Data = Data(),
+                  line: UInt = #line) async {
+            let anothers = await ask(entrance, method, path(theirs), principal, body: body)
+            let none = await ask(entrance, method, path(missing), principal, body: body)
+            func words(_ answer: HTTPResponse, _ id: String) -> String {
+                String(decoding: answer.body, as: UTF8.self).replacingOccurrences(of: id, with: "ID")
+            }
+            XCTAssertEqual(none.status.code, 404, line: line)
+            XCTAssertEqual(anothers.status.code, none.status.code, line: line)
+            XCTAssertEqual(words(anothers, theirs), words(none, missing), line: line)
+            XCTAssertFalse(words(anothers, theirs).contains("ada"), line: line)
+        }
+        for state in [IssueBook.Status.investigating, .awaitingConfirmation] {
+            _ = try await host.issues?.setStatus(id, state, by: "root", note: "a note")
+            await same("POST", { "/ghidra/v1/issues/\($0)/confirm" }, id, as: bob.token, body: confirmation)
+        }
+        await same("GET", { "/site/v1/issues/\($0)" }, id, as: bob.session)
+        await same("POST", { "/site/v1/tokens/\($0)/rotate" }, ada.token.id, as: bob.session)
+        await same("POST", { "/site/v1/tokens/\($0)/revoke" }, ada.token.id, as: bob.session)
+        // A token of bob's that went to ada keeps its name.
+        let bobs = try XCTUnwrap(try authorizer.accounts.all().first { $0.login == "bob" }),
+            adas = try XCTUnwrap(try authorizer.accounts.all().first { $0.login == "ada" })
+        let given = try authorizer.tokens.add(name: "old", rights: [.casRead], account: bobs).token
+        try authorizer.tokens.give(given.id, to: adas.id)
+        let refused = await ask(entrance, "POST", "/site/v1/tokens", bob.session, body: Data(#"{"name":"old"}"#.utf8))
+        XCTAssertEqual(refused.status.code, 409)
+        XCTAssertTrue(String(decoding: refused.body, as: UTF8.self).contains("this name cannot be taken: choose another"))
+        let own = await ask(entrance, "GET", "/site/v1/issues/\(id)", ada.session)
+        XCTAssertEqual(own.status.code, 200, "the session of the case is one the site takes")
+        let inside = await ask(all, "POST", "/ghidra/v1/issues/\(id)/confirm", bob.token, body: confirmation)
+        XCTAssertEqual(inside.status.code, 403)
+        XCTAssertTrue(String(decoding: inside.body, as: UTF8.self).contains("only its reporter"))
+    }
+
     func testTheSenderIsOneAddress() {
         func sender(_ text: String?) -> String? {
             PublicEntrance.client(of: HTTPRequest(method: "GET", path: "/", query: [:],
