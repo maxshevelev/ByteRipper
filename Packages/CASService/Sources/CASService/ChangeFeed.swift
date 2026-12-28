@@ -9,6 +9,10 @@ import Foundation
 /// the server writes there directly), the feed compares each module's
 /// fingerprint with the last one it saw. So a change is reported once,
 /// whoever made it, and a write that changed nothing is no step.
+///
+/// What is there and cannot be read has not changed: it keeps its last
+/// fingerprint, and the feed looks again by itself, soon at first and then
+/// ever more seldom.
 public actor ChangeFeed {
     public nonisolated let epoch = UUID().uuidString.lowercased()
     public nonisolated let storeID: String
@@ -36,17 +40,36 @@ public actor ChangeFeed {
     private var steps: [(seq: Int, modules: Set<SHA256Digest>, library: Bool, guids: Bool, registers: Set<String>,
                          catalogue: Bool)] = []
     private let memory: Int
+    private let log: @Sendable (String) -> Void
+    /// What could not be read the last time, by module or by file.
+    private var unread: Set<SHA256Digest> = []
+    private var unreadFiles: [String: String] = [:]
+    /// The next look at it, and how long the one after that waits.
+    private var retry: Task<Void, Never>?
+    private let firstRetry: TimeInterval
+    private var retryAfter: TimeInterval
+    static let longestRetry: TimeInterval = 300
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
-    public init(store: ContentStore, memory: Int = 1000) throws {
+    public init(store: ContentStore, memory: Int = 1000, firstRetry: TimeInterval = 1,
+                log: @escaping @Sendable (String) -> Void = { _ in }) throws {
         self.store = store
         self.storeID = try store.identity()
-        self.fingerprints = store.fingerprints()
-        self.libraryFingerprint = Self.libraryFingerprint(store)
-        self.guidsFingerprint = Self.guidsFingerprint(store)
-        self.registerFingerprints = Self.registerFingerprints(store)
-        self.catalogueFingerprint = Self.catalogueFingerprint(store)
         self.memory = memory
+        self.log = log
+        self.firstRetry = firstRetry
+        self.retryAfter = firstRetry
+        let seen = Self.look(at: store, last: Seen())
+        self.fingerprints = seen.modules
+        self.libraryFingerprint = seen.library
+        self.guidsFingerprint = seen.guids
+        self.registerFingerprints = seen.registers
+        self.catalogueFingerprint = seen.catalogue
+        guard !seen.failures.isEmpty else { return }
+        self.unread = seen.unread
+        self.unreadFiles = seen.failures
+        for (what, why) in seen.failures.sorted(by: { $0.key < $1.key }) { log("cannot read \(what) of the store: \(why)") }
+        Task { await self.lookAgainSoon() }
     }
 
     public var current: Int { seq }
@@ -55,30 +78,28 @@ public actor ChangeFeed {
     /// modules that differ.
     @discardableResult
     public func rescan() -> [SHA256Digest] {
-        let now = store.fingerprints()
-        let changed = Set(now.keys.filter { now[$0] != fingerprints[$0] })
-            .union(fingerprints.keys.filter { now[$0] == nil })
-        fingerprints = now
-        let library = Self.libraryFingerprint(store)
-        let libraryChanged = library != libraryFingerprint
-        libraryFingerprint = library
-        let guids = Self.guidsFingerprint(store)
-        let guidsChanged = guids != guidsFingerprint
-        guidsFingerprint = guids
-        let registers = Self.registerFingerprints(store)
-        let chips = Set(registers.keys.filter { registers[$0] != registerFingerprints[$0] })
-        registerFingerprints = registers
-        let catalogue = Self.catalogueFingerprint(store)
-        let catalogueChanged = catalogue != catalogueFingerprint
-        catalogueFingerprint = catalogue
+        let now = Self.look(at: store, last: Seen(modules: fingerprints, library: libraryFingerprint, guids: guidsFingerprint,
+                                                  registers: registerFingerprints, catalogue: catalogueFingerprint,
+                                                  unread: unread))
+        // One that can be read again is told as changed even where it is not:
+        // a list given meanwhile was without it.
+        let changed = Set(now.modules.keys.filter { now.modules[$0] != fingerprints[$0] })
+            .union(fingerprints.keys.filter { now.modules[$0] == nil })
+            .union(unread.subtracting(now.unread))
+        fingerprints = now.modules
+        unread = now.unread
+        let libraryChanged = now.library != libraryFingerprint
+        libraryFingerprint = now.library
+        let guidsChanged = now.guids != guidsFingerprint
+        guidsFingerprint = now.guids
+        let chips = Set(now.registers.keys.filter { now.registers[$0] != registerFingerprints[$0] })
+        registerFingerprints = now.registers
+        let catalogueChanged = now.catalogue != catalogueFingerprint
+        catalogueFingerprint = now.catalogue
+        settle(now.failures)
         guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty || catalogueChanged else { return [] }
-        seq += 1
         if !changed.isEmpty { analysesVersion += 1 }
-        steps.append((seq, changed, libraryChanged, guidsChanged, chips, catalogueChanged))
-        if steps.count > memory { steps.removeFirst(steps.count - memory) }
-        let woken = waiters
-        waiters.removeAll()
-        for continuation in woken.values { continuation.resume() }
+        step(changed, library: libraryChanged, guids: guidsChanged, registers: chips, catalogue: catalogueChanged)
         return changed.sorted()
     }
 
@@ -86,15 +107,124 @@ public actor ChangeFeed {
     /// nothing else read. A write there — the book, a dump's composition or
     /// finds — never walks the modules, as `rescan` does.
     public func rescanCatalogue() {
-        let catalogue = Self.catalogueFingerprint(store)
+        let catalogue: SHA256Digest?
+        do {
+            catalogue = try Self.print(store.catalogURL.appendingPathComponent("book.json"))
+        } catch {
+            settle(unreadFiles.merging(["catalog": "\(error)"]) { $1 })
+            return
+        }
         guard catalogue != catalogueFingerprint else { return }
         catalogueFingerprint = catalogue
+        step([], catalogue: true)
+    }
+
+    /// A list was given without these, which could not be read: they are looked
+    /// at again and told of when they can be, though the feed itself saw no
+    /// failure.
+    func missed(_ modules: [SHA256Digest: String]) {
+        guard !modules.isEmpty else { return }
+        unread.formUnion(modules.keys)
+        settle(unreadFiles.merging(modules.map { ("module \($0.key.hex)", $0.value) }) { $1 })
+    }
+
+    private func step(_ modules: Set<SHA256Digest>, library: Bool = false, guids: Bool = false,
+                      registers: Set<String> = [], catalogue: Bool = false) {
         seq += 1
-        steps.append((seq, [], false, false, [], true))
+        steps.append((seq, modules, library, guids, registers, catalogue))
         if steps.count > memory { steps.removeFirst(steps.count - memory) }
         let woken = waiters
         waiters.removeAll()
         for continuation in woken.values { continuation.resume() }
+    }
+
+    // MARK: - What cannot be read
+
+    /// Each failure is logged once while it lasts.
+    private func settle(_ failures: [String: String]) {
+        for (what, why) in failures.sorted(by: { $0.key < $1.key }) where unreadFiles[what] == nil {
+            log("cannot read \(what) of the store: \(why)")
+        }
+        let new = failures.keys.contains { unreadFiles[$0] == nil }
+        unreadFiles = failures
+        if new || failures.isEmpty { retryAfter = firstRetry }
+        guard !failures.isEmpty else {
+            retry?.cancel()
+            retry = nil
+            return
+        }
+        lookAgainSoon()
+    }
+
+    private func lookAgainSoon() {
+        guard retry == nil, !unreadFiles.isEmpty else { return }
+        let wait = retryAfter
+        retryAfter = min(wait * 2, Self.longestRetry)
+        retry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.lookAgain()
+        }
+    }
+
+    private func lookAgain() {
+        retry = nil
+        rescan()
+    }
+
+    private struct Seen {
+        var modules: [SHA256Digest: SHA256Digest] = [:]
+        var library: SHA256Digest?
+        var guids: SHA256Digest?
+        var registers: [String: SHA256Digest] = [:]
+        var catalogue: SHA256Digest?
+        var unread: Set<SHA256Digest> = []
+        var failures: [String: String] = [:]
+    }
+
+    /// The store as it is now, and as it was `last` where it cannot be read.
+    private static func look(at store: ContentStore, last: Seen) -> Seen {
+        var seen = Seen()
+        func reading<T>(_ what: String, or last: T, _ read: () throws -> T) -> T {
+            do { return try read() } catch {
+                seen.failures[what] = "\(error)"
+                return last
+            }
+        }
+        do {
+            let (modules, unread) = try store.servedWhole()
+            seen.modules = store.fingerprints(of: modules)
+            for (module, why) in unread {
+                seen.modules[module] = last.modules[module]
+                seen.failures["module \(module.hex)"] = why
+                seen.unread.insert(module)
+            }
+        } catch {
+            // Those that could not be read before are no more readable now.
+            seen.modules = last.modules
+            seen.unread = last.unread
+            seen.failures["modules"] = "\(error)"
+        }
+        seen.library = reading("library", or: last.library) { try print(store.libraryURL.appendingPathComponent("index.json")) }
+        seen.guids = reading("guids", or: last.guids) { try print(store.guidsURL.appendingPathComponent("registry.json")) }
+        seen.catalogue = reading("catalog", or: last.catalogue) { try print(store.catalogURL.appendingPathComponent("book.json")) }
+        let names = reading("registers", or: nil) { () -> [String]? in try ContentStore.namesPresent(in: store.registersURL) }
+        guard let names else {
+            seen.registers = last.registers
+            return seen
+        }
+        for name in names where name.hasSuffix(".json") {
+            let chip = String(name.dropLast(5))
+            guard ECRegisterChip.named(chip) != nil else { continue }
+            seen.registers[chip] = reading("registers of \(chip)", or: last.registers[chip]) {
+                try print(store.registersURL.appendingPathComponent(name))
+            }
+        }
+        return seen
+    }
+
+    private static func print(_ url: URL) throws -> SHA256Digest? {
+        try ContentStore.bytesPresent(at: url).map { SHA256Digest(data: $0) }
     }
 
     /// What changed after `since`, waiting up to `wait` seconds for a change
@@ -136,26 +266,5 @@ public actor ChangeFeed {
                      guids: after.contains(where: \.guids) ? true : nil,
                      registers: chips.isEmpty ? nil : chips.sorted(),
                      catalogue: after.contains(where: \.catalogue) ? true : nil)
-    }
-
-    private static func catalogueFingerprint(_ store: ContentStore) -> SHA256Digest? {
-        (try? Data(contentsOf: store.catalogURL.appendingPathComponent("book.json"))).map { SHA256Digest(data: $0) }
-    }
-
-    private static func guidsFingerprint(_ store: ContentStore) -> SHA256Digest? {
-        (try? Data(contentsOf: store.guidsURL.appendingPathComponent("registry.json"))).map { SHA256Digest(data: $0) }
-    }
-
-    private static func registerFingerprints(_ store: ContentStore) -> [String: SHA256Digest] {
-        var prints: [String: SHA256Digest] = [:]
-        for chip in store.registerChips() {
-            let url = store.registersURL.appendingPathComponent("\(chip).json")
-            if let data = try? Data(contentsOf: url) { prints[chip] = SHA256Digest(data: data) }
-        }
-        return prints
-    }
-
-    private static func libraryFingerprint(_ store: ContentStore) -> SHA256Digest? {
-        (try? Data(contentsOf: store.libraryURL.appendingPathComponent("index.json"))).map { SHA256Digest(data: $0) }
     }
 }

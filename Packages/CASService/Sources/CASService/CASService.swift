@@ -20,9 +20,9 @@ public struct CASService: Sendable {
     /// How often `heartbeat` writes; a test's own.
     public var heartbeatInterval = HeartbeatWatch.interval
 
-    public init(store: ContentStore) throws {
+    public init(store: ContentStore, log: @escaping @Sendable (String) -> Void = { _ in }) throws {
         self.store = store
-        self.feed = try ChangeFeed(store: store)
+        self.feed = try ChangeFeed(store: store, log: log)
     }
 
     /// Whether an `Accept-Encoding` header takes gzip: named, and not `q=0`.
@@ -160,16 +160,20 @@ public struct CASService: Sendable {
         router.add("GET", "\(prefix)/analyses", access: .rights([.casRead])) { request in
             let seen = await feed.analyses
             return try await lists.answer(request, .analyses, version: "\(seen.version)") {
-                let modules = try Self.answer { try store.servedModules() }
-                // A manifest that could not be read is missing without a word,
-                // and a write may not have been scanned yet: kept only when it
-                // is what the feed saw.
+                let (modules, unread) = try Self.answer { try store.servedWhole() }
+                // A list goes without a module that cannot be read, or nobody
+                // could connect while one is damaged; the feed tells of it when
+                // it can be read. A write may not have been scanned yet: kept
+                // only when it is what the feed saw.
+                if !unread.isEmpty { Task { await feed.missed(unread) } }
                 return .init(data: try Self.encoded(ServedStoreProtocol.Modules(modules: modules)),
-                             kept: store.fingerprints(of: modules) == seen.fingerprints)
+                             kept: unread.isEmpty && store.fingerprints(of: modules) == seen.fingerprints)
             }
         }
         router.add("GET", "\(prefix)/analyses/:module", access: .rights([.casRead])) { request in
-            .json(store.served(try Self.digest(request.parameters["module"])))
+            let module = try Self.digest(request.parameters["module"])
+            // An empty module is one that is not there: a mirror deletes its copy.
+            return .json(try Self.answer { try store.servedWhole(module) })
         }
         router.add("POST", "\(prefix)/analyses", access: .rights([.admin])) { request in
             let put = try request.json(ServedStoreProtocol.PutAnalysis.self)

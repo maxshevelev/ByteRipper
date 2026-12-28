@@ -73,18 +73,81 @@ extension ContentStore {
                             history: try? reviewHistory(module: module))
     }
 
-    /// Every module as a served store answers it. A folder that is there and
-    /// cannot be read is an error: a list without its modules would take them
-    /// from every mirror.
-    public func servedModules() throws -> [ServedModule] {
-        for folder in [analysesURL, reviewsURL] where FileManager.default.fileExists(atPath: folder.path) {
-            do {
-                _ = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            } catch {
-                throw CodeAnalysisError.storeUnreadable(file: folder.path, module: nil, why: "\(error)")
+    /// The same, where what is there and cannot be read is an error, and only
+    /// what is not there is missing.
+    public func servedWhole(_ module: SHA256Digest) throws -> ServedModule {
+        let folder = analysesURL.appendingPathComponent(module.hex, isDirectory: true)
+        let recipes = try Self.namesPresent(in: folder).filter(SafeName.isSafe).sorted()
+        return ServedModule(
+            module: module,
+            manifests: try recipes.compactMap { recipe in
+                try Self.reading(folder.appendingPathComponent("\(recipe)/manifest.json")) {
+                    try analysis(module: module, recipe: recipe)
+                }
+            },
+            history: try Self.reading(reviewHistoryURL(module)) { try reviewHistory(module: module) })
+    }
+
+    /// Every module, and those of which something is there and cannot be read.
+    /// It throws where the folders themselves cannot.
+    public func servedWhole() throws -> (modules: [ServedModule], unread: [SHA256Digest: String]) {
+        var found: Set<SHA256Digest> = []
+        for folder in [analysesURL, reviewsURL] {
+            for name in try Self.namesPresent(in: folder) {
+                guard let module = SHA256Digest(hex: name) else { continue }
+                var isFolder: ObjCBool = false
+                let there = FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path, isDirectory: &isFolder)
+                if !there || isFolder.boolValue { found.insert(module) }
             }
         }
-        return modules().sorted().map(served)
+        var modules: [ServedModule] = [], unread: [SHA256Digest: String] = [:]
+        for module in found.sorted() {
+            do { modules.append(try servedWhole(module)) } catch { unread[module] = "\(error)" }
+        }
+        return (modules, unread)
+    }
+
+    /// A file's bytes, nil when there is none.
+    public static func bytesPresent(at url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            if isMissing(error) || isBelowAFile(error) { return nil }
+            throw CodeAnalysisError.storeUnreadable(file: url.path, module: nil, why: "\(error)")
+        }
+    }
+
+    /// The names in a folder, none when there is no folder.
+    public static func namesPresent(in folder: URL) throws -> [String] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }
+        } catch {
+            if isMissing(error) { return [] }
+            throw CodeAnalysisError.storeUnreadable(file: folder.path, module: nil, why: "\(error)")
+        }
+    }
+
+    /// `read`, whose nil may also mean a file it was refused: the file itself
+    /// says which. One taken away meanwhile is not there.
+    private static func reading<T>(_ url: URL, _ read: () throws -> T?) throws -> T? {
+        do {
+            if let value = try read() { return value }
+        } catch {
+            guard try bytesPresent(at: url) != nil else { return nil }
+            throw error
+        }
+        return try bytesPresent(at: url) == nil ? nil : try read()
+    }
+
+    private static func isMissing(_ error: Error) -> Bool {
+        let code = (error as? CocoaError)?.code
+        return code == .fileReadNoSuchFile || code == .fileNoSuchFile
+    }
+
+    private static func isBelowAFile(_ error: Error) -> Bool {
+        let error = error as NSError
+        let under = error.userInfo[NSUnderlyingErrorKey] as? NSError ?? error
+        return under.domain == NSPOSIXErrorDomain && under.code == Int(ENOTDIR)
     }
 
     /// A hash of what the store holds of each module: the same exactly when

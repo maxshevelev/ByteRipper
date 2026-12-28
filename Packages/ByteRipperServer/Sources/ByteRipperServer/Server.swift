@@ -84,7 +84,7 @@ public final class Server {
                                            + "With the server stopped, `byteripper-cas put-analysis --replace` or `import` puts "
                                            + "an analysis in its place, and `byteripper-cas verify` names every file that is damaged")
             }
-            let cas = try CASService(store: store)
+            let cas = try CASService(store: store, log: log)
             router.merge(cas.routes())
             self.cas = cas
             events = try ActivityLog(database: database, earlier: store.root.appendingPathComponent("private/events.jsonl"))

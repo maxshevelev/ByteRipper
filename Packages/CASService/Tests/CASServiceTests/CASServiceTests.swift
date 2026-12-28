@@ -230,6 +230,80 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(library.body, try CASService.encoded(try served.libraryIndex()))
     }
 
+    /// What cannot be read has not changed: no step, no module gone from a
+    /// mirror, an error for who asks for it, and a step by itself once it can
+    /// be read again.
+    func testWhatCannotBeReadHasNotChanged() async throws {
+        for name in ["a", "b"] { try served.putAnalysis(module: module(name), recipe: recipe, artifact: artifact(1)) }
+        let words = Words()
+        let feed = try ChangeFeed(store: served, firstRetry: 0.05) { words.add($0) }
+        let a = module("a").sha256
+        let manifest = served.analysesURL.appendingPathComponent("\(a.hex)/\(recipe.id)/manifest.json")
+        let whole = try Data(contentsOf: manifest)
+
+        // Damaged, and another written meanwhile: only that one is a step.
+        try Data("{".utf8).write(to: manifest)
+        try served.putAnalysis(module: module("c"), recipe: recipe, artifact: artifact(2))
+        let changed = await feed.rescan()
+        XCTAssertEqual(changed, [module("c").sha256])
+        let nothing = await feed.rescan()
+        XCTAssertEqual(nothing, [])
+        XCTAssertEqual(words.all.count, 1, "\(words.all)")
+        do {
+            _ = try await remote.module(a)
+            XCTFail("a module that cannot be read is no empty one")
+        } catch RemoteStore.Failure.refused(let status, _, _) { XCTAssertEqual(status, 500) }
+        let absent = try await remote.module(module("nowhere").sha256)
+        XCTAssertTrue(absent.manifests.isEmpty)
+
+        // The folder cannot be read and then can, the manifest still damaged.
+        let aside = directory.appendingPathComponent("aside")
+        let before = await feed.current
+        try FileManager.default.moveItem(at: served.analysesURL, to: aside)
+        try Data().write(to: served.analysesURL)
+        await feed.rescan()
+        try FileManager.default.removeItem(at: served.analysesURL)
+        try FileManager.default.moveItem(at: aside, to: served.analysesURL)
+        await feed.rescan()
+        let unmoved = await feed.current
+        XCTAssertEqual(unmoved, before)
+
+        // Nobody asks: it is told of though it is as it was.
+        try whole.write(to: manifest)
+        let told = await feed.changes(since: before, epoch: feed.epoch, wait: 10)
+        XCTAssertEqual(told.modules, [a])
+
+        // The whole folder, and the registries' files.
+        let still = await feed.current
+        try FileManager.default.moveItem(at: served.analysesURL, to: aside)
+        try Data().write(to: served.analysesURL)
+        let registry = served.guidsURL.appendingPathComponent("registry.json")
+        try? FileManager.default.removeItem(at: registry)
+        try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: true)
+        await feed.rescan()
+        let after = await feed.current
+        XCTAssertEqual(after, still)
+        try FileManager.default.removeItem(at: served.analysesURL)
+        try FileManager.default.moveItem(at: aside, to: served.analysesURL)
+        try FileManager.default.removeItem(at: registry)
+
+        // Taken away is still a change.
+        try FileManager.default.removeItem(at: served.analysesURL.appendingPathComponent(a.hex))
+        let gone = await feed.rescan()
+        XCTAssertEqual(gone, [a])
+    }
+
+    /// A list that went without a module has the feed tell of it, though the
+    /// feed never saw the failure itself.
+    func testAModuleAListWentWithoutIsToldOf() async throws {
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        let before = await service.feed.current, epoch = service.feed.epoch
+        await service.feed.missed([module("a").sha256: "a test"])
+        let told = await service.feed.changes(since: before, epoch: epoch, wait: 10)
+        XCTAssertEqual(told.modules, [module("a").sha256])
+    }
+
     /// A list made while something could not be read is not kept, though the
     /// feed saw no change; a folder that cannot be read is an error.
     func testAnIncompleteListIsNotKept() async throws {
@@ -945,4 +1019,11 @@ final class CASServiceTests: XCTestCase {
             XCTAssertEqual(status, 401)
         }
     }
+}
+
+private final class Words: @unchecked Sendable {
+    private let lock = NSLock()
+    private var words: [String] = []
+    var all: [String] { lock.withLock { words } }
+    func add(_ word: String) { lock.withLock { words.append(word) } }
 }
