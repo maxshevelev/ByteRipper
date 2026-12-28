@@ -22,11 +22,51 @@ services:
     mem_limit: ${BYTERIPPER_MEMORY:-12g}
     memswap_limit: ${BYTERIPPER_MEMORY:-12g}
     stop_grace_period: 2m
+    logging: &logging          # 100 MB at most: Docker sets no limit itself
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
+    networks: [closed]
     environment:
       BYTERIPPER_DOMAIN: ${BYTERIPPER_NAMES:-localhost}
     volumes:
       - ${BYTERIPPER_DATA:?set BYTERIPPER_DATA to a folder for the server's data}:/data
+
+  # Passes the port on to the server, which has no network of its own to be
+  # reached by. The console sees this container's address for every client.
+  front:
+    image: byteripper-server:${BYTERIPPER_VERSION:-latest}
+    init: true
+    restart: unless-stopped
+    depends_on: [byteripper]
+    # A client that is gone without a word, a laptop asleep, is let go after
+    # three minutes: its place is one of the 250.
+    entrypoint:
+      - socat
+      - -t
+      - "60"
+      - TCP-LISTEN:8765,fork,reuseaddr,max-children=250,keepalive,keepidle=60,keepintvl=30,keepcnt=4
+      - TCP:byteripper:8765
+    healthcheck: { disable: true }
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 300
+    mem_limit: 512m
+    logging: *logging
+    networks: [closed, outside]
     ports:
       # This machine always; Compose drops the second when it is the same.
       - "127.0.0.1:${BYTERIPPER_PORT:-8780}:8765"
       - "${BYTERIPPER_ADDRESS:-127.0.0.1}:${BYTERIPPER_PORT:-8780}:8765"
+
+networks:
+  # The server's: no way out of it, to the home network, the internet or this
+  # host. Firmware from anywhere is taken apart there. What it loads once, EDK2
+  # and the GUID list, needs `compose.open.yaml` (README.md, "The network").
+  closed:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outside:

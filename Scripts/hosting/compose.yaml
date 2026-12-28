@@ -12,6 +12,10 @@ services:
     init: true                 # reaps the Ghidra owners the server outlives
     restart: unless-stopped
     stop_grace_period: 2m      # the owners write their programs out first
+    logging: &logging          # 100 MB at most: Docker sets no limit itself
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
+    networks: [closed]
     environment:
       BYTERIPPER_DOMAIN: ${BYTERIPPER_DOMAIN:?set BYTERIPPER_DOMAIN to the server's domain}
     volumes:
@@ -24,6 +28,8 @@ services:
     restart: unless-stopped
     depends_on:
       - byteripper
+    logging: *logging
+    networks: [closed, outside]
     environment:
       BYTERIPPER_DOMAIN: ${BYTERIPPER_DOMAIN}
     ports:
@@ -33,6 +39,17 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data       # the certificates
+
+networks:
+  # The server's: no way out of it, to the home network, the internet or this
+  # host. Firmware from anywhere is taken apart there. What it loads once, EDK2
+  # and the GUID list, needs `compose.open.yaml` (README.md, "The network").
+  closed:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outside:
 
 volumes:
   caddy-data:

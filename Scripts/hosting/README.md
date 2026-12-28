@@ -20,7 +20,7 @@ server, may be caught in the middle of a write.
 
 ## Requirements
 
-- x86_64 Linux with Docker and the compose plugin.
+- x86_64 Linux with Docker Engine 28 or later and the compose plugin.
 - A domain name pointing at the host; ports 80 and 443 open (Let's Encrypt).
 - Memory: about 1 GB for the server and up to 1.5 GB for each module open at
   once (Ghidra's heap is capped at 4 GB). 16 GB serves several reviews at a
@@ -47,7 +47,7 @@ the server's files over it.
 
 ```bash
 Scripts/hosting/build-image.sh --save byteripper-server.tar.gz
-scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/Caddyfile host:/opt/byteripper/
+scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/compose.open.yaml Scripts/hosting/Caddyfile host:/opt/byteripper/
 ssh host 'gunzip -c /opt/byteripper/byteripper-server.tar.gz | docker load'
 ```
 
@@ -56,9 +56,14 @@ ssh host 'gunzip -c /opt/byteripper/byteripper-server.tar.gz | docker load'
 ```bash
 sudo mkdir -p /srv/byteripper
 cd /opt/byteripper
-BYTERIPPER_DOMAIN=analysis.example.org BYTERIPPER_DATA=/srv/byteripper docker compose up -d
+BYTERIPPER_DOMAIN=analysis.example.org BYTERIPPER_DATA=/srv/byteripper \
+    docker compose -f compose.yaml -f compose.open.yaml up -d
 sudo cat /srv/byteripper/admin-token.txt
 ```
+
+`compose.open.yaml` lets the server fetch EDK2 and the GUID list for its first
+module. Once that is analysed, `docker compose up -d` closes its network (see
+"The network").
 
 Open `https://analysis.example.org/admin`, and make the first
 administrator's account with the token: the console asks for it once, and from
@@ -111,6 +116,48 @@ docker compose --env-file ~/ByteRipperDocker/compose.env -f compose.local.yaml u
 ```
 
 The console, the apps and the agents then reach it as `http://admins-imac:8780`.
+
+## The network
+
+The server's container has a network with no way out: it reaches neither the
+home network, nor the internet, nor the host. Another container passes its port
+on, `caddy` with HTTPS or `front` without, and so the console shows that
+container's address for every client.
+
+Two things come from the internet, both once: EDK2 at the pinned tag and the
+GUID list, for the first module opened in a new data folder and after an update
+that names another EDK2. Without them that module's analysis ends with "could not
+be downloaded". A server that runs is let out without a restart, and shut in
+again afterwards (`docker network ls` and `docker compose ps` give the names):
+
+```bash
+docker network connect byteripper-local_outside byteripper-local-byteripper-1
+docker network disconnect byteripper-local_outside byteripper-local-byteripper-1
+```
+
+For the first start of a new folder there is a file for it. The next `up -d`
+without it closes the network; each of the two starts the server anew. On a
+hosted machine the first file is `compose.yaml`:
+
+```bash
+docker compose -f compose.local.yaml -f compose.open.yaml up -d
+```
+
+A server is reached only once `front` runs too, and its health says nothing of
+that. After a start by hand ask from the host, on every address it is to answer:
+
+```bash
+curl -fsS http://127.0.0.1:8780/admin/login -o /dev/null && echo reached
+```
+
+To go back to a version from before this network, stop everything first, with the
+present file still in place: a `front` left running would hold the port.
+
+```bash
+docker compose down        # keeps the data folder
+# then the earlier compose.yaml and BYTERIPPER_VERSION, and:
+docker compose up -d
+```
 
 ## Update
 

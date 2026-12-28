@@ -1,0 +1,10 @@
+# Lets the server out, for as long as it loads what it keeps: EDK2 and the GUID
+# list, at the first module of a new folder and after an update that names
+# another EDK2. The server starts anew with it: one that is in use is let out
+# without a restart, README.md, "The network". Given after the other file; without it the next `up -d` closes
+# the network again:
+#
+#   docker compose -f compose.local.yaml -f compose.open.yaml up -d
+services:
+  byteripper:
+    networks: [closed, outside]
