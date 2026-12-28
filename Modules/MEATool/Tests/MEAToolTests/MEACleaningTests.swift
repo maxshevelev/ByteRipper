@@ -24,6 +24,30 @@ final class MEACleaningTests: XCTestCase {
                        "End of Manufacturing, the keys, no trial on another PCH, no factory image")
     }
 
+    func testWhatWasRebuiltIsSaid() {
+        func outcome(_ configuration: MERegionCleaner.Configuration) -> MERegionCleaner.Outcome {
+            .init(major: 11, areas: ["MFS"], writes: [], configuration: configuration)
+        }
+        func warnings(_ configuration: MERegionCleaner.Configuration) -> Int {
+            MEACleaning.confirmation(outcome(configuration), manufacturing: .willNotClose).filter(\.isWarning).count - 2
+        }
+        XCTAssertEqual(warnings(.init(isIntelReplaced: true)), 0)
+        XCTAssertEqual(warnings(.init(isIntelReplaced: true, dropped: ["10090100"])), 1)
+        XCTAssertEqual(warnings(.init(isOEMRebuilt: true)), 1, "the vendor's image is more exact")
+        let lost = MERegionCleaner.Configuration(isIntelReplaced: true, isOEMRebuilt: true,
+                                                 unread: ["home/pavp/hdcp_ports"],
+                                                 uncertain: ["home/mca/eom"], isAMTUsed: true)
+        XCTAssertEqual(warnings(lost), 3)
+        let report = MEAAgentEdits.report(outcome(lost), manufacturing: .willNotClose)
+        XCTAssertEqual(report["intel_cfg"], "replaced")
+        XCTAssertEqual(report["oem_settings"], "rebuilt")
+        XCTAssertEqual(report["unread"], ["home/pavp/hdcp_ports"])
+        XCTAssertEqual(report["uncertain"], ["home/mca/eom"])
+        XCTAssertTrue(MEACleaning.confirmation(outcome(lost), manufacturing: nil)
+            .contains { $0.text.text(in: .english).contains("most often in eom.") })
+        XCTAssertEqual(MEAAgentEdits.report(outcome(.init()), manufacturing: nil)["oem_settings"], "kept")
+    }
+
     func testAnAgentIsToldWhatUnlockingLeaves() {
         func outcome(_ eom: DescriptorUnlocker.EOM, initialized: Bool) -> DescriptorUnlocker.Outcome {
             .init(major: 14, opensRights: true, eom: eom, isInitialized: initialized,

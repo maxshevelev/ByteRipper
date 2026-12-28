@@ -23,7 +23,7 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 | Version | Verdict | Factory images returned | Pairs, data areas identical | Used dumps cleaned |
 |---|---|---|---|---|
 | ME 1–10, TXE | not supported | | | another file system (`EFFS`) |
-| CSME 11 | when file 7 is present and file 6 is the manifest's | 97 of 105, 6 more with the same files | 3 of 3 | 9 of 64 |
+| CSME 11 | when file 6 is the manifest's or in the catalogue, and file 7 is there or can be made again (§6) | 97 of 105, 6 more with the same files | 3 of 3 | 9 of 64 |
 | CSME 12 | the same condition | 33 of 46, 11 more with the same files | 2 of 2 | 16 of 36 |
 | CSME 13 | the same condition; **no pair** | 10 of 11, 1 more with the same files | none | 11 of 16 |
 | CSME 14 | the same condition | 45 of 61, 10 more with the same files | 12 of 12 | 27 of 39 |
@@ -32,6 +32,11 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 | CSME 18 | the same | 12 of 13 | 1 of 1 | 19 of 20 |
 | CSME 19 | the same; the one pair is **of another build** | 4 of 4 | 1 of 1 | 2 of 2 |
 | CSME 20 | not supported | | none | §8 |
+
+The last column was counted before files 6 and 7 could be replaced (§6). Of the
+local dumps the cleaning now takes 40 of 40 of CSME 11 (5 before), 19 of 19 of
+12 (10), 12 of 13 of 13 (8) and 17 of 18 of 14 (15). Those taken before come
+out with the same bytes.
 
 **No cleaned image has yet been booted on a board with another PCH.** The
 argument of §2 says it should work; a bench test is what would show it.
@@ -141,8 +146,7 @@ each other as well, so it is probably a calibration; that is an inference. The
 evidence that the factory tool keeps it is one build: a V110 image rebuilt with
 FIT 12.0.85 from the board's dump holds the running copy. It is carried only when
 its first 8 bytes and its length are the built one's. On the ZBook they are not,
-and the built copy stays: what FIT does then is not known. (At hand the rule acts on
-the two V110 only: the ZBook and Surface dumps are refused for their file 6, §6.)
+and the built copy stays: what FIT does then is not known. 
 
 That build also took the running `/home/mca/eom` (1 for the built 0) and wrote
 "no" into the unset `FdvEnabled` of `UEP`. The cleaning does neither. The rest of
@@ -213,31 +217,77 @@ Every cleaned dump reads as clean when it is cleaned again.
 ## 6. When it must be refused, and what it does not cure
 
 **File 7 is missing** (CSME 11–14). It holds the OEM settings, and the engine
-drops it on many boards: 54 of 64 used CSME 11 dumps, 8 of 36 CSME 12. The
-settings are then partly in encrypted files only.
+drops it on many boards: 54 of 64 used CSME 11 dumps, 8 of 36 CSME 12, none of 13
+and 14. On CSME 11 and 12 it is made again from the running files in `/home`
+(`OEMSettingsFile`).
+
+File 7 is file 6's own list cut down to its folders and the records an OEM may
+set (flag bit 0), in file 6's order, with the values packed behind it in that
+order: 191 of 201 images with a file 7 are given back byte for byte from their
+file 6 and the values; nine more differ in two padding bytes of a folder's row,
+one in the values. So only the values are in question:
+
+| Record | Value |
+|---|---|
+| encrypted (HDCP and LSPCON ports, the three system ids, `arben`, `segreto`) | file 6's; four zeros for the system ids, which it leaves empty. **Named in the question** |
+| the engine's own state: `mbp`, `dynregs`, `eom`, `invokemebx`, `fwuavgerase`, `fwuavgwrite`, four AMT files | file 6's |
+| `cfg_rules`, 55 settings in one file, matched by their numbers | the running file's, but for numbers 0, 1, 2, 29, 31 and 32, which are the engine's findings: file 6's |
+| `auto_config` | the running file's without bit 15, "the test has run" |
+| `icc/prof1`…`prof15` that are not running | empty, as in all 70 images of CSME 11 |
+| a record the old file 6 did not have | the new file 6's |
+| the rest | the running file's |
+
+It is refused when a record the old file 6 has, other than an encrypted one, is
+not running: none is missing in the 59 local dumps. An empty running file where
+file 6 has a value is known of `prof1`…`prof15` and `csme_pins` alone; any other
+gets file 6's value and is named with the encrypted ones. Where file 6 has none
+either, a lost file cannot be told from an empty one. End of
+Manufacturing is left off: a factory that orders it closed cannot be told from
+a board that has closed it, and it can be closed later but not opened.
+
+Checked on the 15 local dumps of 11 and 12 that still have file 7, by making it
+again without looking at it. Of the 50–90 settings these came out wrong: none on 1
+dump, one on 5, two on 6, three on 1, four on 1, five on 1 (an HP with AMT).
+What they were: `hdcp_ports` on 10, `cfg_rules` on 6,
+`mphytbl` on 5, `sysintid1` on 4, `eom` on 3, `lspcon_port` on 1. A Quanta TMAA
+whose file 7 is gone was compared with the vendor's image: one record of 57
+differs, `hdcp_ports`. FIT 12.0.85 rebuilt the same dump with four differences.
+A CSME 11.8.92 dump without file 7 and with a foreign file 6, against FIT's
+build: `eom` and four rules of `cfg_rules` differ.
+No engine state but `eom`, and none of the six rules, held a factory value of its
+own there; that is not asked about. The question names `cfg_rules`, `mphytbl` and `eom` as those that may differ.
 
 **File 6 is not the firmware's** (CSME 11–14). The signed manifest holds its
 SHA-256. A field update of the ME replaces the code and leaves the old file: 6
 of 40 CSME 11 dumps (those on the local disks), 12 of 36 CSME 12 dumps, 4 of 16
-CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested. The
-right file 6 is only in a stock region of that version.
+CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested.
 Only the manifest of `FTPR` inside the ME region counts: in 5 of those CSME 11 dumps only the MFS
 holds the digest of the old file 6. Outside the MFS it was found nowhere but in
 the manifest of `FTPR` (223 images).
 
-The app carries a catalogue of the right files, `IntelConfigurations.bin`
+The right file comes from a catalogue in the app, `IntelConfigurations.bin`
 (`Packages/MEFirmware`, `Data/IntelConfigurations.swift`), found by the digest in
-that manifest. It is static: versions from after the stock regions' archive
-(June 2022) are in it only as far as dumps brought them. To add images, of which
-only those that hold their own file 6 count:
+that manifest. A version it does not have is refused. It is static: versions from
+after the stock regions' archive (June 2022) are in it only as far as dumps
+brought them. To add images, of which only those that hold their own file 6 count:
 
 ```
 swift run --package-path Packages/MEFirmware MEFirmwareCLI --intel-cfg \
     Packages/MEFirmware/Sources/MEFirmware/Resources/IntelConfigurations/IntelConfigurations.bin <image>…
 ```
 
-The cleaning does not use it yet: file 7 was written for the old file 6, whose
-records are not all those of the new one, and has to be brought in line first.
+File 7 was written for the old file 6 and is brought in line: the records are the
+new file 6's. A value the OEM had changed goes over; one equal to the old file
+6's default becomes the new default; a record the old file did not have takes
+the new default. `cfg_rules` (number 0x090100 on 13
+and 14) is judged setting by setting, by the number each carries: 999 is a place
+not in use, and which are differs between builds. All 80 images of 13 and 14 with
+a file 7 have it changed by the OEM. An OEM may change the access to a rule as
+well as its value (rule 7, 4 of 43 dumps). A value that does not read is a
+refusal. A setting the OEM had changed and the new file 6 does not have is
+dropped, since the code does not know it, and is named in the question. In the nine local dumps with
+both files (four of 13, three of 12, two of 14) 0–3 records are added or dropped, and every changed
+value was the old default.
 
 **The partition table does not fit the region.** Nothing is written when
 
@@ -256,8 +306,8 @@ that starts 0x2000 before `MFS`.
 After the work the bytes outside those areas are compared with the original once
 more, independently of these checks.
 
-Without file 7 or with a foreign file 6 a stock ME region of the same version and
-FIT are needed. On CSME 15 and later neither arises: the defaults are in the signed code and the OEM
+Where neither file can be had a stock ME region of the same version and FIT are
+needed. On CSME 15 and later neither arises: the defaults are in the signed code and the OEM
 settings in `FITC` and `CDMD`.
 
 **Not cured by cleaning:**
@@ -275,8 +325,8 @@ settings in `FITC` and `CDMD`.
 
 An inference from the dumps, not a documented reason:
 
-- It works in the cases of §6, which are most used CSME 11 dumps and
-  more than half of CSME 12. A method that fails on most boards of its time does not become advice.
+- It works where files 6 and 7 are not both in order (§6), which are most used
+  CSME 11 dumps and more than half of CSME 12. A method that fails on most boards of its time does not become advice.
 - Tools that clean the dump itself fill whole partitions with FF. On CSME 11–14
   that removes files 6 and 7 with the rest, and on every version it leaves the
   `UEP` bits and the CSME 11 marks.

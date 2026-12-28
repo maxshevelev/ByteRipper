@@ -11,6 +11,10 @@ final class IntelConfigurationsTests: XCTestCase {
             + Data(count: 0x40) + Data("$MN2".utf8) + Data(count: 0x100) + digest + Data(count: 0x4000)
     }
 
+    private func found(_ region: Data, _ bounds: Range<Int>? = nil) -> [UInt8]? {
+        IntelConfigurations.file(namedIn: region, bounds: bounds ?? 0..<region.count, from: files)
+    }
+
     func testTheCatalogueReadsBackInOneOrder() throws {
         let bytes = try IntelConfigurations.encode(files)
         XCTAssertEqual(try IntelConfigurations.encode(files.reversed() + files), bytes)
@@ -31,24 +35,20 @@ final class IntelConfigurationsTests: XCTestCase {
     func testTheFileIsTheOneTheManifestNames() {
         for digest in [Digest.sha256(Data(files[1])), Data(Digest.sha256(Data(files[1])).reversed()),
                        Digest.sha384(Data(files[1]))] {
-            XCTAssertEqual(IntelConfigurations.file(namedIn: region(digest), from: files), files[1])
+            XCTAssertEqual(found(region(digest)), files[1])
         }
-        XCTAssertNil(IntelConfigurations.file(namedIn: region(Data(count: 32)), from: files))
+        XCTAssertNil(found(region(Data(count: 32))))
         // A digest somewhere else is not the manifest's.
         let digest = Digest.sha256(Data(files[1]))
-        XCTAssertNil(IntelConfigurations.file(namedIn: region(digest, partition: "NFTP"), from: files))
-        XCTAssertNil(IntelConfigurations.file(namedIn: region(Data(count: 32)) + digest, from: files))
+        XCTAssertNil(found(region(digest, partition: "NFTP")))
+        XCTAssertNil(found(region(Data(count: 32)) + digest))
     }
 
     /// The BIOS can hold an ME update of another build.
     func testAnFTPROutsideTheMERegionDoesNotCount() {
-        var page = Data(repeating: 0xFF, count: 0x1000)
-        page.replaceSubrange(0x10..<0x18, with: [0x5A, 0xA5, 0xF0, 0x0F, 3, 0, 4, 0])
-        page.replaceSubrange(0x48..<0x4C, with: [1, 0, 2, 0])
-        let update = region(Digest.sha256(Data(files[1]))), me = Data(repeating: 0xFF, count: 0x2000)
-        XCTAssertNil(IntelConfigurations.file(namedIn: page + me + update, from: files))
-        page.replaceSubrange(0x48..<0x4C, with: [1, 0, 9, 0])
-        XCTAssertEqual(IntelConfigurations.file(namedIn: page + me + update, from: files), files[1])
+        let me = Data(repeating: 0xFF, count: 0x2000), image = me + region(Digest.sha256(Data(files[1])))
+        XCTAssertNil(found(image, 0..<me.count))
+        XCTAssertEqual(found(image, 0..<image.count), files[1])
     }
 
     func testTheBundledCatalogueIsWhole() {

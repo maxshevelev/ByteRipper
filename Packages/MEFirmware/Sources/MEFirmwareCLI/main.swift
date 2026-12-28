@@ -117,7 +117,17 @@ struct MEFirmwareCLI {
                 data.replaceSubrange(write.offset..<(write.offset + write.bytes.count), with: write.bytes)
             }
             if let output { try data.write(to: URL(fileURLWithPath: output)) }
-            print("cleaned CSME \(outcome.major): \(outcome.areas.joined(separator: " ")), \(outcome.writes.count) writes")
+            let configuration = outcome.configuration
+            var line = "cleaned CSME \(outcome.major): \(outcome.areas.joined(separator: " ")), \(outcome.writes.count) writes"
+            if configuration.isIntelReplaced { line += ", file 6 replaced" }
+            if configuration.isOEMRebuilt {
+                line += ", file 7 rebuilt, unread: " + configuration.unread.joined(separator: " ")
+            }
+            if configuration.isAMTUsed { line += ", AMT used" }
+            if !configuration.dropped.isEmpty {
+                line += ", dropped: " + configuration.dropped.joined(separator: " ")
+            }
+            print(line)
         } catch let refusal as MERegionCleaner.Refusal {
             print("refused: \(refusal)")
         } catch {

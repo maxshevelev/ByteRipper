@@ -1,4 +1,4 @@
-@source-sha 532a26261dcd221c807d75eeeb7bb498adca0461fa2831c8844f08237b32b7c7
+@source-sha d6632b912ec59ae39451d44c3a98f2fefd74a0f56e4d8dacb9ddb0382ac8a62d
 # ME Analyzer
 
 > Welche Intel-Management-Engine-Firmware das Image enthält und aus welchen Strukturen sie besteht.
@@ -35,7 +35,7 @@ Die Auswahl einer Zeile scrollt den Dump zu diesen Bytes und umrandet sie. Eine 
 
 Die Schaltfläche **Clear ME** in der Registerkartenzeile setzt die ME-Region in den Werkszustand zurück. Die Region einer benutzten Platine enthält Daten, die für genau einen PCH geschrieben wurden; auf einem anderen PCH sind sie ungültig. Das Bereinigen entfernt diese Daten und behält die Firmware und die OEM-Einstellungen; beim ersten Start legt die Engine ihre Daten neu an. Die Funktion ist für CSME 11 bis 16, 18 und 19 verfügbar und lässt sich in einem Schritt widerrufen. Vor der Änderung werden die Bereiche aufgeführt, die neu geschrieben werden. Die Schaltfläche ist nicht verfügbar, wenn die Region sich bereits im Werkszustand befindet oder die Datei schreibgeschützt ist.
 
-Bei CSME 11 bis 14 liegen die OEM-Einstellungen im Dateisystem selbst. Fehlen sie dort oder ist nach einem Firmware-Update eine frühere `intel.cfg` in der Region verblieben, bleibt die Region unverändert, und die Meldung nennt, was fehlt: Für einen solchen Dump ist eine saubere ME-Region derselben Version nötig.
+Bei CSME 11 bis 14 liegen die OEM-Einstellungen im Dateisystem selbst, in der Datei `fitc.cfg`. Ist nach einem Firmware-Update eine frühere `intel.cfg` in der Region verblieben, wird sie durch die Datei für diese Version ersetzt, sofern ByteRipper sie enthält. Fehlt `fitc.cfg`, wird sie bei CSME 11 und 12 aus den Arbeitsdateien der ME wiederhergestellt. Verschlüsselte Einstellungen, etwa der HDCP-Port, sind dort nicht lesbar und erhalten die Standardwerte von Intel; die Rückfrage vor der Änderung nennt sie. Enthält das BIOS-Image des Herstellers für die Platine eine saubere ME-Region, sind deren Einstellungen genauer. Lässt sich eine Datei weder ersetzen noch wiederherstellen, bleibt die Region unverändert, und die Meldung nennt den Grund.
 
 ! Das Bereinigen ändert weder die Fuses des PCH noch die Einstellungen für End of Manufacturing oder den Flash-Descriptor. Prüfen Sie vor dem Schreiben des Flash-Chips die Zeile **EOM on First Boot**: Auf einem neuen PCH ist das Schließen von Manufacturing unumkehrbar. Die bereinigten Regionen wurden mit Werksimages verglichen; ein Start auf einer Platine mit anderem PCH wurde nicht erprobt. Bewahren Sie den ursprünglichen Dump auf.
 

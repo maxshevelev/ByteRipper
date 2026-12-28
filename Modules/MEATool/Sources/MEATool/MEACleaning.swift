@@ -91,8 +91,32 @@ public enum MEACleaning {
                                     manufacturing: ManufacturingState?) -> [Line] {
         var lines = [
             Line(text: L("Areas that change: %1$@.", outcome.areas.joined(separator: ", "))),
-            Line(text: L("The firmware and the OEM settings are kept.")),
+            Line(text: outcome.configuration.isOEMRebuilt
+                ? L("The firmware is kept. The OEM settings (file 7, fitc.cfg) are gone from the region and are rebuilt from the ME's working files.")
+                : L("The firmware and the OEM settings are kept.")),
         ]
+        if outcome.configuration.isIntelReplaced {
+            lines.append(Line(text: L("File 6 (intel.cfg, Intel's default ME settings) is from another build of the ME and is replaced with the one for this version.")))
+        }
+        if !outcome.configuration.dropped.isEmpty {
+            lines.append(Line(text: L("The OEM had changed these settings, and this version of the ME no longer has them: %1$@.",
+                                      names(outcome.configuration.dropped)), isWarning: true))
+        }
+        if outcome.configuration.isOEMRebuilt {
+            if !outcome.configuration.unread.isEmpty {
+                lines.append(Line(text: L("These files are encrypted or damaged and get Intel's defaults: %1$@.", names(outcome.configuration.unread)),
+                                  isWarning: true))
+            }
+            let uncertain = outcome.configuration.uncertain
+            lines.append(Line(text: uncertain.isEmpty
+                ? L("The rebuilt settings can differ from the factory's. The vendor's BIOS image for this board is more exact if it has a clean ME region.")
+                : L("The rebuilt settings can differ from the factory's, most often in %1$@. The vendor's BIOS image for this board is more exact if it has a clean ME region.",
+                    names(uncertain)), isWarning: true))
+            if outcome.configuration.isAMTUsed {
+                lines.append(Line(text: L("AMT may have been in use on this board: its settings can differ from the factory's."),
+                                  isWarning: true))
+            }
+        }
         switch manufacturing {
         case .willClose, .unexpectedCombination:
             lines.append(Line(text: L("The first boot closes End of Manufacturing. This cannot be undone."),
@@ -112,6 +136,12 @@ public enum MEACleaning {
                               isWarning: true))
         }
         return lines
+    }
+
+    /// By the files' names, as the Configuration tab heads them, or by the
+    /// number a file goes by from CSME 13 on.
+    private static func names(_ paths: [String]) -> String {
+        paths.map { $0.contains("/") ? String($0.split(separator: "/").last ?? "") : "0x" + $0 }.joined(separator: ", ")
     }
 
     /// Why the region is left as it is.
@@ -136,9 +166,9 @@ public enum MEACleaning {
         case .damagedFileSystem:
             return L("The MFS file system is damaged: the configuration files cannot be read whole. Use a clean ME region of the same version.")
         case .noOEMConfiguration:
-            return L("The OEM settings (file 7, fitc.cfg) are no longer in the file system. Cleaning would lose them. Use a clean ME region of the same version and Flash Image Tool.")
+            return L("The OEM settings (file 7, fitc.cfg) are no longer in the file system and cannot be rebuilt from the ME's working files. Cleaning would lose them. Rebuild the region in Flash Image Tool from a clean ME region of the same version.")
         case .foreignIntelConfiguration:
-            return L("File 6 (intel.cfg, Intel's default ME settings) is from another build of the ME than its code. The likely cause is a BIOS or ME update: it replaces the code and leaves the file system as it was. The code may also have been replaced by hand. The board works, because the ME has already created its working files. After cleaning it would create them again, from a file that does not belong to this code. Use a clean ME region of the same version and Flash Image Tool.")
+            return L("File 6 (intel.cfg, Intel's default ME settings) is from another build of the ME than its code. The likely cause is a BIOS or ME update: it replaces the code and leaves the file system as it was. The code may also have been replaced by hand. The board works, because the ME has already created its working files. After cleaning it would create them again, from a file that does not belong to this code. ByteRipper does not have the right file for this version. Rebuild the region in Flash Image Tool from a clean ME region of the same version.")
         case .noFileTable:
             return L("The layout of the EFS volume is not known. The table is downloaded: check the internet connection and try again.")
         case .damagedEFS:

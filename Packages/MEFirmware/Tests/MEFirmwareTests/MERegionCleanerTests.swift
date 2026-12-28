@@ -247,6 +247,37 @@ final class MERegionCleanerTests: XCTestCase {
         ])), .foreignIntelConfiguration)
     }
 
+    /// The old file 6 a field update left: the catalogue's goes in its place,
+    /// and file 7 is written for it.
+    func testAnotherBuildsFile6IsReplacedFromTheCatalogue() throws {
+        func stream(_ rows: [(id: Int, value: UInt8)]) -> [UInt8] {
+            le(rows.count, 4) + rows.enumerated().flatMap {
+                le($0.element.id, 4) + le(4 + 12 * rows.count + $0.offset, 4) + le(1, 2) + le(1, 2)
+            } + rows.map(\.value)
+        }
+        let old = stream([(1, 1), (2, 2)]), own = stream([(1, 5), (2, 6), (3, 7)])
+        let factory = try factory(major: 14, platform: 2, files: [(6, own), (7, stream([(1, 9), (2, 6), (3, 7)]))],
+                                  named: own)
+        let dump = try used(factory, major: 14, platform: 2, files: [(6, old), (7, stream([(1, 9), (2, 2)])), (9, [1])])
+        let outcome = try MERegionCleaner.clean(dump, fileTable: nil, catalogue: [Self.intel, own])
+        XCTAssertEqual(outcome.configuration, .init(isIntelReplaced: true))
+        XCTAssertEqual(applied(outcome, to: dump), factory)
+    }
+
+    func testAMissingFile7IsMadeFromTheRunningFiles() throws {
+        let intel = OEMSettingsFileTests.intel(1)
+        let factory = try factory(major: 12, platform: 0, files: [(6, intel), (7, OEMSettingsFileTests.intel(5))],
+                                  named: intel)
+        let dump = try used(factory, major: 12, platform: 0, files: [(6, intel)]
+            + OEMSettingsFileTests.running([("a/x", [5]), ("pavp/hdcp_ports", nil)]))
+        let outcome = try MERegionCleaner.clean(dump, fileTable: nil)
+        XCTAssertEqual(outcome.configuration, .init(isOEMRebuilt: true, unread: ["home/pavp/hdcp_ports"]))
+        XCTAssertEqual(applied(outcome, to: dump), factory)
+        let poor = try used(factory, major: 12, platform: 0, files: [(6, intel)]
+            + OEMSettingsFileTests.running([("pavp/hdcp_ports", nil)]))
+        XCTAssertEqual(refusal(poor), .noOEMConfiguration)
+    }
+
     func testWhatIsNotWorkedOutIsRefused() throws {
         XCTAssertEqual(refusal(Data(repeating: 0xFF, count: 0x4000)), .noFileSystem)
         let later = try factory(major: 20, platform: 0x12)

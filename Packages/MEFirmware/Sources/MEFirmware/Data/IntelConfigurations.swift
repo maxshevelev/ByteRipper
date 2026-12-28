@@ -17,7 +17,7 @@ import FirmwareCompression
 ///     "BRIC", UInt16 format, UInt16 count, SHA-256 of the files' run,
 ///     then encoded: LZMA of that run, count × (UInt32 length, bytes)
 ///
-/// The app needs `file(namedIn:)`; the rest is public for `MEFirmwareCLI`.
+/// `MERegionCleaner` takes files from it; what is public is for `MEFirmwareCLI`.
 public enum IntelConfigurations {
     static let format = 1
     private static let tag = Array("BRIC".utf8)
@@ -33,10 +33,10 @@ public enum IntelConfigurations {
         return decode([UInt8](data)) ?? []
     }()
 
-    /// The file the manifest of the firmware in `region` names, if `files` has it.
-    public static func file(namedIn region: Data, from files: [[UInt8]] = bundled) -> [UInt8]? {
-        let region = Data(region)
-        guard let manifest = manifest(in: region, meRegion(of: region)) else { return nil }
+    /// The file the manifest of the firmware in `bounds` of `region` names, if
+    /// `files` has it. `region` begins at 0.
+    static func file(namedIn region: Data, bounds: Range<Int>, from files: [[UInt8]] = bundled) -> [UInt8]? {
+        guard let manifest = manifest(in: region, bounds) else { return nil }
         return files.first { isNamed($0, by: manifest) }
     }
 
