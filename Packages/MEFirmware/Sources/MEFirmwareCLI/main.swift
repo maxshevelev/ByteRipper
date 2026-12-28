@@ -44,6 +44,12 @@ struct MEFirmwareCLI {
             return
         }
 
+        if args[1] == "--intel-cfg" {
+            guard args.count >= 4 else { usage() }
+            collect(into: args[2], from: Array(args[3...]))
+            return
+        }
+
         if args[1] == "--unlock" {
             guard args.count >= 3 else { usage() }
             unlock(args[2], to: args.count >= 4 ? args[3] : nil)
@@ -117,6 +123,36 @@ struct MEFirmwareCLI {
         } catch {
             fail("cannot write: \(error.localizedDescription)")
         }
+    }
+
+    /// Adds file 6 of each image of CSME 11 to 14 to a catalogue
+    /// (`IntelConfigurations`), where the image's manifest names it. A name of
+    /// `-` reads the paths from the standard input, one a line.
+    private static func collect(into catalogue: String, from paths: [String]) {
+        let url = URL(fileURLWithPath: catalogue)
+        var files = Set<[UInt8]>()
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url) else { fail("cannot read \(catalogue)") }
+            guard let known = IntelConfigurations.decode([UInt8](data)) else { fail("\(catalogue) is no catalogue") }
+            files = Set(known)
+        }
+        let before = files.count
+        var paths = paths, read = 0
+        if paths == ["-"] { paths = []; while let line = readLine() { paths.append(line) } }
+        for path in paths {
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                      let file = IntelConfigurations.ownFile(in: data) else { return }
+                read += 1
+                files.insert(file)
+            }
+        }
+        do {
+            try Data(IntelConfigurations.encode(Array(files))).write(to: url, options: .atomic)
+        } catch {
+            fail("cannot write: \(error.localizedDescription)")
+        }
+        print("\(read) of \(paths.count) images hold their own file 6; \(files.count - before) new, \(files.count) in all")
     }
 
     /// Runs `DescriptorUnlocker` over a whole image and says what it did.
@@ -373,6 +409,7 @@ struct MEFirmwareCLI {
                MEFirmwareCLI --bench <dumps-dir> [dat-dir]
                MEFirmwareCLI --clean <image> [output|-] [FileTable.dat]
                MEFirmwareCLI --unlock <image> [output]
+               MEFirmwareCLI --intel-cfg <catalogue> <image>…|-
           <image>      engine region whose bytes start at $FPT (e.g. ME partition)
           [baseOffset] offset of <image> inside a larger dump, decimal or 0x-hex (default 0)
           --dat <dir>  read the databases off a MEAnalyzer clone instead of the

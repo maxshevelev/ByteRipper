@@ -221,9 +221,23 @@ SHA-256. A field update of the ME replaces the code and leaves the old file: 6
 of 40 CSME 11 dumps (those on the local disks), 12 of 36 CSME 12 dumps, 4 of 16
 CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested. The
 right file 6 is only in a stock region of that version.
-A digest inside the MFS does not count: in 5 of those CSME 11 dumps only the MFS
+Only the manifest of `FTPR` inside the ME region counts: in 5 of those CSME 11 dumps only the MFS
 holds the digest of the old file 6. Outside the MFS it was found nowhere but in
 the manifest of `FTPR` (223 images).
+
+The app carries a catalogue of the right files, `IntelConfigurations.bin`
+(`Packages/MEFirmware`, `Data/IntelConfigurations.swift`), found by the digest in
+that manifest. It is static: versions from after the stock regions' archive
+(June 2022) are in it only as far as dumps brought them. To add images, of which
+only those that hold their own file 6 count:
+
+```
+swift run --package-path Packages/MEFirmware MEFirmwareCLI --intel-cfg \
+    Packages/MEFirmware/Sources/MEFirmware/Resources/IntelConfigurations/IntelConfigurations.bin <image>…
+```
+
+The cleaning does not use it yet: file 7 was written for the old file 6, whose
+records are not all those of the new one, and has to be brought in line first.
 
 **The partition table does not fit the region.** Nothing is written when
 

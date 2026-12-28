@@ -64,7 +64,9 @@ let package = Package(
             .copy("Resources/LayoutMaps"),
             // The EFS file tables of the Flash Image Tools from 18 on, for the
             // volumes FileTable.dat has no table for.
-            .copy("Resources/FileTables")
+            .copy("Resources/FileTables"),
+            // Intel's default settings of CSME 11 to 14 by firmware build.
+            .copy("Resources/IntelConfigurations")
         ]),
         .testTarget(
             name: "MEFirmwareTests",
