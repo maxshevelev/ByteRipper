@@ -240,6 +240,11 @@ final class MERegionCleanerTests: XCTestCase {
                        .damagedFileSystem)
         let updated = try self.factory(major: 14, platform: 2, named: nil)
         XCTAssertEqual(refusal(try used(updated, major: 14, platform: 2)), .foreignIntelConfiguration)
+        // The old file's digest in a live file does not make it the firmware's.
+        let digest = [UInt8](Digest.sha256(Data(Self.intel)))
+        XCTAssertEqual(refusal(try used(updated, major: 14, platform: 2, files: [
+            (6, Self.intel), (7, Self.oem), (9, digest),
+        ])), .foreignIntelConfiguration)
     }
 
     func testWhatIsNotWorkedOutIsRefused() throws {

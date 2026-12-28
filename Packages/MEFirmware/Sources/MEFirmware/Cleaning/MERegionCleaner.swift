@@ -86,7 +86,7 @@ public enum MERegionCleaner {
             guard let intel = volume.files.first(where: { $0.index == 6 }), !intel.content.isEmpty
             else { throw Refusal.damagedFileSystem }
             guard intel.intact else { throw Refusal.damagedFileSystem }
-            guard isNamedByManifest(intel.content, in: source[used.bounds])
+            guard isNamedByManifest(intel.content, in: source, used.bounds, outside: mfs)
             else { throw Refusal.foreignIntelConfiguration }
             guard let oem = volume.files.first(where: { $0.index == 7 }), !oem.content.isEmpty
             else { throw Refusal.noOEMConfiguration }
@@ -323,9 +323,14 @@ public enum MERegionCleaner {
         }
     }
 
-    /// The manifest stores the digest in either byte order.
-    private static func isNamedByManifest(_ content: Data, in bytes: ArraySlice<UInt8>) -> Bool {
-        let region = Data(bytes)
+    /// The manifest stores the digest in either byte order. The MFS is
+    /// left out: a live file there can hold the digest of an old file 6 (§6).
+    private static func isNamedByManifest(_ content: Data, in bytes: [UInt8], _ bounds: Range<Int>,
+                                          outside mfs: FPTParser.Partition) -> Bool {
+        var region = Data(bytes[bounds])
+        let volume = (mfs.offset..<(mfs.offset + mfs.size)).clamped(to: bounds)
+        let start = volume.lowerBound - bounds.lowerBound
+        region.replaceSubrange(start..<(start + volume.count), with: Data(repeating: 0xFF, count: volume.count))
         return [Digest.sha256(content), Digest.sha384(content)].contains { digest in
             region.range(of: digest) != nil || region.range(of: Data(digest.reversed())) != nil
         }

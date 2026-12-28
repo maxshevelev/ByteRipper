@@ -217,9 +217,13 @@ drops it on many boards: 54 of 64 used CSME 11 dumps, 8 of 36 CSME 12. The
 settings are then partly in encrypted files only.
 
 **File 6 is not the firmware's** (CSME 11–14). The signed manifest holds its
-SHA-256. A field update of the ME replaces the code and leaves the old file: 12
-of 36 CSME 12 dumps, 4 of 16 CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested. The right file 6
-is only in a stock region of that version.
+SHA-256. A field update of the ME replaces the code and leaves the old file: 6
+of 40 CSME 11 dumps (those on the local disks), 12 of 36 CSME 12 dumps, 4 of 16
+CSME 13, 9 of 39 CSME 14. Whether the engine would refuse it was not tested. The
+right file 6 is only in a stock region of that version.
+A digest inside the MFS does not count: in 5 of those CSME 11 dumps only the MFS
+holds the digest of the old file 6. Outside the MFS it was found nowhere but in
+the manifest of `FTPR` (223 images).
 
 **The partition table does not fit the region.** Nothing is written when
 
