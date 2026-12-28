@@ -1032,6 +1032,18 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertNil(refused.nameConflicts, "nor is it a second entry of that name")
         XCTAssertNil(refused.notLibrary)
         XCTAssertTrue(refused.added.isEmpty)
+
+        // Two functions of the same bytes bound to one entry: one variant.
+        let twice = try [bound(0x2380, to: 0, calling: 0), bound(0x2388, to: 0, calling: 0)].map { made in
+            var made = made
+            made.body = other
+            return made
+        }
+        let once = try store.putLibraryEntries(module: first, rev: 4, by: "agent", proposals: twice)
+        XCTAssertEqual(once.variants?.map(\.id), [ids[0]])
+        XCTAssertEqual(once.became?.keys.sorted(), ["0x2380", "0x2388"])
+        XCTAssertEqual(try store.libraryIndex().entries[ids[0]]?.variants.filter { $0.body.key == other.key }.count, 1)
+        XCTAssertEqual(try store.libraryHistory(id: ids[0])?.versions.filter { $0.source.rev == 4 }.count, 1)
     }
 
     /// A dry run names a new short entry by the id the publish gives it, so a

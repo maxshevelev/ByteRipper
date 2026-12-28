@@ -1706,7 +1706,7 @@ final class Types {
     static LinkedHashMap<String, String> memberComments(String c) {
         LinkedHashMap<String, String> found = new LinkedHashMap<>();
         Pattern pointer = Pattern.compile(
-            "\\(\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+)*(?:[A-Za-z_][A-Za-z0-9_]*)?\\*\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\[[^\\]]*\\]\\s*)*\\)");
+            "\\(\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\s+)*(?:[A-Za-z_][A-Za-z0-9_]*)?\\*\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\[[^\\]]*\\]\\s*)*\\)\\s*[(\\[]");
         Pattern last = Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*$");
         int depth = 0;
         int within = 0;             // the parentheses open: a parameter list's commas end no member

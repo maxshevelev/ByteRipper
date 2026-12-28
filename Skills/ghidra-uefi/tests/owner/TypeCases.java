@@ -60,9 +60,14 @@ final class TypeCases {
                 + " int (*Four)(int One, int Two, int Three, int Last); // of Four\n"
                 + " int (EFIAPI *Edk)(int One, int Two); // of Edk\n"
                 + " int (*Many[2])(int One, int Two); // of Many\n"
-                + " int A, B; // of B\n } FP;");
+                + " int (*Row)[4]; // of Row\n"
+                + " char Data[(2 * sizeof(int))]; // of Data\n"
+                + " int A, B; // of B\n } FP;"
+                + " typedef enum _FE { FE_A = 2, FE_C = (FE_A * FE_A), // of C\n FE_D = 5 } FE;");
+            Bench.has(b.c("FE"), ", // of C\n    FE_D");
             String c = b.c("FP");
-            for (String each : new String[] {"None; // of None", "Four; // of Four", "Edk; // of Edk", "Many[2]; // of Many", "B; // of B"}) {
+            for (String each : new String[] {"None; // of None", "Four; // of Four", "Edk; // of Edk", "Many[2]; // of Many", "// of Row",
+                    "// of Data", "B; // of B"}) {
                 Bench.has(c, each);
             }
         });

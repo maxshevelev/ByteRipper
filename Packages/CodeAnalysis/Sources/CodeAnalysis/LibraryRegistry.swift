@@ -1508,10 +1508,7 @@ extension ContentStore {
                 // its own: its bytes alone say nothing of which.
                 var proposal = offered
                 if proposal.body.isShort {
-                    if let based = proposal.basedOn,
-                       let held = index.entries[based]?.variants.first(where: { $0.body.shape == proposal.body.shape }) {
-                        proposal.body = held.body
-                    } else if let id = shortJoins[proposal.address], var held = index.entries[id] {
+                    if let id = shortJoins[proposal.address], var held = index.entries[id] {
                         // Another function of the same bytes joined it just now.
                         if held.variants.contains(where: { $0.body.key == proposal.body.key }) {
                             became[proposal.address] = id
@@ -1539,6 +1536,9 @@ extension ContentStore {
                         settled[id] = "this publish joins it as a variant of version \(held.version)"
                         changedIndex = true
                         continue
+                    } else if let based = proposal.basedOn,
+                              let held = index.entries[based]?.variants.first(where: { $0.body.shape == proposal.body.shape }) {
+                        proposal.body = held.body
                     } else if isCodeAlone(proposal) {
                         // The code of a mark the facts refute: not that entry's,
                         // and no review of its own to enter with. The refuted mark
