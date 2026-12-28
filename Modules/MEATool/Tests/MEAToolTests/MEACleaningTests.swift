@@ -24,6 +24,15 @@ final class MEACleaningTests: XCTestCase {
                        "End of Manufacturing, the keys, no trial on another PCH, no factory image")
     }
 
+    func testCSME145IsNamedAsUnproven() {
+        func texts(_ platform: Int) -> [String] {
+            MEACleaning.confirmation(.init(major: 14, platform: platform, areas: ["MFS"], writes: []),
+                                     manufacturing: .willNotClose).map { $0.text.text(in: .english) }
+        }
+        XCTAssertTrue(texts(5).contains("CSME 14.5: not compared with a factory image."))
+        XCTAssertFalse(texts(2).contains { $0.contains("not compared") })
+    }
+
     func testWhatWasRebuiltIsSaid() {
         func outcome(_ configuration: MERegionCleaner.Configuration) -> MERegionCleaner.Outcome {
             .init(major: 11, areas: ["MFS"], writes: [], configuration: configuration)

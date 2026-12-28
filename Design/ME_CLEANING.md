@@ -26,7 +26,7 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 | CSME 11 | when file 6 is the manifest's or in the catalogue, and file 7 is there or can be made again (§6) | 97 of 105, 6 more with the same files | 3 of 3 | 9 of 64 |
 | CSME 12 | the same condition | 33 of 46, 11 more with the same files | 2 of 2 | 16 of 36 |
 | CSME 13 | the same condition; **no pair** | 10 of 11, 1 more with the same files | none | 11 of 16 |
-| CSME 14 | the same condition | 45 of 61, 10 more with the same files | 12 of 12 | 27 of 39 |
+| CSME 14 | the same condition; 14.5: the one pair is **of another build** | 45 of 61, 10 more with the same files | 12 of 12 | 27 of 39 |
 | CSME 15 | always, when the bounds of the region are known | 69 of 74 | 15 of 15 | 42 of 44 |
 | CSME 16 | the same | 117 of 122 | 14 of 16 | 52 of 60 |
 | CSME 18 | the same | 12 of 13 | 1 of 1 | 19 of 20 |
@@ -35,8 +35,8 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 
 The last column was counted before files 6 and 7 could be replaced (§6). Of the
 local dumps the cleaning now takes 40 of 40 of CSME 11 (5 before), 19 of 19 of
-12 (10), 12 of 13 of 13 (8) and 17 of 18 of 14 (15). Those taken before come
-out with the same bytes.
+12 (10), 12 of 13 of 13 (8) and 17 of 18 of 14 (15), counted before 14.5 was
+taken. Those taken before come out with the same bytes.
 
 **No cleaned image has yet been booted on a board with another PCH.** The
 argument of §2 says it should work; a bench test is what would show it.
@@ -88,6 +88,7 @@ without it are what a factory tool leaves in a board's dump (§7).
 | Version | Bits cleared (offset: mask) | Checksummed part ends |
 |---|---|---|
 | 12, 14 | 0xC8, 0x158, 0x1E8: 03 | 0x208 |
+| 14.5 (volume of platform 5) | not known | 0x108 |
 | 13 | 0x7C, 0x15C, 0x238: 03 | 0x308 |
 | 15 | 0x69, 0x14D, 0x231: 04; 0x80, 0x1AC, 0x21C: 01; 0x114, 0x200, 0x2E0: 07 | 0x308 |
 | 16 | as 15, and 0x72, 0x236, 0x2F2: 10 | 0x308 |
@@ -97,6 +98,11 @@ without it are what a factory tool leaves in a board's dump (§7).
 From the end of the checksummed part to 0x2000 everything becomes FF, and the
 CRC-16 at +4 is computed again over 0x06 to that end. A `UEP` whose stored CRC
 does not end there is another layout, and is refused.
+
+On 14.5 the table is shorter and no dump with a changed one is at hand. `UEP`
+stays as it is when its checksum ends at 0x108 and everything behind is FF, as in
+the vendor's image; otherwise the region is refused. Bits a factory tool left
+behind under a valid checksum would not be seen.
 
 The bits were read from the pairs and checked across all images: clear in the
 clean ones, set in the used. For 13 there is no pair, so its rule rests on 8
@@ -212,6 +218,12 @@ The CSME 18 pair (ASUS GU605CW against the vendor's image) is identical over the
 whole region. The CSME 19 pair has the same settings and another build, so only
 its data areas can be compared; they are identical.
 
+**CSME 14.5** rests on one board, the Lenovo V50a-22IMB (Compal LA-J771P). The
+vendor's region (14.5.45.1763, in the BIOS update `m36jt32usa`) comes back byte for
+byte from the round trip. The used dump (14.5.12.1111), cleaned, has the same
+`PSVN`, `IVBP`, `FLOG`, `UTOK` and `UEP` as that region, and its own files 6 and 7
+unchanged; the two builds differ in those files, so `MFS` cannot be compared whole.
+
 Every cleaned dump reads as clean when it is cleaned again.
 
 ## 6. When it must be refused, and what it does not cure
@@ -281,7 +293,8 @@ new file 6's. A value the OEM had changed goes over; one equal to the old file
 6's default becomes the new default; a record the old file did not have takes
 the new default. `cfg_rules` (number 0x090100 on 13
 and 14) is judged setting by setting, by the number each carries: 999 is a place
-not in use, and which are differs between builds. All 80 images of 13 and 14 with
+not in use, and which are differs between builds. The stock regions of 14.5
+have the same number and form. All 80 images of 13 and 14 with
 a file 7 have it changed by the OEM. An OEM may change the access to a rule as
 well as its value (rule 7, 4 of 43 dumps). A value that does not read is a
 refusal. A setting the OEM had changed and the new file 6 does not have is
@@ -295,7 +308,7 @@ value was the old default.
 - an area to be written, or a CSME 11 mark, lies outside the ME region or over
   another partition, the table or another such area;
 - `EFS` is missing on 15 and later;
-- `UEP` has another size or no tag;
+- `UEP` has another size or no tag, or on 14.5 is not as the factory left it (§3);
 - the bytes hold a BIOS and no descriptor says where the ME region ends.
   17 images at hand are refused for this: they have no descriptor at the start,
   and many of them are named as the chip of an HP board's embedded controller.
@@ -340,8 +353,10 @@ An inference from the dumps, not a documented reason:
 one of 18 and 19. In `UEP` the checksummed part ends at 0x108, and 0x28 (40) and
 0x2C (01) are seen set. Needed: a used and a factory dump of one board.
 
-**Variants of 13 and 14.** A CSME 14 volume of platform 5 (Compal LA-J771P) and
-the `UEP` of the ThinkPad NM-C501 (13.30): one image each.
+**CSME 13.30.** The `UEP` of the ThinkPad X1 Fold (NM-C501): one used image.
+Needed: a clean region of 13.30.
+
+**A changed `UEP` of 14.5** (§3). Needed: a used dump that has one.
 
 **ME 7–10, TXE.** The data is in `EFFS`. A clean `EFFS` is not empty: it holds
 3,000–32,000 bytes of settings, mixed with the engine's own in a used dump. `FOVD`,

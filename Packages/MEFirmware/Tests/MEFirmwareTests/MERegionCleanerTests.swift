@@ -20,6 +20,11 @@ final class MERegionCleanerTests: XCTestCase {
         18: ([(0x56, 0x20), (0x58, 1), (0x9C, 1)], 0x208),
     ]
 
+    /// CSME 14.5 has a shorter table, whose bits are not known.
+    private static func uepRule(major: Int, platform: Int) -> (bits: [(Int, UInt8)], end: Int)? {
+        major == 14 && platform == 5 ? ([], 0x108) : uepRules[major]
+    }
+
     private func volume(major: Int, platform: Int, files: [(index: Int, content: [UInt8])]) throws -> Data {
         let model = MFSVolumeInfo(
             pageSize: 0x2000, systemPageCount: 1, dataPageCount: 10, volumeSignatureValid: true,
@@ -44,7 +49,7 @@ final class MERegionCleanerTests: XCTestCase {
         if let named { out.replaceSubrange(0x2200..<0x2220, with: Digest.sha256(Data(named))) }
         out.replaceSubrange(Self.mfs..<(Self.mfs + Self.mfsSize), with: try volume(
             major: major, platform: platform, files: files ?? [(6, Self.intel), (7, Self.oem)]))
-        if let rule = Self.uepRules[major] {
+        if let rule = Self.uepRule(major: major, platform: platform) {
             out.replaceSubrange(Self.uep..<(Self.uep + 4), with: Data("$UEP".utf8))
             for at in (Self.uep + 6)..<(Self.uep + rule.end) { out[at] = 0 }
             sealUEP(&out, end: rule.end)
@@ -68,10 +73,10 @@ final class MERegionCleanerTests: XCTestCase {
         for area in [Self.flog, Self.ivbp, Self.psvn] {
             for at in area..<(area + 0x40) { out[at] = UInt8(at & 0x7F) }
         }
-        if let rule = Self.uepRules[major] {
+        if let rule = Self.uepRule(major: major, platform: platform) {
             for (offset, mask) in rule.bits { out[Self.uep + offset] |= mask }
             sealUEP(&out, end: rule.end)
-            for at in (Self.uep + 0x1000)..<(Self.uep + 0x1100) { out[at] = 0x33 }
+            if !rule.bits.isEmpty { for at in (Self.uep + 0x1000)..<(Self.uep + 0x1100) { out[at] = 0x33 } }
         }
         return out
     }
@@ -100,6 +105,30 @@ final class MERegionCleanerTests: XCTestCase {
                            "CSME \(major)")
             XCTAssertEqual(outcome.isUnproven, major == 13)
         }
+    }
+
+    /// CSME 14.5: `UEP` stays as the factory left it, and a changed one is refused.
+    func testCSME145IsCleanedWhileItsUEPIsTheFactorys() throws {
+        let factory = try factory(major: 14, platform: 5)
+        XCTAssertTrue(MERegionCleaner.isClean(factory))
+        let used = try used(factory, major: 14, platform: 5)
+        let outcome = try MERegionCleaner.clean(used, fileTable: nil)
+        XCTAssertEqual(outcome.areas, ["MFS", "FLOG", "IVBP", "PSVN"])
+        XCTAssertTrue(outcome.isUnproven)
+        XCTAssertEqual(outcome.version, "14.5")
+        XCTAssertEqual(applied(outcome, to: used), factory)
+
+        for region in [used, factory] {
+            for at in [0x40, 0x108, 0xFFF, 0x1000, 0x1FFF] {  // under the checksum, and behind the table
+                var changed = region
+                changed[Self.uep + at] ^= 1
+                XCTAssertFalse(MERegionCleaner.isClean(changed), "\(at)")
+                XCTAssertEqual(refusal(changed), .changedUEP, "\(at)")
+            }
+        }
+        var erased = used
+        for at in Self.uep..<(Self.uep + 0x2000) { erased[at] = 0xFF }
+        XCTAssertNil(refusal(erased))
     }
 
     func testTheMarksBeforePSVNAreErasedOn11() throws {
@@ -344,8 +373,8 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(refusal(Data(repeating: 0xFF, count: 0x4000)), .noFileSystem)
         let later = try factory(major: 20, platform: 0x12)
         XCTAssertEqual(refusal(try used(later, major: 20, platform: 0x12)), .unsupported(major: 20))
-        let variant = try factory(major: 14, platform: 5)
-        XCTAssertEqual(refusal(try used(variant, major: 14, platform: 5)), .unknownVariant(major: 14))
+        let variant = try factory(major: 14, platform: 6)
+        XCTAssertEqual(refusal(try used(variant, major: 14, platform: 6)), .unknownVariant(major: 14))
         // UEP laid out otherwise: its checksum does not end where the rule says.
         var region = try used(try factory(major: 14, platform: 2), major: 14, platform: 2)
         region[Self.uep + 0x100] ^= 0x10

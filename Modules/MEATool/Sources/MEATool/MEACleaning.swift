@@ -132,7 +132,7 @@ public enum MEACleaning {
         lines.append(Line(text: L("A cleaned region has not been tested on a board with another PCH. Keep the original dump."),
                           isWarning: true))
         if outcome.isUnproven {
-            lines.append(Line(text: L("CSME %1$@: not compared with a factory image.", String(outcome.major)),
+            lines.append(Line(text: L("CSME %1$@: not compared with a factory image.", outcome.version),
                               isWarning: true))
         }
         return lines
@@ -161,6 +161,8 @@ public enum MEACleaning {
         case .unknownVariant(let major):
             return L("This variant of CSME %1$@ is laid out differently from those the cleaning is known for.",
                      String(major))
+        case .changedUEP:
+            return L("The UEP partition is not as the factory left it. For CSME 14.5 it is not known what a board writes there.")
         case .alreadyClean:
             return L("The region is already clean: it holds no data of a board.")
         case .damagedFileSystem:

@@ -23,12 +23,20 @@ public enum MERegionCleaner {
         /// The changed bytes only, ascending and apart from each other.
         public let writes: [Write]
         /// No clean image of the same build was at hand to compare with (§1).
-        public var isUnproven: Bool { major == 13 || major == 19 }
+        public var isUnproven: Bool { major == 13 || major == 19 || isShortTable }
         /// What became of files 6 and 7 of CSME 11 to 14 (§6).
         public let configuration: Configuration
+        /// The platform the MFS volume names.
+        public let platform: Int?
 
-        public init(major: Int, areas: [String], writes: [Write], configuration: Configuration = .init()) {
+        /// The version as a reader knows it: 14.5 is a variant of its own.
+        public var version: String { isShortTable ? "14.5" : String(major) }
+        private var isShortTable: Bool { major == 14 && platform == 5 }
+
+        public init(major: Int, platform: Int? = nil, areas: [String], writes: [Write],
+                    configuration: Configuration = .init()) {
             self.major = major
+            self.platform = platform
             self.areas = areas
             self.writes = writes
             self.configuration = configuration
@@ -83,6 +91,9 @@ public enum MERegionCleaner {
         case unsupported(major: Int?)
         /// A generation that is worked out, in a variant that is not.
         case unknownVariant(major: Int)
+        /// `UEP` of CSME 14.5 is not as the factory left it, and what a platform
+        /// writes there is not known (§3).
+        case changedUEP
         /// The region holds no state of a platform: nothing to clean.
         case alreadyClean
         /// A file to be carried over cannot be read whole.
@@ -164,7 +175,7 @@ public enum MERegionCleaner {
             case "IVBP", "FLOG", "PSVN", "FDCR":
                 erase(&image, range)
             case "UEP":
-                try resetUEP(&image, partition, major: major)
+                try resetUEP(&image, partition, major: major, platform: platform)
             default:
                 break
             }
@@ -195,7 +206,7 @@ public enum MERegionCleaner {
                     && $0.offset + $0.bytes.count > partition.offset
             }
         }.map(\.name)
-        return Outcome(major: major, areas: areas, writes: writes, configuration: configuration)
+        return Outcome(major: major, platform: platform, areas: areas, writes: writes, configuration: configuration)
     }
 
     /// Whether `region` holds no state of a platform. False as well for one
@@ -210,7 +221,8 @@ public enum MERegionCleaner {
     }
 
     /// Whether `region` holds state of a platform and could be read as such: no
-    /// claim about one that cannot be judged.
+    /// claim about one that cannot be judged, but for a `UEP` of CSME 14.5 that
+    /// is not the factory's: that counts as state.
     static func isUsed(_ region: Data) -> Bool { (try? examine(region)) != nil }
 
     /// A region a platform has run on, of a kind the cleaning is known for.
@@ -300,7 +312,7 @@ public enum MERegionCleaner {
 
     /// The versions worked out, and the platforms their volumes name.
     private static let platforms: [Int: Set<Int>] = [
-        11: [0x00], 12: [0x00], 13: [0x01, 0x11], 14: [0x02], 15: [0x04], 16: [0x10], 18: [0x12], 19: [0x12],
+        11: [0x00], 12: [0x00], 13: [0x01, 0x11], 14: [0x02, 0x05], 15: [0x04], 16: [0x10], 18: [0x12], 19: [0x12],
     ]
 
     /// The partitions, the MFS volume among them, the table's own bytes, and the
@@ -375,7 +387,10 @@ public enum MERegionCleaner {
                 return efs.revision != 1 || efs.dataPageOrder.enumerated().contains { $0.offset != Int($0.element) }
             case "UEP":
                 // Factory tools may erase the second half and leave the bits (§7).
-                if hasPlatformBits(bytes, partition, major: major) { return true }
+                if let rule = uepRule(major: major, platform: volume.ftblPlatform), rule.bits.isEmpty {
+                    return !isFactoryUEP(bytes, partition, end: rule.end)
+                }
+                if hasPlatformBits(bytes, partition, major: major, platform: volume.ftblPlatform) { return true }
                 range = min(range.lowerBound + 0x1000, range.upperBound)..<range.upperBound
             default: return false
             }
@@ -390,19 +405,20 @@ public enum MERegionCleaner {
     }
 
     /// What a platform sets in the first half of `UEP`: the bits to clear and
-    /// where the checksummed part ends (§3).
+    /// where the checksummed part ends (§3). No bits: which ones is not known.
     private struct UEPRule {
         let bits: [(offset: Int, mask: UInt8)]
         let end: Int
     }
 
-    private static func uepRule(major: Int) -> UEPRule? {
+    private static func uepRule(major: Int, platform: Int) -> UEPRule? {
         func at(_ offsets: [Int], _ mask: UInt8) -> [(offset: Int, mask: UInt8)] {
             offsets.map { ($0, mask) }
         }
         let shared = at([0x69, 0x14D, 0x231], 0x04) + at([0x80, 0x1AC, 0x21C], 0x01)
             + at([0x114, 0x200, 0x2E0], 0x07)
         switch major {
+        case 14 where platform == 5: return UEPRule(bits: [], end: 0x108)
         case 12, 14: return UEPRule(bits: at([0xC8, 0x158, 0x1E8], 0x03), end: 0x208)
         case 13: return UEPRule(bits: at([0x7C, 0x15C, 0x238], 0x03), end: 0x308)
         case 15: return UEPRule(bits: shared, end: 0x308)
@@ -415,22 +431,38 @@ public enum MERegionCleaner {
 
     /// Whether the first half carries a platform's bits. Under a wrong checksum
     /// they count as well, and cleaning refuses; another layout of CSME 13 does not.
-    private static func hasPlatformBits(_ bytes: [UInt8], _ partition: FPTParser.Partition, major: Int) -> Bool {
+    private static func hasPlatformBits(_ bytes: [UInt8], _ partition: FPTParser.Partition,
+                                        major: Int, platform: Int) -> Bool {
         let base = partition.offset
-        guard let rule = uepRule(major: major), partition.size == 0x2000,
+        guard let rule = uepRule(major: major, platform: platform), partition.size == 0x2000,
               bytes[base..<(base + 4)].elementsEqual("$UEP".utf8),
               major != 13 || rule.bits.allSatisfy({ bytes[base + $0.offset] & ~$0.mask == 0 })
         else { return false }
         return rule.bits.contains { bytes[base + $0.offset] & $0.mask != 0 }
     }
 
+    /// Whether a `UEP` whose bits are not known is as the factory left it: empty,
+    /// or a table that ends at `end` under its checksum and nothing behind it.
+    private static func isFactoryUEP(_ bytes: [UInt8], _ partition: FPTParser.Partition, end: Int) -> Bool {
+        let base = partition.offset, range = extent(partition)
+        if !bytes[range].contains(where: { $0 != 0xFF }) { return true }
+        return partition.size == 0x2000 && bytes[base..<(base + 4)].elementsEqual("$UEP".utf8)
+            && !bytes[(base + end)..<range.upperBound].contains { $0 != 0xFF }
+            && MFSBuilder.crc16(bytes[(base + 6)..<(base + end)]) == UInt16(bytes[base + 4]) | UInt16(bytes[base + 5]) << 8
+    }
+
     /// The platform's bits cleared and its second half erased (§3).
-    private static func resetUEP(_ image: inout [UInt8], _ partition: FPTParser.Partition, major: Int) throws {
+    private static func resetUEP(_ image: inout [UInt8], _ partition: FPTParser.Partition,
+                                 major: Int, platform: Int) throws {
         let base = partition.offset
         guard image[extent(partition)].contains(where: { $0 != 0xFF }) else { return }
-        guard let rule = uepRule(major: major), partition.size == 0x2000,
+        guard let rule = uepRule(major: major, platform: platform), partition.size == 0x2000,
               image[base..<(base + 4)].elementsEqual("$UEP".utf8)
         else { throw Refusal.unknownVariant(major: major) }
+        if rule.bits.isEmpty {
+            guard isFactoryUEP(image, partition, end: rule.end) else { throw Refusal.changedUEP }
+            return
+        }
         // Never written and without a platform's bits: the factory's.
         guard image[(base + 0x1000)..<(base + 0x2000)].contains(where: { $0 != 0xFF })
                 || rule.bits.contains(where: { image[base + $0.offset] & $0.mask != 0 }) else { return }
