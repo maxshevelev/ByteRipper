@@ -55,17 +55,19 @@ public struct CASService: Sendable {
     /// `cas.read` for what only reads, `admin` for what writes the store past
     /// a publish and for what reads all of it (`verify`, `export`).
     ///
-    /// Without `moduleBytes` a module's own image is not given: the store keeps
-    /// it as an object under the module's hash, which every list names, and a
-    /// request for it is answered as for an object the store does not have.
-    public func routes(moduleBytes: Bool = true) -> HTTPRouter {
+    /// `outside` is the public entrance's: a module's own image is not given
+    /// (the store keeps it under the hash that names the module, and a request
+    /// for it is answered as for an object the store does not have), and the
+    /// lists name nobody (`WithoutNames`).
+    public func routes(outside: Bool = false) -> HTTPRouter {
         var router = HTTPRouter()
         let prefix = ServedStoreProtocol.prefix
         let store = self.store
         let feed = self.feed
         let maxWait = self.maxWait
         let wholeStore = self.wholeStore
-        let lists = self.lists
+        // Lists of its own, since they are not the same.
+        let lists = outside ? ReadyLists() : self.lists
         let heartbeatInterval = self.heartbeatInterval
 
         router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { request in
@@ -76,13 +78,13 @@ public struct CASService: Sendable {
         router.add("GET", "\(prefix)/objects/:sha", access: .rights([.casRead])) { request in
             let digest = try Self.digest(request.parameters["sha"])
             return .bytes(try Self.answer {
-                try moduleBytes ? store.object(digest) : Self.objectButNoImage(digest, in: store)
+                try outside ? Self.objectButNoImage(digest, in: store) : store.object(digest)
             })
         }
         router.add("GET", "\(prefix)/objects/:sha/root", access: .rights([.casRead])) { request in
             let digest = try Self.digest(request.parameters["sha"])
             // Only an object the store cut has a root, and an image is not one.
-            guard moduleBytes || !store.isModule(digest) else {
+            guard !outside || !store.isModule(digest) else {
                 throw HTTPError(.notFound, "object \(digest.hex) is not cut")
             }
             // The root's own file for a client that takes gzip, as URLSession
@@ -106,7 +108,7 @@ public struct CASService: Sendable {
             let module = try Self.digest(request.query["module"])
             // Looked up in what the module itself has: whether a store's
             // conflicts name it is a walk of the whole store.
-            if !moduleBytes {
+            if outside {
                 let served = store.served(module)
                 guard served.manifests.contains(where: { $0.artifact.sha256 == artifact })
                         || served.history?.revisions.contains(where: { $0.artifact == artifact }) == true else {
@@ -118,7 +120,7 @@ public struct CASService: Sendable {
         }
         // At the public entrance no body is larger than its 1024 names, and the
         // answer has a bound: the largest in use, on 2026-12-28, was 3 MB.
-        router.add("POST", "\(prefix)/objects/parts", maxBodyBytes: moduleBytes ? nil : 128 << 10,
+        router.add("POST", "\(prefix)/objects/parts", maxBodyBytes: outside ? 128 << 10 : nil,
                    access: .rights([.casRead])) { request in
             let names = try request.json(ServedStoreProtocol.Parts.self)
             guard names.sha256.count <= ServedStoreProtocol.Parts.limit else {
@@ -128,11 +130,11 @@ public struct CASService: Sendable {
             for name in names.sha256 {
                 var file = Data()
                 do {
-                    file = try moduleBytes ? store.gzippedObject(name) : Self.gzippedButNoImage(name, in: store)
+                    file = try outside ? Self.gzippedButNoImage(name, in: store) : store.gzippedObject(name)
                 } catch CodeAnalysisError.objectMissing {
                     // Stays empty: the client knows what it lacks.
                 }
-                guard moduleBytes || answer.count + file.count <= Self.publicParts else {
+                guard !outside || answer.count + file.count <= Self.publicParts else {
                     throw HTTPError(.payloadTooLarge, "these objects are more than \(Self.publicParts >> 20) MB: ask for fewer at once")
                 }
                 answer.append(Data(name.hex.utf8))
@@ -166,14 +168,16 @@ public struct CASService: Sendable {
                 // it can be read. A write may not have been scanned yet: kept
                 // only when it is what the feed saw.
                 if !unread.isEmpty { Task { await feed.missed(unread) } }
-                return .init(data: try Self.encoded(ServedStoreProtocol.Modules(modules: modules)),
+                let told = outside ? modules.map(\.withoutNames) : modules
+                return .init(data: try Self.encoded(ServedStoreProtocol.Modules(modules: told)),
                              kept: unread.isEmpty && store.fingerprints(of: modules) == seen.fingerprints)
             }
         }
         router.add("GET", "\(prefix)/analyses/:module", access: .rights([.casRead])) { request in
             let module = try Self.digest(request.parameters["module"])
             // An empty module is one that is not there: a mirror deletes its copy.
-            return .json(try Self.answer { try store.servedWhole(module) })
+            let served = try Self.answer { try store.servedWhole(module) }
+            return .json(outside ? served.withoutNames : served)
         }
         router.add("POST", "\(prefix)/analyses", access: .rights([.admin])) { request in
             let put = try request.json(ServedStoreProtocol.PutAnalysis.self)
@@ -193,7 +197,7 @@ public struct CASService: Sendable {
             guard let history = try Self.answer({ try store.reviewHistory(module: module) }) else {
                 throw HTTPError(.notFound, "no review history for \(module.hex)")
             }
-            return .json(history)
+            return .json(outside ? history.withoutNames : history)
         }
         router.add("POST", "\(prefix)/reviews/:module", access: .rights([.admin])) { request in
             let module = try Self.digest(request.parameters["module"])
@@ -212,7 +216,8 @@ public struct CASService: Sendable {
         // in its own process; nothing reaches it from outside.
         router.add("GET", "\(prefix)/guids", access: .rights([.casRead])) { request in
             try await lists.answer(request, .guids, version: ReadyLists.stamp(store.guidsURL.appendingPathComponent("registry.json"))) {
-                .init(data: try Self.encoded(try Self.answer { try store.guidRegistry() }))
+                let registry = try Self.answer { try store.guidRegistry() }
+                return .init(data: try Self.encoded(outside ? registry.withoutNames : registry))
             }
         }
 
@@ -227,14 +232,16 @@ public struct CASService: Sendable {
             guard ECRegisterChip.named(chip) != nil else {
                 throw HTTPError(.notFound, "no register registry for chip \(chip)")
             }
-            return .json(try Self.answer { try store.registerFile(chip) })
+            let file = try Self.answer { try store.registerFile(chip) }
+            return .json(outside ? file.withoutNames : file)
         }
 
         // The library registry (`Design/LIBRARY_REGISTRY_PLAN.md`): its index,
         // one entry's history, and a publish's offer.
         router.add("GET", "\(prefix)/library", access: .rights([.casRead])) { request in
             try await lists.answer(request, .library, version: ReadyLists.stamp(store.libraryURL.appendingPathComponent("index.json"))) {
-                .init(data: try Self.encoded(try Self.answer { try store.libraryIndex() }))
+                let index = try Self.answer { try store.libraryIndex() }
+                return .init(data: try Self.encoded(outside ? index.withoutNames : index))
             }
         }
         router.add("GET", "\(prefix)/library/history/:id", access: .rights([.casRead])) { request in
@@ -242,7 +249,7 @@ public struct CASService: Sendable {
             guard let history = try Self.answer({ try store.libraryHistory(id: id) }) else {
                 throw HTTPError(.notFound, "no library entry \(id)")
             }
-            return .json(history)
+            return .json(outside ? history.withoutNames : history)
         }
         router.add("GET", "\(prefix)/conflicts", access: .rights([.casRead])) { _ in .json(store.conflicts()) }
 

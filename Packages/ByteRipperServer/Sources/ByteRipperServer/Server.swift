@@ -284,7 +284,7 @@ public final class Server {
                 }
                 let http = PublicEntrance.server(
                     socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens,
-                                                                       book: book, site: site),
+                                                                       book: book, site: site, log: log),
                     tokens: tokens, book: book, site: site, log: log)
                 try await http.start()
                 servers.append(http)

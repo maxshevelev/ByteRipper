@@ -65,8 +65,9 @@ enum PublicEntrance {
     /// `all` is what the server serves inside; the store's routes are made anew,
     /// without the modules' own images, and a report's with its limit.
     static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore,
-                       book: EntranceBook, site: Site? = nil) throws -> HTTPRouter {
-        var router = cas.routes(moduleBytes: false)
+                       book: EntranceBook, site: Site? = nil,
+                       log: @escaping @Sendable (String) -> Void = { _ in }) throws -> HTTPRouter {
+        var router = cas.routes(outside: true)
         if let host {
             router.add("POST", "\(GhidraRoutes.prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
                 guard let account = request.principal?.account else {
@@ -83,7 +84,19 @@ enum PublicEntrance {
         }
         router.merge(all)
         site?.add(to: &router)
-        return try router.only(routes + (site == nil ? [] : Site.routes))
+        let ghidra = GhidraRoutes.prefix
+        return try router.only(routes + (site == nil ? [] : Site.routes)).through { route, request, handler in
+            try await OutsideWords.guarded(request, log: { log("public \($0)") }) { request in
+                var response = try await handler(request)
+                if route.pattern == "\(ghidra)/catalog" {
+                    response.body = try OutsideWords.catalogue(response.body)
+                } else if route.pattern.hasPrefix("\(ghidra)/issues/") {
+                    let words = try OutsideWords(for: request.principal?.account, in: tokens)
+                    response.body = try words.reports(response.body, own: GhidraRoutes.holder(request))
+                }
+                return response
+            }
+        }
     }
 
     /// The site of the accounts in `authorizer`, at `origin`.
@@ -95,17 +108,18 @@ enum PublicEntrance {
                         usage: { .object(try Console.usage(of: $0, in: book, tokens: tokens)) },
                         issues: { account in
                             let own = try await host?.issues?.list(of: Console.holders(of: account, in: tokens)) ?? []
-                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.issue($0, texts: false) }, all: own.count)
+                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.issue($0, texts: false, nil) }, all: own.count)
                         }, issue: { account, id in
-                            try await host?.issues?.list(of: Console.holders(of: account, in: tokens)).first { $0.id == id }
-                                .map { SiteRecords.issue($0, texts: true) }
+                            let words = try OutsideWords(for: account, in: tokens)
+                            return try await host?.issues?.list(of: Console.holders(of: account, in: tokens)).first { $0.id == id }
+                                .map { SiteRecords.issue($0, texts: true, words) }
                         }, tickets: { account in
                             let holders = try Console.holders(of: account, in: tokens), own = await host?.tickets?.list(of: holders) ?? []
-                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.ticket($0, of: holders, texts: false) }, all: own.count)
+                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.ticket($0, of: holders, texts: false, nil) }, all: own.count)
                         }, ticket: { account, module in
-                            let holders = try Console.holders(of: account, in: tokens)
+                            let holders = try Console.holders(of: account, in: tokens), words = try OutsideWords(for: account, in: tokens)
                             return await host?.tickets?.list(of: holders).first { $0.module == module }
-                                .map { SiteRecords.ticket($0, of: holders, texts: true) }
+                                .map { SiteRecords.ticket($0, of: holders, texts: true, words) }
                         }),
                     origin: origin, sender: { client(of: $0).map(EntranceLimits.sender) }, log: { log("public \($0)") })
     }

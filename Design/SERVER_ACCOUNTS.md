@@ -376,6 +376,20 @@ reaches the part of the site that is about them.
   read all of the day comes there to see it. No answer of the site is over 1 MB:
   lists hold the newest 50 without their texts, and one record is asked for by
   its name.
+- **Names and paths.** What leaves there names no other person and no file
+  somebody had. The store's lists go without who wrote a thing and which file it
+  was read from (`WithoutNames`), the caller's own name too: nobody publishes
+  there, and one list serves everybody. The catalogue goes without the
+  administrators' notes, quotes and file names. Who answers a report is "the
+  maintainer". A refusal that is the server's fault says only that it cannot
+  answer now, with the rest in the log, and no answer holds a path of the
+  server. Paths go from the registries' notes and reasons too. The store's
+  objects are given as they are, since an object's name is its hash. A new
+  revision does not take back what an older one says: the history names the
+  older one, and its objects can be read.
+- **Who answers names nobody.** An answer to a report and a remark on a ticket
+  hold no name of a person and no path. Tokens' names and paths are taken out of
+  them at the public entrance; a person's name written as text is not found.
 - The public card (§8), once built, is served at the public entrance.
 - A module's own bytes are not given at the public entrance, whatever the
   account's level: a person reads the analysis beside a dump of their own (the

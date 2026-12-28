@@ -72,6 +72,18 @@ public struct HTTPRouter: Sendable {
         routes += other.routes
     }
 
+    /// The same routes, each answered through `around`, which is
+    /// told the route's own method and pattern: a path is written in many ways.
+    public func through(_ around: @escaping @Sendable (_ route: (method: String, pattern: String), HTTPRequest, Handler) async throws -> HTTPResponse) -> HTTPRouter {
+        var router = HTTPRouter()
+        router.routes = routes.map { route in
+            let name = (method: route.method, pattern: "/" + route.pattern.joined(separator: "/"))
+            return Route(method: route.method, pattern: route.pattern, maxBodyBytes: route.maxBodyBytes, access: route.access,
+                  handler: { try await around(name, $0, route.handler) })
+        }
+        return router
+    }
+
     public func handle(_ request: HTTPRequest) async -> HTTPResponse {
         let segments = request.segments
         var pathMatched = false

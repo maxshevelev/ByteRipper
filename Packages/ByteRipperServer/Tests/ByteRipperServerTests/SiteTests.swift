@@ -303,6 +303,7 @@ final class SiteTests: XCTestCase {
         var last = ""
         for _ in 0..<60 { last = try await issues.report(.init(tool: "t", arguments: long, answer: long, expected: long, note: long), by: hers).id }
         let others = try await issues.report(.init(tool: "t", expected: "his words"), by: his).id
+        _ = try await issues.setStatus(last, .awaitingConfirmation, by: "root", note: "\(his) saw it in /data/support/server.db")
         let cookie = await enter("ada")
         let list = await call("GET", "/site/v1/issues", cookie: cookie)
         XCTAssertEqual([(list.json["rows"] as? [Any])?.count, list.json["all"] as? Int], [50, 60])
@@ -315,7 +316,7 @@ final class SiteTests: XCTestCase {
 
         let module = String(repeating: "a", count: 64), his2 = String(repeating: "b", count: 64)
         for index in 0..<30 {
-            _ = try await tickets.add(.init(severity: .wrong, text: "\(index) " + long), module: module, name: "M", reviewer: nil,
+            _ = try await tickets.add(.init(severity: .wrong, text: "\(index) " + (index == 29 ? "" : "\(his) /data/support/server.db ") + long), module: module, name: "M", reviewer: nil,
                                       by: .init(author: index == 29 ? "Ada's agent" : "Bob's agent", holder: index == 29 ? hers : his))
         }
         _ = try await tickets.add(.init(severity: .wrong, text: "x"), module: his2, name: nil, reviewer: nil, by: .init(author: "Bob's agent", holder: his))
@@ -328,7 +329,7 @@ final class SiteTests: XCTestCase {
         XCTAssertGreaterThan(shown.count, 5)
         XCTAssertEqual(shown.last?["own"] as? Bool, true)
         XCTAssertTrue((shown.last?["text"] as? String)?.hasPrefix("29 ") ?? false)
-        for text in [list, one, board, ticket].map(\.text) { XCTAssertFalse(text.contains("agent") || text.contains("bob") || text.contains("token ")) }
+        for text in [list, one, board, ticket].map(\.text) { XCTAssertFalse(text.contains("agent") || text.contains("bob") || text.contains("token ") || text.contains("/data")) }
         let hidden = await call("GET", "/site/v1/tickets/\(his2)", cookie: cookie)
         XCTAssertEqual(hidden.code, 404)
     }
