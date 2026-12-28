@@ -2525,6 +2525,7 @@
 "A cleaned region has not been tested on a board with another PCH. Keep the original dump." = "Eine bereinigte Region wurde nicht auf einer Platine mit anderem PCH erprobt. Bewahren Sie den ursprünglichen Dump auf.";
 "The region is already clean: it holds no data of a board." = "Die Region ist bereits im Werkszustand: Sie enthält keine Daten einer Platine.";
 "The MFS file system is damaged: the configuration files cannot be read whole. Use a clean ME region of the same version." = "Das MFS-Dateisystem ist beschädigt: Die Konfigurationsdateien sind nicht vollständig lesbar. Verwenden Sie eine saubere ME-Region derselben Version.";
+"Intel's default settings (intel.cfg) are from another version of the ME. The likely cause is a BIOS or ME update." = "Die Standardeinstellungen von Intel (intel.cfg) stammen aus einer anderen ME-Version. Wahrscheinliche Ursache ist ein BIOS- oder ME-Update.";
 "The Intel column shows Intel's defaults." = "Die Spalte Intel zeigt die Standardwerte von Intel.";
 "This dump has no readable OEM settings (fitc.cfg)." = "Dieser Dump enthält keine lesbaren OEM-Einstellungen (fitc.cfg).";
 "encrypted" = "verschlüsselt";

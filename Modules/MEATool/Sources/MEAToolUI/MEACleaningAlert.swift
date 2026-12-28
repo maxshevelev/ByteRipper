@@ -157,9 +157,10 @@ import MEATool
         return label
     }
 
-    private static func symbol(_ name: String, _ color: NSColor) -> NSImageView {
+    static func symbol(_ name: String, _ color: NSColor) -> NSImageView {
         let image = NSImageView()
-        image.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        image.image = NSImage(systemSymbolName: name,
+                              accessibilityDescription: name == "exclamationmark.triangle" ? L("Warning") : nil)
         image.contentTintColor = color
         return image
     }

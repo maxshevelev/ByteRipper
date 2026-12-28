@@ -1316,12 +1316,16 @@ public actor MEFirmwareAnalyzer {
         // defaults. CSME 13.30 keeps no files 6 and 7; the one image of it at
         // hand has the OEM Configuration partition.
         var isOEMConfigurationMissing: Bool?
+        var isIntelConfigurationForeign: Bool?
         if identity.family == .csme, (11...14).contains(identity.major), let volume = mfsVolume,
            mfsInfo != nil {
             let hasFile7 = isFile7Whole
                 && (volume.configurations.contains { $0.owningFile == 7 && !$0.records.isEmpty }
                     || (volume.configurationsByID ?? []).contains { $0.owningFile == 7 && !$0.records.isEmpty })
             isOEMConfigurationMissing = !hasFile7 && (oemConfiguration?.recordsByID ?? []).isEmpty
+            if let intel = mfsInfo?.files.first(where: { $0.index == 6 }), intel.intact, !intel.content.isEmpty {
+                isIntelConfigurationForeign = IntelConfigurations.isForeign([UInt8](intel.content), in: region)
+            }
         }
         // Where the live file system does not carry the pin file — an empty
         // copy, or an image never through its first boot — the build's own copy
@@ -1631,6 +1635,7 @@ public actor MEFirmwareAnalyzer {
             platformFamily: platformFamily,
             configuration: configuration.isEmpty ? nil : configuration,
             isOEMConfigurationMissing: isOEMConfigurationMissing,
+            isIntelConfigurationForeign: isIntelConfigurationForeign,
             gpioPins: gpioReadings,
             bootGuardProfile: bootGuardProfile,
             uepSettings: uepReadings,

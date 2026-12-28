@@ -95,6 +95,16 @@ public enum IntelConfigurations {
         manifest(in: data, bounds).map { isNamed(file, by: $0) } ?? false
     }
 
+    /// Whether `file` is the file 6 of another build than the firmware in
+    /// `region`. Nil where the firmware's manifest is not found, or cannot be
+    /// told from one of an update in a BIOS around it.
+    static func isForeign(_ file: [UInt8], in region: Data) -> Bool? {
+        let region = Data(region)
+        guard FlashDescriptor.meRegion(in: region) != nil || !MERegionCleaner.holdsBIOS([UInt8](region))
+        else { return nil }
+        return manifest(in: region, meRegion(of: region)).map { !isNamed(file, by: $0) }
+    }
+
     /// The ME region where a descriptor names it: a BIOS can hold an update of
     /// another build, with an `FTPR` of its own.
     private static func meRegion(of data: Data) -> Range<Int> {

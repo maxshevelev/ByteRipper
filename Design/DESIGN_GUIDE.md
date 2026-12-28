@@ -226,6 +226,10 @@ The C (`CodeTextView`) and the ASM listing (`CodeListingTableView`,
   when that amount is known.
 - Say what is being done: **Loading** while data comes from the server,
   **Reading** while this Mac works on what it already has.
+- A warning about what a panel shows stands above it as a yellow plate with the
+  warning triangle: `ToolNoticeBanner` (`Packages/ToolModuleKit`). Several
+  warnings are a list in one plate. In a dialog a warning is a line with the
+  same triangle in `systemOrange`.
 - A failure leaves what was on screen in place and says why in secondary or
   `SemanticColors.bad` text next to the place it concerns, until the next
   choice.

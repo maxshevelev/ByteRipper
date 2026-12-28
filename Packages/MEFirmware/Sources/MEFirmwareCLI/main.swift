@@ -292,6 +292,7 @@ struct MEFirmwareCLI {
             print("live record:   \(name) = \(value)")
         }
         // The configuration tab's own content, file by file.
+        if result.isIntelConfigurationForeign == true { print("configuration: file 6 of another build") }
         if result.isOEMConfigurationMissing == true { print("configuration: no OEM settings, FITC = Intel's defaults") }
         let configurationMap = MEConfigurationMap.forME(major: result.version.major,
                                                         family: result.platformFamily)

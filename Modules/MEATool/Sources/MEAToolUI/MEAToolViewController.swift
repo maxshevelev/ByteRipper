@@ -81,6 +81,8 @@ import ToolModuleKit
     private var configurationBlocks: [MEAConfigurationBlock] = []
     /// The first column is Intel's defaults: the image holds no OEM settings.
     private var isOEMConfigurationMissing = false
+    /// Intel's defaults are another build's than the ME's code.
+    private var isIntelConfigurationForeign = false
     /// The tab on screen.
     private var tabIndex = 0
     /// True while state is being shown — a selection the code made is not news,
@@ -878,10 +880,13 @@ import ToolModuleKit
     }
 
     /// The Configuration tab's blocks, fed and kept the way the summary's are.
-    func showConfiguration(_ blocks: [MEAConfigurationBlock], isOEMMissing: Bool = false) {
-        guard blocks != configurationBlocks || isOEMMissing != isOEMConfigurationMissing else { return }
+    func showConfiguration(_ blocks: [MEAConfigurationBlock], isOEMMissing: Bool = false,
+                           isIntelForeign: Bool = false) {
+        guard blocks != configurationBlocks || isOEMMissing != isOEMConfigurationMissing
+                || isIntelForeign != isIntelConfigurationForeign else { return }
         configurationBlocks = blocks
         isOEMConfigurationMissing = isOEMMissing
+        isIntelConfigurationForeign = isIntelForeign
         renderConfiguration()
         selectTab(tabIndex)
         if !blocks.isEmpty {
@@ -958,13 +963,18 @@ import ToolModuleKit
         configurationScroll.placeholder.isHidden = true
 
         let columns = configurationColumns
+        var notices: [String] = []
+        if isIntelConfigurationForeign {
+            notices.append(MEAText.configurationIntelForeign(in: Localization.appLanguage))
+        }
         if isOEMConfigurationMissing {
-            let notice = ToolWrappingLabel(string: MEAText.configurationOEMMissing(
-                hasIntelColumn: columns.fitc, in: Localization.appLanguage))
-            notice.font = ToolPanelFont.body()
-            notice.textColor = .secondaryLabelColor
-            place(notice, in: stack)
-            stack.setCustomSpacing(12, after: notice)
+            notices.append(MEAText.configurationOEMMissing(hasIntelColumn: columns.fitc,
+                                                           in: Localization.appLanguage))
+        }
+        if !notices.isEmpty {
+            let banner = ToolNoticeBanner(notices)
+            place(banner, in: stack)
+            stack.setCustomSpacing(12, after: banner)
         }
         let nameWidth = ToolFieldList.nameWidth(
             for: configurationBlocks.flatMap { $0.rows.map(\.name) },

@@ -46,9 +46,17 @@ import UEFIImage
             let label = NSTextField(wrappingLabelWithString: line.text.text(in: language))
             label.font = ToolPanelFont.body()
             label.isSelectable = false
-            label.preferredMaxLayoutWidth = width
-            label.widthAnchor.constraint(lessThanOrEqualToConstant: width).isActive = true
-            body.addArrangedSubview(label)
+            let room = line.isWarning ? width - 22 : width
+            label.preferredMaxLayoutWidth = room
+            label.widthAnchor.constraint(lessThanOrEqualToConstant: room).isActive = true
+            guard line.isWarning else {
+                body.addArrangedSubview(label)
+                continue
+            }
+            let row = NSStackView(views: [MEACleaningAlert.symbol("exclamationmark.triangle", .systemOrange), label])
+            row.alignment = .firstBaseline
+            row.spacing = 6
+            body.addArrangedSubview(row)
         }
         if !tables.isEmpty, let last = body.arrangedSubviews.last {
             body.setCustomSpacing(16, after: last)

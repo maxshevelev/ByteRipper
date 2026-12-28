@@ -285,7 +285,7 @@ public enum MERegionCleaner {
     }
 
     /// A UEFI firmware volume's header begins a page: its signature is at 0x28.
-    private static func holdsBIOS(_ bytes: [UInt8]) -> Bool {
+    static func holdsBIOS(_ bytes: [UInt8]) -> Bool {
         let signature = Array("_FVH".utf8)
         return stride(from: 0x28, to: max(0x28, bytes.count - 4), by: 0x1000).contains {
             bytes[$0..<($0 + 4)].elementsEqual(signature)

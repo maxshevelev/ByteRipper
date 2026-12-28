@@ -37,6 +37,11 @@ extension MEAText {
         return missing + " " + L("The Intel column shows Intel's defaults.", in: language)
     }
 
+    /// What the tab says where Intel's defaults are another build's.
+    public static func configurationIntelForeign(in language: AppLanguage) -> String {
+        L("Intel's default settings (intel.cfg) are from another version of the ME. The likely cause is a BIOS or ME update.", in: language)
+    }
+
     /// What the MFS column shows for a file the engine keeps encrypted.
     public static func configurationEncrypted(in language: AppLanguage) -> String {
         L("encrypted", in: language)

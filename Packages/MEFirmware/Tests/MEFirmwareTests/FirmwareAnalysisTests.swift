@@ -110,7 +110,7 @@ final class FirmwareAnalysisModelTests: XCTestCase {
     }
 
     func testEngineModelRevisionBumpsWithAdditiveChanges() {
-        XCTAssertEqual(EngineModelRevision.current, 64)
+        XCTAssertEqual(EngineModelRevision.current, 65)
     }
 
     /// The additive contract reaches *inside* the model too, and a Swift

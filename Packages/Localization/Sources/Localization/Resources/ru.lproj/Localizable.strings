@@ -2525,6 +2525,7 @@
 "A cleaned region has not been tested on a board with another PCH. Keep the original dump." = "Запуск очищенного региона на плате с другим PCH не проверялся. Сохраните исходный дамп.";
 "The region is already clean: it holds no data of a board." = "Регион уже в заводском состоянии: данных платы в нём нет.";
 "The MFS file system is damaged: the configuration files cannot be read whole. Use a clean ME region of the same version." = "Файловая система MFS повреждена: файлы конфигурации не читаются целиком. Используйте чистый ME-регион той же версии.";
+"Intel's default settings (intel.cfg) are from another version of the ME. The likely cause is a BIOS or ME update." = "Настройки Intel по умолчанию (intel.cfg) взяты из другой версии ME. Вероятная причина – обновление BIOS или ME.";
 "The Intel column shows Intel's defaults." = "В колонке Intel показаны значения Intel по умолчанию.";
 "This dump has no readable OEM settings (fitc.cfg)." = "В этом дампе нет читаемых настроек OEM (fitc.cfg).";
 "encrypted" = "зашифровано";

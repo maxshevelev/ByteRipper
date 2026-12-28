@@ -147,6 +147,10 @@ public struct FirmwareAnalysis: Codable, Sendable, Equatable, Identifiable {
     /// build's column of `configuration` is Intel's defaults out of file 6.
     /// Nil on every other generation, and where the volume was not read.
     public var isOEMConfigurationMissing: Bool? = nil
+    /// On CSME 11 to 14 (ours): Intel's defaults, file 6 (`intel.cfg`), are
+    /// not the file the firmware's manifest names: an update replaced the code
+    /// and left the file system. Nil where either cannot be read.
+    public var isIntelConfigurationForeign: Bool? = nil
     /// The feature pins the firmware drives (ours), out of
     /// `/home/gpio/csme_pins` — the file Flash Image Tool writes from its
     /// `MeFeaturePins` settings — read through the tool's own value classes
@@ -2958,5 +2962,6 @@ public enum EngineModelRevision {
     /// 64 adds `isOEMConfigurationMissing` and `ConfigurationFile.Page.isEncrypted`:
     /// Intel's defaults and ciphertext are no longer shown as the OEM's
     /// settings and as values. Ours.
-    public static let current = 64
+    /// 65 adds `isIntelConfigurationForeign`. Ours.
+    public static let current = 65
 }

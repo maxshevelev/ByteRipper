@@ -268,15 +268,30 @@ final class MERegionCleanerTests: XCTestCase {
         func database() async throws -> MEADatabase { MEADatabase.parse(FixtureDB.csme()) }
     }
 
+    /// With a BIOS around the region and no descriptor, the manifest found can
+    /// be an update's: nothing is said.
+    func testAForeignFile6IsNotToldBesideABIOS() throws {
+        let region = try factory(major: 12, platform: 0)
+        XCTAssertEqual(IntelConfigurations.isForeign(Self.intel, in: region), false)
+        XCTAssertEqual(IntelConfigurations.isForeign([1, 2, 3], in: region), true)
+        var bios = Data(repeating: 0xFF, count: 0x1000)
+        bios.replaceSubrange(0x28..<0x2C, with: Data("_FVH".utf8))
+        let update = try factory(major: 12, platform: 0, named: nil)
+        XCTAssertNil(IntelConfigurations.isForeign(Self.intel, in: bios + update + region))
+        XCTAssertNil(IntelConfigurations.isForeign(Self.intel, in: Data(repeating: 0xFF, count: 0x1000)))
+    }
+
     /// The Configuration tab's reading: without file 7 the build's column is
     /// Intel's defaults and is said to be, and ciphertext is no value.
     func testTheAnalysisTellsThatTheOEMSettingsAreMissing() async throws {
-        func read(_ files: [(index: Int, content: [UInt8])], cutsFile7: Bool = false) async throws -> FirmwareAnalysis {
+        func read(_ files: [(index: Int, content: [UInt8])], cutsFile7: Bool = false,
+                  named: [UInt8]? = nil) async throws -> FirmwareAnalysis {
             var region = try used(try factory(major: 12, platform: 0), major: 12, platform: 0, files: files)
             var params = ManifestFixture.Params()
             params.major = 12
             let manifest = ManifestFixture.manifest(params)
             region.replaceSubrange(0x2100..<(0x2100 + manifest.count), with: manifest)
+            if let named { region.replaceSubrange(0x2400..<0x2420, with: Digest.sha256(Data(named))) }
             if cutsFile7 {
                 // File 7 is alone in the last Data page but one; its last chunk goes.
                 let table = Self.mfs + 9 * 0x2000 + MFSParser.pageHeaderSize
@@ -291,6 +306,9 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(whole.isOEMConfigurationMissing, false)
         let bare = try await read([(6, build)] + running)
         XCTAssertEqual(bare.isOEMConfigurationMissing, true)
+        XCTAssertEqual(whole.isIntelConfigurationForeign, true)
+        let own = try await read([(6, build), (7, build)] + running, named: build)
+        XCTAssertEqual(own.isIntelConfigurationForeign, false)
         // A file 7 without a record, or cut short, is not the OEM's settings.
         let empty = try await read([(6, build), (7, [0, 0, 0, 0])] + running)
         XCTAssertEqual(empty.isOEMConfigurationMissing, true)
