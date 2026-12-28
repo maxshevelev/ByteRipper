@@ -1448,29 +1448,43 @@ extension ContentStore {
                       !held.variants.contains(where: { $0.body.key == proposal.body.key }),
                       let ours = LibraryShortShape.shape(ofCode: code) else { return nil }
                 let labels = LibraryShortShape.labels(ofCode: code)
+                // The shape masks a call's target too: what calls another
+                // function is another function (§7.3), issue ea8b2c8d.
+                let called = LibraryCode.callees(code: code)
                 let coded = held.variants.compactMap { $0.code }.compactMap { try? object($0) }
                 if !coded.isEmpty {
                     return coded.contains {
                         LibraryShortShape.shape(ofCode: $0) == ours && LibraryShortShape.labels(ofCode: $0) == labels
+                            && LibraryCode.callees(code: $0) == called
                     } ? based : nil
                 }
+                // An entry that does not say what it calls agrees with nothing (§7.2, 7).
+                let theirs = held.variants.first.flatMap { index.callees(ofEntry: based, body: $0.body.key, object: object) }
+                guard (theirs ?? []) == called.subtracting([based]).sorted() else { return nil }
                 // No body of the entry has its code yet: the function its review holds.
                 func names(_ globals: [LibraryGlobal]?) -> [String] { (globals ?? []).compactMap(\.name).sorted() }
                 guard LibraryShortShape.shape(ofEntry: try object(held.entry)) == ours,
                       held.variants.contains(where: { names($0.globals) == names(proposal.globals) }) else { return nil }
                 return based
             }
+            // By the function's address: two functions of the same bytes may be
+            // bound to two entries (issue ea8b2c8d).
             var shortJoins: [String: String] = [:]
+            /// A bound function's code alone, as `ModuleFormat.shortVariants`
+            /// gives it: it has no review of its own to enter with.
+            func isCodeAlone(_ proposal: LibraryProposal) -> Bool {
+                proposal.teachesBytesOnly == true && proposal.code != nil && proposal.basedOn != nil
+            }
             for proposal in proposals where proposal.body.isShort {
                 if let based = proposal.basedOn,
                    index.entries[based]?.variants.contains(where: { $0.body.shape == proposal.body.shape }) == true {
                     continue
                 }
                 if let id = try joinsShort(proposal) {
-                    shortJoins[proposal.body.key] = id
+                    shortJoins[proposal.address] = id
                     continue
                 }
-                ownIdentity[proposal.body.key] = identity(of: proposal)
+                if !isCodeAlone(proposal) { ownIdentity[proposal.body.key] = identity(of: proposal) }
             }
             // The same bytes offered twice are two functions: neither is the
             // one a caller's key names.
@@ -1497,7 +1511,12 @@ extension ContentStore {
                     if let based = proposal.basedOn,
                        let held = index.entries[based]?.variants.first(where: { $0.body.shape == proposal.body.shape }) {
                         proposal.body = held.body
-                    } else if let id = shortJoins[proposal.body.key], var held = index.entries[id] {
+                    } else if let id = shortJoins[proposal.address], var held = index.entries[id] {
+                        // Another function of the same bytes joined it just now.
+                        if held.variants.contains(where: { $0.body.key == proposal.body.key }) {
+                            became[proposal.address] = id
+                            continue
+                        }
                         // Its own body, held by the entry beside the others, with its code.
                         held.variants.append(LibraryVariant(body: proposal.body, module: module,
                                                             referenceBytes: proposal.referenceBytes,
@@ -1519,6 +1538,11 @@ extension ContentStore {
                         histories[id] = history
                         settled[id] = "this publish joins it as a variant of version \(held.version)"
                         changedIndex = true
+                        continue
+                    } else if isCodeAlone(proposal) {
+                        // The code of a mark the facts refute: not that entry's,
+                        // and no review of its own to enter with. The refuted mark
+                        // is told where the module's links are settled (§7.2, R2).
                         continue
                     } else {
                         proposal.body = ownIdentity[proposal.body.key] ?? identity(of: proposal)

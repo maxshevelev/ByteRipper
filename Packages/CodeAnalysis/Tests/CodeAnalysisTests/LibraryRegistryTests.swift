@@ -978,6 +978,62 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(Set(again.unchanged.map(\.name)), ["NextDevicePathNode", "ReadUnaligned16"])
     }
 
+    /// Two short functions of one module with the same bytes, each a jump to
+    /// another function and each bound to its own entry (issue ea8b2c8d,
+    /// `PciSegmentRead16` and `PciSegmentRead32`): each joins the entry it was
+    /// bound to, and none joins an entry that calls something else.
+    func testTwoShortFunctionsOfTheSameBytesJoinEachItsOwnEntry() throws {
+        let shape = "d7d76b374d44fa6e", ids = ["2-\(shape)-aaaaaaaaaaaaaaaa", "2-\(shape)-bbbbbbbbbbbbbbbb"]
+        let calls = ["15-1111111111111111-1111111111111111", "15-2222222222222222-2222222222222222"]
+        /// `JMP` to the function `callee` names, at `entry`.
+        func code(_ entry: UInt64, _ callee: String) throws -> Data {
+            let to = "0x\(String(entry + 5 + 0x100, radix: 16))"
+            return try XCTUnwrap(LibraryCode.build(
+                function: ["entry": "0x\(String(entry, radix: 16))", "instructions": [[
+                    "address": "0x\(String(entry, radix: 16))", "bytes": "E9 00 01 00 00", "text": "JMP \(to)",
+                    "references": [["to": to, "type": "UNCONDITIONAL_CALL"]]] as [String: Any]]],
+                number: { _ in callee }, inImage: { _ in true }, label: { _ in nil }))
+        }
+        try store.changing("the two entries") { plan in
+            var index = try plan.libraryIndex()
+            for (number, id) in ids.enumerated() {
+                let held = LibraryBody(size: 2, full: shape, specific: String(id.suffix(16)))
+                index.entries[id] = LibraryIndexEntry(
+                    version: 1, entry: try plan.putObject(Data("{\"name\":\"Read\(number)\"}".utf8)), name: "Read\(number)", kind: "edk2",
+                    source: LibrarySource(module: second, address: "0x1000", rev: 1, by: "agent"),
+                    variants: [LibraryVariant(body: held, module: second, code: try plan.putObject(try code(0x1000, calls[number])),
+                                              callees: [calls[number]])])
+                index.hold(held.key, by: id)
+            }
+            try plan.putLibraryIndex(index)
+        }
+        let body = LibraryBody(size: 2, full: "1e22e70fa7276d63", specific: "bcbd7fd2691ff97e")
+        func bound(_ address: UInt64, to entry: Int, calling callee: Int) throws -> LibraryProposal {
+            var made = LibraryProposal(body: body, name: "Read\(entry)", kind: "edk2", address: "0x\(String(address, radix: 16))",
+                                       entry: Data("{}".utf8), basedOn: ids[entry], teachesBytesOnly: true)
+            made.code = try code(address, calls[callee])
+            return made
+        }
+        let result = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [
+            try bound(0x2368, to: 0, calling: 0), try bound(0x2370, to: 1, calling: 1)])
+        XCTAssertEqual(result.variants?.map(\.id).sorted(), ids)
+        let index = try store.libraryIndex()
+        for (number, id) in ids.enumerated() {
+            let joined = try XCTUnwrap(index.entries[id]?.variants.first { $0.body.key == body.key })
+            XCTAssertEqual(LibraryCode.callees(code: try store.object(try XCTUnwrap(joined.code))), [calls[number]])
+            XCTAssertEqual(try store.libraryHistory(id: id)?.versions.last?.source.address, ["0x2368", "0x2370"][number])
+        }
+
+        let other = LibraryBody(size: 2, full: "1e22e70fa7276d64", specific: "bcbd7fd2691ff97e")
+        var wrong = try bound(0x2378, to: 0, calling: 1)
+        wrong.body = other
+        let refused = try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: [wrong], dryRun: true)
+        XCTAssertNil(refused.variants, "it calls another function than the entry does")
+        XCTAssertNil(refused.nameConflicts, "nor is it a second entry of that name")
+        XCTAssertNil(refused.notLibrary)
+        XCTAssertTrue(refused.added.isEmpty)
+    }
+
     /// A dry run names a new short entry by the id the publish gives it, so a
     /// reason taken from its answer is not refused as a typo (issue ba552538).
     func testADryRunNamesTheShortEntryThePublishMakes() throws {

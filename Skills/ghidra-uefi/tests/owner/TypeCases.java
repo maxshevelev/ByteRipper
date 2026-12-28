@@ -55,6 +55,17 @@ final class TypeCases {
             Bench.same(b.held("N"), before);
             Bench.same(b.named(".conflict"), "[]");
         });
+        bench.test("T3 a comment after a function pointer is that member's, however many parameters it has (a932e460)", b -> {
+            b.define("typedef struct _FP { int (*None)(void); // of None\n"
+                + " int (*Four)(int One, int Two, int Three, int Last); // of Four\n"
+                + " int (EFIAPI *Edk)(int One, int Two); // of Edk\n"
+                + " int (*Many[2])(int One, int Two); // of Many\n"
+                + " int A, B; // of B\n } FP;");
+            String c = b.c("FP");
+            for (String each : new String[] {"None; // of None", "Four; // of Four", "Edk; // of Edk", "Many[2]; // of Many", "B; // of B"}) {
+                Bench.has(c, each);
+            }
+        });
         bench.test("T3 comments and the description are kept, what is gone is told", b -> {
             b.type("{\"c\": \"typedef struct _N { int A; int Gone; } N;\", \"description\": \"What.\","
                 + " \"comments\": {\"A\": \"of A\", \"Gone\": \"of Gone\"}}");
