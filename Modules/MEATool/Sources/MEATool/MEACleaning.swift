@@ -138,7 +138,7 @@ public enum MEACleaning {
         case .noOEMConfiguration:
             return L("The OEM settings (file 7, fitc.cfg) are no longer in the file system. Cleaning would lose them. Use a clean ME region of the same version and Flash Image Tool.")
         case .foreignIntelConfiguration:
-            return L("File 6 (intel.cfg) belongs to another version of the firmware, as it does after an ME update. Use a clean ME region of the same version and Flash Image Tool.")
+            return L("File 6 (intel.cfg, Intel's default ME settings) is from another build of the ME than its code. The likely cause is a BIOS or ME update: it replaces the code and leaves the file system as it was. The code may also have been replaced by hand. The board works, because the ME has already created its working files. After cleaning it would create them again, from a file that does not belong to this code. Use a clean ME region of the same version and Flash Image Tool.")
         case .noFileTable:
             return L("The layout of the EFS volume is not known. The table is downloaded: check the internet connection and try again.")
         case .damagedEFS:
