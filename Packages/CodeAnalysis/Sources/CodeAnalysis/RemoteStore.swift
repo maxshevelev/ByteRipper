@@ -15,6 +15,14 @@ public struct RemoteStore: Sendable {
     private let token: String?
     private let session: URLSession
 
+    /// Without the system's cache: a mirror keeps what is read, and asks by the
+    /// tag it holds. A second copy on disk would serve nobody.
+    public static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
     public enum Failure: Error, Equatable, Sendable, CustomStringConvertible {
         /// The server could not be reached, or did not answer in time: its
         /// address and the system's words for why.
@@ -37,7 +45,7 @@ public struct RemoteStore: Sendable {
 
     /// - Parameter base: the server, `http://host:port`; the store's prefix is
     ///   added here.
-    public init(base: URL, token: String?, session: URLSession = .shared) {
+    public init(base: URL, token: String?, session: URLSession = RemoteStore.uncached) {
         self.base = base
         self.token = token?.isEmpty == true ? nil : token
         self.session = session
@@ -146,13 +154,23 @@ public struct RemoteStore: Sendable {
     }
 
     private func waited(_ request: URLRequest) throws -> Data {
-        let box = BlockingResult<Data>()
+        var tried = 1
+        while true {
+            let (data, response) = try answered(request)
+            guard let pause = ServerPatience.pause(asked: response, tried: tried, longest: ServerPatience.longestBlocking) else { return try checked(data, response) }
+            Thread.sleep(forTimeInterval: pause)
+            tried += 1
+        }
+    }
+
+    private func answered(_ request: URLRequest) throws -> (Data, URLResponse) {
+        let box = BlockingResult<(Data, URLResponse)>()
         let semaphore = DispatchSemaphore(value: 0)
         session.dataTask(with: request) { data, response, error in
             box.value = Result {
                 if let error { throw unreachable(error) }
                 guard let data, let response else { throw Failure.unexpected("not an HTTP answer") }
-                return try checked(data, response)
+                return (data, response)
             }
             semaphore.signal()
         }.resume()
@@ -381,15 +399,32 @@ public struct RemoteStore: Sendable {
 
     private func call(_ method: String, _ path: String, query: [String: String] = [:],
                       body: Data? = nil, timeout: TimeInterval = 20) async throws -> Data {
-        let request = try request(method, path, query: query, body: body, timeout: timeout)
-        let data: Data
-        let response: URLResponse
+        let (data, response) = try await answer(try request(method, path, query: query, body: body, timeout: timeout))
+        return try checked(data, response)
+    }
+
+    private func answer(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            (data, response) = try await session.data(for: request)
+            return try await ServerPatience.data(for: request, in: session)
         } catch {
             throw unreachable(error)
         }
-        return try checked(data, response)
+    }
+
+    /// One of the lists the server gives a tag to, unless it is still the one
+    /// `tag` names: then `value` is nil. A server older than the tags gives none.
+    func list<T: Decodable>(_ path: String, unless tag: String?) async throws -> (value: T?, tag: String?) {
+        var request = try request("GET", path, query: [:], body: nil, timeout: 20)
+        if let tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await answer(request)
+        if tag != nil, (response as? HTTPURLResponse)?.statusCode == 304 { return (nil, tag) }
+        let body = try checked(data, response)
+        do {
+            return (try JSONDecoder().decode(T.self, from: body),
+                    (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+        } catch {
+            throw Failure.unexpected("GET \(path): \(error)")
+        }
     }
 
     private func request(_ method: String, _ path: String, query: [String: String],
@@ -425,6 +460,37 @@ public struct RemoteStore: Sendable {
             throw Failure.refused(status: http.statusCode, message: message, rights: failure?.rights ?? [])
         }
         return data
+    }
+}
+
+/// What a call does when the server asks it to come back later: a 429 or a 503
+/// that says when. The server sends that only for a call it has not begun, so
+/// any call may be repeated.
+public enum ServerPatience {
+    /// A longer wait — a day's share is used up — is the person's to hear of.
+    static let longest = 60
+    /// Where the wait holds a thread of the pool the heartbeat needs as well:
+    /// all tries together stay under the silence taken for a lost server.
+    static let longestBlocking = 5
+    static let tries = 3
+
+    /// Seconds to wait before the call is made again; nil when the answer stands.
+    static func pause(asked response: URLResponse, tried: Int, longest: Int = longest) -> TimeInterval? {
+        guard tried < tries, let http = response as? HTTPURLResponse, http.statusCode == 429 || http.statusCode == 503,
+              let seconds = http.value(forHTTPHeaderField: "Retry-After").flatMap({ Int($0) }),
+              (0...longest).contains(seconds) else { return nil }
+        // Calls refused together do not all come back together.
+        return TimeInterval(seconds) * .random(in: 1...1.25)
+    }
+
+    public static func data(for request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
+        var tried = 1
+        while true {
+            let (data, response) = try await session.data(for: request)
+            guard let pause = pause(asked: response, tried: tried) else { return (data, response) }
+            try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+            tried += 1
+        }
     }
 }
 

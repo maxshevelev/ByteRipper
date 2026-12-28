@@ -97,6 +97,7 @@ public struct HTTPStatus: Equatable, Sendable {
     public static let forbidden = HTTPStatus(403, "Forbidden")
     public static let notFound = HTTPStatus(404, "Not Found")
     public static let methodNotAllowed = HTTPStatus(405, "Method Not Allowed")
+    public static let notModified = HTTPStatus(304, "Not Modified")
     public static let seeOther = HTTPStatus(303, "See Other")
     public static let conflict = HTTPStatus(409, "Conflict")
     public static let lengthRequired = HTTPStatus(411, "Length Required")
@@ -183,7 +184,8 @@ public struct HTTPResponse: Sendable {
     func serialized(keepAlive: Bool) -> Data {
         var head = "HTTP/1.1 \(status.code) \(status.reason)\r\n"
         var fields = headers
-        fields["content-length"] = String(body.count)
+        // A 304 has no body, and a length would be read as the unchanged one's.
+        if status != .notModified { fields["content-length"] = String(body.count) }
         fields["connection"] = keepAlive ? "keep-alive" : "close"
         for name in fields.keys.sorted() {
             head += "\(name): \(fields[name]!)\r\n"
@@ -234,6 +236,7 @@ public struct HTTPError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The refusal by name, when the call has a list of them.
     public let code: String?
     /// Seconds after which asking again makes sense.
+    /// It promises that the call was not begun: clients repeat any method on it.
     public let retryAfter: Int?
 
     public init(_ status: HTTPStatus, _ message: String, rights: [HTTPRight] = [], code: String? = nil,

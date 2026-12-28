@@ -1,8 +1,10 @@
 import CASService
 import CodeAnalysis
 import Foundation
+import GhidraHost
 import HTTPService
 import ServerAuth
+import ServerConsole
 
 /// The entrance for people outside the server's own network
 /// (`Design/SERVER_ACCOUNTS.md` §9): a listener of its own on a Unix socket,
@@ -48,10 +50,23 @@ enum PublicEntrance {
     /// No body here is longer: a list of names, a question, a report.
     static let maxBodyBytes = 1 << 20
 
+    /// Reports of one account that may be open at once; those of a day are
+    /// counted in `EntranceLimits`.
+    static let openReports = 100
+
     /// `all` is what the server serves inside; the store's routes are made anew,
-    /// without the modules' own images.
-    static func router(cas: CASService, all: HTTPRouter) throws -> HTTPRouter {
+    /// without the modules' own images, and a report's with its limit.
+    static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore) throws -> HTTPRouter {
         var router = cas.routes(moduleBytes: false)
+        if let host {
+            router.add("POST", "\(GhidraRoutes.prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
+                guard let account = request.principal?.account else {
+                    throw HTTPError(.unauthorized, "a token of this server is required")
+                }
+                return try await GhidraRoutes.report(request, to: host, limit: .init(
+                    count: openReports, reporters: try Console.holders(of: account, in: tokens)))
+            }
+        }
         router.merge(all)
         return try router.only(routes)
     }

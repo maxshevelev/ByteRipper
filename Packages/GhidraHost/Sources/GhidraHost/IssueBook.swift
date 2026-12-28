@@ -169,8 +169,25 @@ public actor IssueBook {
         issues = try shelf.all()
     }
 
-    /// The report kept, with its id and time.
-    public func report(_ report: Report, by reporter: String, now: Date = Date()) throws -> Issue {
+    /// How many open reports one account may have, by the names its tokens
+    /// report as.
+    public struct OpenLimit: Sendable {
+        public let count: Int
+        public let reporters: Set<String>
+
+        public init(count: Int, reporters: Set<String>) {
+            self.count = count
+            self.reporters = reporters
+        }
+    }
+
+    /// The report kept, with its id and time. With `limit` it is refused while
+    /// that many of the account's are open.
+    public func report(_ report: Report, by reporter: String, limit: OpenLimit? = nil, now: Date = Date()) throws -> Issue {
+        if let limit, issues.lazy.filter({ !$0.status.isClosed && limit.reporters.contains($0.reporter) }).count >= limit.count {
+            throw GhidraHostError(.refused, "\(limit.count) reports of this account are open: "
+                + "a further one is taken once some of them are closed", status: 429)
+        }
         let tool = report.tool.trimmingCharacters(in: .whitespacesAndNewlines)
         let expected = report.expected.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tool.isEmpty else { throw GhidraHostError(.refused, "name the tool that showed the problem", status: 400) }

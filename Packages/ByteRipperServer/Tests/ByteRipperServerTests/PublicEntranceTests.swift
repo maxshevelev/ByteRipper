@@ -16,6 +16,7 @@ final class PublicEntranceTests: XCTestCase {
     private var store: ContentStore!
     private var all: HTTPRouter!
     private var entrance: HTTPRouter!
+    private var host: GhidraHost!
 
     override func setUpWithError() throws {
         // Short: a socket's path has 108 bytes.
@@ -25,18 +26,19 @@ final class PublicEntranceTests: XCTestCase {
         authorizer = try ServerAuthorizer(database: database)
         store = try ContentStore(root: directory.appendingPathComponent("store"))
         let cas = try CASService(store: store)
-        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("GhidraProjects"),
+        host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("GhidraProjects"),
                                                    ghidraHome: directory.appendingPathComponent("none"), holder: "local",
                                                    books: try ReviewBooks(database: database)),
                               writer: store)
         all = cas.routes()
         all.merge(GhidraRoutes.routes(host: host, published: {}))
         all.add("GET", "/admin/login", access: .open) { _ in .json(["page": true]) }
-        entrance = try PublicEntrance.router(cas: cas, all: all)
+        entrance = try PublicEntrance.router(cas: cas, all: all, ghidra: host, tokens: authorizer.tokens)
     }
 
     override func tearDown() {
         authorizer = nil
+        host = nil
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -184,6 +186,31 @@ final class PublicEntranceTests: XCTestCase {
         }
         let some = try await parts(8), many = try await parts(16)
         XCTAssertEqual([some, many], [200, 413])
+    }
+
+    /// An account's open reports have a limit at the entrance, over all its
+    /// tokens; a closed one makes room, and another account's do not count.
+    func testAnAccountsOpenReportsHaveALimit() async throws {
+        let host = try XCTUnwrap(host), book = try XCTUnwrap(host.issues)
+        let ada = try authorizer.accounts.add(login: "ada", name: "", role: .user, level: .analyse, temporaryPassword: "correct horse")
+        let secrets = try ["one", "two"].map { try authorizer.tokens.add(name: $0, rights: [.casRead], account: ada).secret }
+        let bob = try secret("bob", .analyse)
+        func report(_ router: HTTPRouter, _ secret: String) async throws -> Int {
+            let principal = try XCTUnwrap(try authorizer.tokens.principal(for: secret))
+            return await ask(router, "POST", "/ghidra/v1/issues", principal,
+                             body: try JSONEncoder().encode(IssueBook.Report(tool: "t", expected: "e"))).status.code
+        }
+        var last = ""
+        for _ in 0..<(PublicEntrance.openReports - 1) {
+            last = try await book.report(.init(tool: "t", expected: "e"), by: "token ada/one").id
+        }
+        let taken = try await report(entrance, secrets[1])
+        let refused = try await report(entrance, secrets[0]), inside = try await report(all, secrets[0])
+        let anothers = try await report(entrance, bob)
+        XCTAssertEqual([taken, refused, inside, anothers], [200, 429, 200, 200])
+        for id in [last, try await book.list()[1].id] { _ = try await book.setStatus(id, .noChange, by: "root", note: "no") }
+        let again = try await report(entrance, secrets[0]), full = try await report(entrance, secrets[1])
+        XCTAssertEqual([again, full], [200, 429])
     }
 
     func testTheSenderIsOneAddress() {

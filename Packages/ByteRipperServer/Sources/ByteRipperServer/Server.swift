@@ -268,8 +268,9 @@ public final class Server {
             guard let cas else { throw ServerCommand.Failure(description: "the public entrance needs the store") }
             do {
                 try PublicEntrance.prepareFolder(of: path)
-                let http = PublicEntrance.server(socket: path, router: try PublicEntrance.router(cas: cas, all: router),
-                                                 tokens: tokens, log: log)
+                let http = PublicEntrance.server(
+                    socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens),
+                    tokens: tokens, log: log)
                 try await http.start()
                 servers.append(http)
             } catch {

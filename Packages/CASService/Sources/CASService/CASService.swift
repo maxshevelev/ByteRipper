@@ -14,6 +14,7 @@ public struct CASService: Sendable {
     public let store: ContentStore
     public let feed: ChangeFeed
     let wholeStore = WholeStoreReading()
+    let lists = ReadyLists()
     /// The longest a long poll is held, whatever the client asks.
     public var maxWait: TimeInterval = 60
     /// How often `heartbeat` writes; a test's own.
@@ -34,6 +35,13 @@ public struct CASService: Sendable {
                 field.hasPrefix("q=") && Double(field.dropFirst(2)) == 0
             }
         }
+    }
+
+    /// The bytes `HTTPResponse.json` answers with.
+    static func encoded<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(value)
     }
 
     /// What the app may list for an agent: the account's level, and at the level
@@ -57,6 +65,7 @@ public struct CASService: Sendable {
         let feed = self.feed
         let maxWait = self.maxWait
         let wholeStore = self.wholeStore
+        let lists = self.lists
         let heartbeatInterval = self.heartbeatInterval
 
         router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { request in
@@ -148,8 +157,16 @@ public struct CASService: Sendable {
             return HTTPResponse(.noContent)
         }
 
-        router.add("GET", "\(prefix)/analyses", access: .rights([.casRead])) { _ in
-            .json(ServedStoreProtocol.Modules(modules: store.modules().sorted().map(store.served)))
+        router.add("GET", "\(prefix)/analyses", access: .rights([.casRead])) { request in
+            let seen = await feed.analyses
+            return try await lists.answer(request, .analyses, version: "\(seen.version)") {
+                let modules = try Self.answer { try store.servedModules() }
+                // A manifest that could not be read is missing without a word,
+                // and a write may not have been scanned yet: kept only when it
+                // is what the feed saw.
+                return .init(data: try Self.encoded(ServedStoreProtocol.Modules(modules: modules)),
+                             kept: store.fingerprints(of: modules) == seen.fingerprints)
+            }
         }
         router.add("GET", "\(prefix)/analyses/:module", access: .rights([.casRead])) { request in
             .json(store.served(try Self.digest(request.parameters["module"])))
@@ -189,8 +206,10 @@ public struct CASService: Sendable {
 
         // The GUID registry (`GuidRegistry`): read whole. The server writes it
         // in its own process; nothing reaches it from outside.
-        router.add("GET", "\(prefix)/guids", access: .rights([.casRead])) { _ in
-            .json(try Self.answer { try store.guidRegistry() })
+        router.add("GET", "\(prefix)/guids", access: .rights([.casRead])) { request in
+            try await lists.answer(request, .guids, version: ReadyLists.stamp(store.guidsURL.appendingPathComponent("registry.json"))) {
+                .init(data: try Self.encoded(try Self.answer { try store.guidRegistry() }))
+            }
         }
 
         // The register registry (`ECRegisterFile`): the chips with their
@@ -209,8 +228,10 @@ public struct CASService: Sendable {
 
         // The library registry (`Design/LIBRARY_REGISTRY_PLAN.md`): its index,
         // one entry's history, and a publish's offer.
-        router.add("GET", "\(prefix)/library", access: .rights([.casRead])) { _ in
-            .json(try Self.answer { try store.libraryIndex() })
+        router.add("GET", "\(prefix)/library", access: .rights([.casRead])) { request in
+            try await lists.answer(request, .library, version: ReadyLists.stamp(store.libraryURL.appendingPathComponent("index.json"))) {
+                .init(data: try Self.encoded(try Self.answer { try store.libraryIndex() }))
+            }
         }
         router.add("GET", "\(prefix)/library/history/:id", access: .rights([.casRead])) { request in
             let id = request.parameters["id"] ?? ""

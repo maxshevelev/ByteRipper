@@ -18,6 +18,11 @@ public actor StoreMirror {
     private var storeID: String?
     private var epoch: String?
     private var seq = 0
+    /// The tags of the lists the mirror holds as the server gave them, so that
+    /// connecting again reads only what is new. For this run: another build may
+    /// keep more of a list than the one that wrote the mirror. Two builds that
+    /// run on one mirror at a time are not provided for.
+    private var tags: [String: String] = [:]
     /// Told the server's word on what an agent may be given
     /// (`ServedStoreProtocol.AgentTools`) as each answer brings it, before
     /// anything is copied; nil from a server that predates it.
@@ -86,15 +91,12 @@ public actor StoreMirror {
             return []
         }
         catalogueMayHaveChanged = changes.catalogue == true || !changes.modules.isEmpty
+        if !changes.modules.isEmpty { tags["analyses"] = nil }
         for module in changes.modules {
             try store.mirror(try await remote.module(module))
         }
-        if changes.library == true {
-            try store.mirrorLibrary(try await remote.libraryIndex())
-        }
-        if changes.guids == true {
-            try store.mirrorGuids(try await remote.guidRegistry())
-        }
+        if changes.library == true { try await copyLibrary(into: store) }
+        if changes.guids == true { try await copyGuids(into: store) }
         for chip in changes.registers ?? [] {
             try store.mirrorRegisters(try await remote.registerFile(chip))
         }
@@ -107,6 +109,7 @@ public actor StoreMirror {
     /// it was.
     public func refresh(_ modules: [SHA256Digest]) async throws {
         guard let store = mirror else { return }
+        tags["analyses"] = nil
         for module in Set(modules) {
             try store.mirror(try await remote.module(module))
         }
@@ -159,42 +162,67 @@ public actor StoreMirror {
     }
 
     private func open(_ id: String) throws -> ContentStore {
-        if let mirror, storeID == id { return mirror }
+        if let mirror, storeID == id {
+            // Deleted while the app runs: all of it is copied again.
+            if !FileManager.default.fileExists(atPath: mirror.root.path) { tags = [:] }
+            return mirror
+        }
         let store = try ContentStore(root: try register(storeID: id))
         mirror = store
         storeID = id
         epoch = nil
         seq = 0
+        tags = [:]
         return store
     }
 
+    /// Asks for a list and copies it, when it is not the one copied last. The
+    /// tag is kept once all of it is copied.
+    private func copy<T: Decodable & Sendable>(_ list: String, _ write: (T) throws -> Void) async throws {
+        let asked = storeID
+        let (value, tag): (T?, String?) = try await remote.list(list, unless: tags[list])
+        // Another store was opened meanwhile: the answer is not of this one.
+        guard storeID == asked else { throw CancellationError() }
+        guard let value else { return }
+        tags[list] = nil
+        try write(value)
+        tags[list] = tag
+    }
+
+    private func copyLibrary(into store: ContentStore) async throws {
+        try await copy("library") { (index: LibraryIndex) in try store.mirrorLibrary(index) }
+    }
+
+    private func copyGuids(into store: ContentStore) async throws {
+        try await copy("guids") { (registry: GuidRegistry) in try store.mirrorGuids(registry) }
+    }
+
     private func syncAll(into store: ContentStore) async throws {
-        let served = try await remote.modules()
-        let names = Set(served.map(\.module))
-        for module in served {
-            try store.mirror(module)
-        }
-        for module in store.modules() where !names.contains(module) {
-            try store.mirror(ServedModule(module: module, manifests: [], history: nil))
+        try await copy("analyses") { (served: ServedStoreProtocol.Modules) in
+            let names = Set(served.modules.map(\.module))
+            for module in served.modules {
+                try store.mirror(module)
+            }
+            for module in store.modules() where !names.contains(module) {
+                try store.mirror(ServedModule(module: module, manifests: [], history: nil))
+            }
         }
         // A server from before the registry has no route for it: its mirror
         // simply has no registry.
         // Any other failure is this sync's: the links would have no text, and
         // nothing would ask for the registry again.
         do {
-            try store.mirrorLibrary(try await remote.libraryIndex())
+            try await copyLibrary(into: store)
         } catch RemoteStore.Failure.refused(status: 404, _, _) {}
         // Nor one before the GUID registry.
-        if let registry = try? await remote.guidRegistry() {
-            try store.mirrorGuids(registry)
-        }
+        do {
+            try await copyGuids(into: store)
+        } catch RemoteStore.Failure.refused(status: 404, _, _) {}
         // Nor one before the register registry.
-        if let chips = try? await remote.registerChips() {
-            for chip in chips {
-                if let file = try? await remote.registerFile(chip.chip) {
-                    try store.mirrorRegisters(file)
-                }
+        do {
+            for chip in try await remote.registerChips() {
+                try store.mirrorRegisters(try await remote.registerFile(chip.chip))
             }
-        }
+        } catch RemoteStore.Failure.refused(status: 404, _, _) {}
     }
 }

@@ -178,6 +178,152 @@ final class CASServiceTests: XCTestCase {
         XCTAssertNil(try served.gzippedObjectRoot(try served.putObject(Data("not an artifact".utf8))))
     }
 
+    /// The three lists: gzip for who takes it, 304 for who holds them, and
+    /// made again only after the feed saw a change of that list.
+    func testAListIsMadeOnceAfterAChange() async throws {
+        let router = service.routes()
+        func get(_ list: String, _ headers: [String: String] = [:]) async -> HTTPResponse {
+            var request = HTTPRequest(method: "GET", path: "/cas/v1/\(list)", query: [:], headers: headers, body: Data())
+            request.principal = HTTPPrincipal(id: "a", name: "a", rights: [.casRead])
+            return await router.handle(request)
+        }
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        var tags: [String: String] = [:]
+        for list in ["analyses", "guids", "library"] {
+            let plain = await get(list), packed = await get(list, ["accept-encoding": "br, gzip"])
+            XCTAssertEqual(plain.status, .ok, list)
+            XCTAssertNil(plain.headers["content-encoding"])
+            XCTAssertEqual(packed.headers["content-encoding"], "gzip")
+            XCTAssertEqual(Gzip.decompress(packed.body), plain.body, list)
+            let tag = try XCTUnwrap(plain.headers["etag"])
+            XCTAssertEqual(packed.headers["etag"], tag)
+            for holding in [tag, "\"x\", \(tag)", String(tag.dropFirst(2)), "*"] {
+                let same = await get(list, ["if-none-match": holding])
+                XCTAssertEqual(same.status, .notModified, holding)
+                XCTAssertTrue(same.body.isEmpty)
+                XCTAssertEqual(same.headers["etag"], tag)
+            }
+            let other = await get(list, ["if-none-match": "W/\"x\""])
+            XCTAssertEqual(other.status, .ok)
+            tags[list] = tag
+        }
+        // As the app asks, over the wire: URLSession inflates it.
+        let first = try await remote.modules()
+        XCTAssertEqual(first, [served.served(module("a").sha256)])
+
+        // A change is in the list once the feed has seen it, and only that list is new.
+        try served.putAnalysis(module: module("b"), recipe: recipe, artifact: artifact(2))
+        await service.feed.rescan()
+        let both = try await remote.modules()
+        XCTAssertEqual(both.count, 2)
+        let changed = await get("analyses", ["if-none-match": tags["analyses"]!])
+        XCTAssertEqual(changed.status, .ok)
+        let guids = await get("guids", ["if-none-match": tags["guids"]!])
+        XCTAssertEqual(guids.status, .notModified)
+
+        // A registry written with no word to the feed is new at once.
+        try served.putCodedEntries(module: module("czn").sha256, rev: 33, by: "agent",
+                                   proposals: [try libraryProposal("SetMem")])
+        let library = await get("library", ["if-none-match": tags["library"]!])
+        XCTAssertEqual(library.status, .ok)
+        XCTAssertEqual(library.body, try CASService.encoded(try served.libraryIndex()))
+    }
+
+    /// A list made while something could not be read is not kept, though the
+    /// feed saw no change; a folder that cannot be read is an error.
+    func testAnIncompleteListIsNotKept() async throws {
+        for name in ["a", "b"] { try served.putAnalysis(module: module(name), recipe: recipe, artifact: artifact(1)) }
+        await service.feed.rescan()
+        let manifest = served.analysesURL.appendingPathComponent("\(module("a").sha256.hex)/\(recipe.id)/manifest.json")
+        let aside = directory.appendingPathComponent("aside")
+        try FileManager.default.moveItem(at: manifest, to: aside)
+        let without = try await remote.modules()
+        XCTAssertEqual(without.flatMap(\.manifests).count, 1)
+        try FileManager.default.moveItem(at: aside, to: manifest)
+        let whole = try await remote.modules()
+        XCTAssertEqual(whole.flatMap(\.manifests).count, 2)
+
+        await service.feed.rescan()
+        // A write is in a kept list once the feed has looked.
+        try served.putAnalysis(module: module("c"), recipe: recipe, artifact: artifact(2))
+        let kept = try await remote.modules()
+        XCTAssertEqual(kept.count, 2, "the list of two was kept, and the feed has not looked yet")
+        await service.feed.rescan()
+        let three = try await remote.modules()
+        XCTAssertEqual(three.count, 3)
+
+        try served.putAnalysis(module: module("d"), recipe: recipe, artifact: artifact(3))
+        await service.feed.rescan()
+        try FileManager.default.moveItem(at: served.analysesURL, to: aside)
+        try Data().write(to: served.analysesURL)
+        do {
+            _ = try await remote.modules()
+            XCTFail("a folder that cannot be read is no empty list")
+        } catch RemoteStore.Failure.refused(let status, _, _) { XCTAssertGreaterThanOrEqual(status, 400) }
+        try FileManager.default.removeItem(at: served.analysesURL)
+        try FileManager.default.moveItem(at: aside, to: served.analysesURL)
+        let four = try await remote.modules()
+        XCTAssertEqual(four.count, 4)
+    }
+
+    /// The app asks again for a list only when it changed, and a mirror whose
+    /// server changed while it was away is brought up to it.
+    func testAConnectionAgainReadsOnlyWhatIsNew() async throws {
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        let first: (value: ServedStoreProtocol.Modules?, tag: String?) = try await remote.list("analyses", unless: nil)
+        XCTAssertEqual(first.value?.modules.count, 1)
+        let same: (value: ServedStoreProtocol.Modules?, tag: String?) = try await remote.list("analyses", unless: first.tag)
+        XCTAssertNotNil(first.tag)
+        XCTAssertNil(same.value)
+        XCTAssertEqual(same.tag, first.tag)
+
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"))
+        let store = try await mirror.connect()
+        try await mirror.connect()
+        XCTAssertEqual(store.modules(), served.modules())
+        // Through the feed, then away and back: neither leaves an old tag behind.
+        try served.putAnalysis(module: module("b"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        try await mirror.follow(wait: 0)
+        XCTAssertEqual(store.modules(), served.modules())
+        try FileManager.default.removeItem(at: served.analysesURL.appendingPathComponent(module("b").sha256.hex))
+        await service.feed.rescan()
+        try await mirror.connect()
+        XCTAssertNil(try store.analysis(module: module("b").sha256))
+        XCTAssertNotNil(try store.analysis(module: module("a").sha256))
+    }
+
+    /// Those who ask while a list is made wait for it, and a failure is not kept.
+    func testAListIsMadeOnceForAllWhoAsk() async throws {
+        final class Count: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func next() -> Int { lock.withLock { value += 1; return value } }
+            var now: Int { lock.withLock { value } }
+        }
+        let count = Count(), lists = ReadyLists()
+        let request = HTTPRequest(method: "GET", path: "/", query: [:], headers: [:], body: Data())
+        do {
+            _ = try await lists.answer(request, .guids, version: "0") { throw HTTPError(.conflict, "no") }
+            XCTFail("a list that cannot be made is an error")
+        } catch let error as HTTPError { XCTAssertEqual(error.status, .conflict) }
+        try await withThrowingTaskGroup(of: Data.self) { group in
+            for _ in 0..<20 {
+                group.addTask {
+                    try await lists.answer(request, .guids, version: "0") {
+                        Thread.sleep(forTimeInterval: 0.05)
+                        return .init(data: Data("made \(count.next())".utf8))
+                    }.body
+                }
+            }
+            for try await body in group { XCTAssertEqual(body, Data("made 1".utf8)) }
+        }
+        _ = try await lists.answer(request, .guids, version: "1") { .init(data: Data("made \(count.next())".utf8)) }
+        XCTAssertEqual(count.now, 2)
+    }
+
     func testAClientReadsARootAndOnlyThePartsItAsksFor() async throws {
         let whole = artifact(3)
         let manifest = try await remote.putAnalysis(module: module("a"), recipe: recipe, artifact: whole)
@@ -690,6 +836,8 @@ final class CASServiceTests: XCTestCase {
 
         // The person collects analyses on the server; the mirror follows.
         try FileManager.default.removeItem(at: served.analysesURL.appendingPathComponent(module("a").sha256.hex))
+        // Seen by the server's watch on its folder; there is none here.
+        await service.feed.rescan()
         try await mirror.connect()
         XCTAssertNil(try store.analysis(module: module("a").sha256))
 

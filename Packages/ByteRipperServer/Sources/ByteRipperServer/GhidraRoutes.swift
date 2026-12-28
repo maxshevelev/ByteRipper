@@ -137,10 +137,7 @@ enum GhidraRoutes {
         // A report about a tool, by whoever the token is; an administrator
         // lists them and marks one resolved (`IssueBook`).
         router.add("POST", "\(prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
-            try mayReport(request)
-            let report = try request.json(IssueBook.Report.self)
-            let data = try await answer { try await host.reportIssue(report, by: holder(request)) }
-            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+            try await report(request, to: host)
         }
         // The token's own reports, open and resolved, with the answers.
         router.add("GET", "\(prefix)/issues/mine", access: .token) { request in
@@ -563,6 +560,14 @@ enum GhidraRoutes {
 
     /// Who may report a problem with a tool: an account at `analyse` and above,
     /// and a token of nobody's with `ghidra.use` (`Design/SERVER_ACCOUNTS.md` §8).
+    static func report(_ request: HTTPRequest, to host: GhidraHost,
+                       limit: IssueBook.OpenLimit? = nil) async throws -> HTTPResponse {
+        try mayReport(request)
+        let report = try request.json(IssueBook.Report.self)
+        let data = try await answer { try await host.reportIssue(report, by: holder(request), limit: limit) }
+        return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+    }
+
     static func mayReport(_ request: HTTPRequest) throws {
         guard let principal = request.principal else { throw HTTPError(.unauthorized, "a token is needed") }
         if principal.account != nil, principal.mayAnalyse { return }

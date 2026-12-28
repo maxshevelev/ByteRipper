@@ -382,12 +382,13 @@ extension GhidraHost: GhidraBackend {
         try await reportIssue(report, by: callerHolder)
     }
 
-    public nonisolated func reportIssue(_ report: IssueBook.Report, by reporter: String) async throws -> Data {
+    public nonisolated func reportIssue(_ report: IssueBook.Report, by reporter: String,
+                                        limit: IssueBook.OpenLimit? = nil) async throws -> Data {
         guard let issues else {
             throw GhidraHostError(.install, "this host keeps no reports: there is no analysis server to send it to. "
                 + "Tell the person instead, with the call, its arguments and what came back.")
         }
-        return try IssueBook.encoder.encode(try await issues.report(report, by: reporter))
+        return try IssueBook.encoder.encode(try await issues.report(report, by: reporter, limit: limit))
     }
 
     public func myIssues(limit: Int) async throws -> Data {
@@ -612,7 +613,7 @@ public struct GhidraRemote: GhidraBackend {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await ServerPatience.data(for: request, in: session)
         } catch {
             throw GhidraHostError(.owner, "the analysis server cannot be reached: \(error.localizedDescription)")
         }

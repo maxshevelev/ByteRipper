@@ -221,19 +221,22 @@ final class CodeAnalysisLocation {
         isServerDoubtful = false
     }
 
-    /// Stays on the heartbeat, connecting again whenever it ends. A refusal —
-    /// a server from before the heartbeat — is asked again only now and then:
-    /// that server may be updated.
+    /// Stays on the heartbeat, connecting again whenever it ends. A server from
+    /// before the heartbeat answers 404 and is asked again only now and then: it
+    /// may be updated. So is one that refuses the token; a busy one sooner.
     private func listen(to remote: RemoteStore) async {
         while !Task.isCancelled {
             do {
                 try await remote.listenToHeartbeat { [weak self] in
                     await self?.heartbeatHeard()
                 }
-            } catch RemoteStore.Failure.refused {
+            } catch RemoteStore.Failure.refused(status: 404, _, _) {
                 heartbeatWatch.serverHasNoHeartbeat()
                 checkHeartbeat(at: Date())
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
+                continue
+            } catch RemoteStore.Failure.refused(let status, _, _) {
+                try? await Task.sleep(nanoseconds: (status == 429 || status == 503 ? 5 : 60) * 1_000_000_000)
                 continue
             } catch {}
             try? await Task.sleep(nanoseconds: 2_000_000_000)

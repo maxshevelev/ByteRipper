@@ -26,6 +26,11 @@ public actor ChangeFeed {
     /// firmware changes it without any module's changing.
     private var catalogueFingerprint: SHA256Digest?
     private(set) var seq = 0
+    /// How often the analyses have changed since the feed began: what their
+    /// list, made ready, is kept by (`ReadyLists`).
+    private var analysesVersion = 0
+    /// Both at once, so that they belong together.
+    var analyses: (version: Int, fingerprints: [SHA256Digest: SHA256Digest]) { (analysesVersion, fingerprints) }
     /// The modules of each step, and whether the registry changed with them,
     /// oldest first; at most `memory` steps.
     private var steps: [(seq: Int, modules: Set<SHA256Digest>, library: Bool, guids: Bool, registers: Set<String>,
@@ -68,6 +73,7 @@ public actor ChangeFeed {
         catalogueFingerprint = catalogue
         guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty || catalogueChanged else { return [] }
         seq += 1
+        if !changed.isEmpty { analysesVersion += 1 }
         steps.append((seq, changed, libraryChanged, guidsChanged, chips, catalogueChanged))
         if steps.count > memory { steps.removeFirst(steps.count - memory) }
         let woken = waiters

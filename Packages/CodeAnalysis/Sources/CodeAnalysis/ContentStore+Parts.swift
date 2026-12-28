@@ -624,10 +624,10 @@ enum PartedObject {
 
 /// gzip files: the platform's raw DEFLATE, which a gzip file wraps in a header
 /// and a trailer. `gzip -d` reads them.
-enum Gzip {
+public enum Gzip {
     private static let header = Data([0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF])
 
-    static func compress(_ data: Data) throws -> Data {
+    public static func compress(_ data: Data) throws -> Data {
         let deflated = try Platform.deflate(data)
         var file = header
         file.reserveCapacity(deflated.count + 18)
@@ -638,7 +638,7 @@ enum Gzip {
     }
 
     /// The bytes of a gzip file this store wrote; nil for anything else.
-    static func decompress(_ file: Data) -> Data? {
+    public static func decompress(_ file: Data) -> Data? {
         guard file.count >= 18, file.starts(with: header) else { return nil }
         let body = file.subdata(in: (file.startIndex + 10)..<(file.endIndex - 8))
         guard let inflated = try? Platform.inflate(body) else { return nil }

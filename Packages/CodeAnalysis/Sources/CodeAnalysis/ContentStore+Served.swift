@@ -73,13 +73,31 @@ extension ContentStore {
                             history: try? reviewHistory(module: module))
     }
 
+    /// Every module as a served store answers it. A folder that is there and
+    /// cannot be read is an error: a list without its modules would take them
+    /// from every mirror.
+    public func servedModules() throws -> [ServedModule] {
+        for folder in [analysesURL, reviewsURL] where FileManager.default.fileExists(atPath: folder.path) {
+            do {
+                _ = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            } catch {
+                throw CodeAnalysisError.storeUnreadable(file: folder.path, module: nil, why: "\(error)")
+            }
+        }
+        return modules().sorted().map(served)
+    }
+
     /// A hash of what the store holds of each module: the same exactly when
     /// nothing a reader sees has changed.
     public func fingerprints() -> [SHA256Digest: SHA256Digest] {
+        fingerprints(of: modules().lazy.map(served))
+    }
+
+    public func fingerprints(of served: some Sequence<ServedModule>) -> [SHA256Digest: SHA256Digest] {
         var result: [SHA256Digest: SHA256Digest] = [:]
-        for module in modules() {
-            if let data = try? encoder.encode(served(module)) {
-                result[module] = SHA256Digest(data: data)
+        for module in served {
+            if let data = try? encoder.encode(module) {
+                result[module.module] = SHA256Digest(data: data)
             }
         }
         return result

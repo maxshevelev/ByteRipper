@@ -306,6 +306,7 @@ reaches the part of the site that is about them.
 | Issues and tickets | of the account's own agents, read only | all |
 | Tokens | the account's own | an administrator: everybody's |
 | Profile | the account's own: name, password, sign out everywhere | the same |
+| Usage and limits | the account's own, read only | everybody's; limits changed with `console.manage` |
 | Catalogue of reviews | read | read; described and linked with `catalog` |
 | Documents, activity, status, configuration, accounts, every decision | not there | by §2 |
 | The app and agents, by token | within the account's level (§8) | the same, and `admin` tokens |
@@ -325,6 +326,29 @@ reaches the part of the site that is about them.
   and the requests of a sender. An address is taken from the proxy's header only
   when the request comes from the proxy. A limit on an account must not let a
   stranger keep its owner out.
+- An account has limits of its own there, whatever number of tokens it has
+  (`EntranceLimits`); at most 20 reports of a day and 100 open ones are among them.
+  A list that has not changed is answered 304 to who names its tag.
+- The console shows what each account uses at the public entrance, and an
+  administrator corrects its limits there (the person, 2026-12-28). The entrance
+  is not opened before this is built:
+  - for each account, today and each of the last 30 days: requests, bytes
+    answered, reports, the most calls at once, and the refusals counted by the
+    limit that made them; beside each number the limit in force, and when the
+    account was last there;
+  - the day's bytes, the requests of a minute, the reports of a day and the open
+    reports have a value for everybody and, where an administrator sets one, a
+    value of the account's own. Both are changed in the console, hold at once
+    without a restart, and are written to the activity with who changed what;
+  - the limits that protect the server itself (memory, calls and connections of
+    all together, indexes at once) are shown and not changed there;
+  - the counts and the values are kept in the database: a restart neither begins
+    an account's day anew nor loses a correction;
+  - amounts only: not which modules or functions an account read.
+- A person signed in at the public entrance sees the same numbers of their own
+  account, today and the last 30 days, with the limits in force and when the
+  day's count begins anew (the person, 2026-12-28). Never another account's, nor
+  how many accounts there are. It belongs to the first version of the site there.
 - The public card (§8), once built, is served at the public entrance.
 - A module's own bytes are not given at the public entrance, whatever the
   account's level: a person reads the analysis beside a dump of their own (the
