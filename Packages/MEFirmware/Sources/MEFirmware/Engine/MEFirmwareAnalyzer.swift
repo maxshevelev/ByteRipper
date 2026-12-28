@@ -1126,13 +1126,14 @@ public actor MEFirmwareAnalyzer {
         // The ME configuration, file by file: the map's paths, and for each
         // one both copies an image carries of it — the OEM Configuration
         // (FITC) partition's record of the file, or on CSME 11 to 14 the one in
-        // the volume's own files 6 and 7, which is what the build wrote, and the MFS volume's own file, which is what the platform
-        // holds now. Neither is dropped in favour of the other: the panel
-        // shows them side by side, because a setting the platform rewrote and
-        // one the build chose answer different questions. A setting the map
-        // knows and the file does not carry is left out
-        // (`ConfigurationDecoder`); the paths are the ones `FileTable.dat`
-        // gives, so this reads on any generation whose files carry File IDs.
+        // the volume's own files 6 and 7, which is what the build wrote, and the
+        // MFS volume's own file, which is what the platform holds now. Neither is
+        // dropped in favour of the other: the panel shows them side by side,
+        // because a setting the platform rewrote and one the build chose answer
+        // different questions. A setting the map knows and the file does not carry
+        // is left out (`ConfigurationDecoder`); the paths are the ones
+        // `FileTable.dat` gives, so this reads on any generation whose files carry
+        // File IDs.
         //
         // The map is the one this generation and this half of it have: a
         // generation nobody has mapped yet reads no configuration at all rather
@@ -1142,6 +1143,9 @@ public actor MEFirmwareAnalyzer {
                                                         family: platformFamily)
         var imageConfigurationBytes: [String: Data] = [:]
         var liveConfigurationBytes: [String: Data] = [:]
+        // The length of each live file that is ciphertext: its bytes are not
+        // settings, so nothing below decodes them.
+        var encryptedConfigurationSizes: [String: Int] = [:]
         // The feature pins the tool built into `/home/gpio/csme_pins`, if any:
         // read below with the value classes of this generation.
         var gpioReadings: GPIOPinReadings? = nil
@@ -1151,8 +1155,10 @@ public actor MEFirmwareAnalyzer {
             // the raw chain carries the trailer and the table after it, and a
             // setting is never read out of those.
             var contentSizes: [Int: Int] = [:]
+            var ownEncryption: [Int: Bool] = [:]
             for recorded in mfsVolume?.files ?? [] {
                 if let size = recorded.contentSize { contentSizes[recorded.index] = size }
+                ownEncryption[recorded.index] = recorded.integrity?.encryptionProtection
             }
             // The tool's path for each file: the image's file table where it
             // has one, and otherwise the volume's own home directory. A CSME 12
@@ -1164,6 +1170,7 @@ public actor MEFirmwareAnalyzer {
             // ID-keyed Intel Configuration asks for one — and its low-level
             // indices are no FTBL file's.
             var pathByIndex: [Int: String] = [:]
+            var encrypted: Set<Int> = []
             if info.usesFTBL, let table = fileTable {
                 let resolution = table.resolve(platform: info.ftblPlatform,
                                                dictionary: info.ftblDictionary)
@@ -1178,6 +1185,9 @@ public actor MEFirmwareAnalyzer {
                                                   dictionary: resolution.dictionary)?.path
                     else { continue }
                     pathByIndex[file.index] = path
+                    // The file's own table says it of this file, the image's
+                    // file table of every file of that name.
+                    if ownEncryption[file.index] ?? entry.encryption { encrypted.insert(file.index) }
                 }
             } else if let home = mfsVolume?.homeDirectory {
                 func walk(_ records: [MFSHomeRecord], prefix: String) {
@@ -1187,6 +1197,8 @@ public actor MEFirmwareAnalyzer {
                             walk(record.children, prefix: path)
                         } else {
                             pathByIndex[record.fileIndex] = path
+                            contentSizes[record.fileIndex] = record.size
+                            if record.encryptionProtection { encrypted.insert(record.fileIndex) }
                         }
                     }
                 }
@@ -1195,10 +1207,13 @@ public actor MEFirmwareAnalyzer {
             for file in info.files {
                 guard let path = pathByIndex[file.index], map.file(at: path) != nil
                 else { continue }
-                if let size = contentSizes[file.index] {
-                    liveConfigurationBytes[path] = Data(file.content.prefix(size))
+                // An empty file is empty whatever its flag says: only its
+                // Integrity table is stored.
+                let size = contentSizes[file.index] ?? file.content.count
+                if encrypted.contains(file.index), size > 0 {
+                    encryptedConfigurationSizes[path] = size
                 } else {
-                    liveConfigurationBytes[path] = file.content
+                    liveConfigurationBytes[path] = Data(file.content.prefix(size))
                 }
             }
 
@@ -1230,6 +1245,7 @@ public actor MEFirmwareAnalyzer {
                 let start = owning.content.startIndex + pin.offset
                 gpioBytes = owning.content.subdata(in: start..<(start + pin.size))
             } else if let pinIndex = pathByIndex.first(where: { $0.value == gpioPath })?.key,
+                      !encrypted.contains(pinIndex),
                       let file = info.files.first(where: { $0.index == pinIndex }),
                       !file.content.isEmpty {
                 let size = contentSizes[pinIndex] ?? file.content.count
@@ -1263,7 +1279,10 @@ public actor MEFirmwareAnalyzer {
         // CSME 11 to 14 have no such record in the partition: the build put the
         // files into the volume itself, as the streams of low-level files 6
         // (intel.cfg) and 7 (fitc.cfg). The OEM's record of a file replaces
-        // Intel's, so 7 is read after 6.
+        // Intel's, so 7 is read after 6. A file 7 whose chain is broken, or
+        // that holds no record, is not read at all: part of it would leave
+        // Intel's defaults standing for the settings that were lost.
+        let isFile7Whole = mfsInfo?.files.contains { $0.index == 7 && $0.intact } == true
         if let map = configurationMap, let info = mfsInfo {
             var built: [String: Data] = [:]
             func keep(_ path: String, owner: Int, offset: Int, size: Int) {
@@ -1273,14 +1292,16 @@ public actor MEFirmwareAnalyzer {
                 let start = stream.startIndex + offset
                 built[path] = stream.subdata(in: start..<(start + size))
             }
-            for stream in (mfsVolume?.configurations ?? []).sorted(by: { $0.owningFile < $1.owningFile }) {
+            for stream in (mfsVolume?.configurations ?? []).sorted(by: { $0.owningFile < $1.owningFile })
+            where stream.owningFile != 7 || isFile7Whole {
                 for file in stream.files {
                     keep(file.path, owner: stream.owningFile, offset: file.record.offset, size: file.record.size)
                 }
             }
             if let streams = mfsVolume?.configurationsByID, let table = fileTable {
                 let resolution = table.resolve(platform: info.ftblPlatform, dictionary: info.ftblDictionary)
-                for stream in streams.sorted(by: { $0.owningFile < $1.owningFile }) {
+                for stream in streams.sorted(by: { $0.owningFile < $1.owningFile })
+                where stream.owningFile != 7 || isFile7Whole {
                     for record in stream.records {
                         guard let path = table.record(withFileID: record.fileID, platform: resolution.platform,
                                                       dictionary: resolution.dictionary)?.path else { continue }
@@ -1289,6 +1310,18 @@ public actor MEFirmwareAnalyzer {
                 }
             }
             imageConfigurationBytes.merge(built) { partition, _ in partition }
+        }
+        // On those generations a volume without a whole file 7 has lost the
+        // OEM's settings, or never had any: what was read above is Intel's
+        // defaults. CSME 13.30 keeps no files 6 and 7; the one image of it at
+        // hand has the OEM Configuration partition.
+        var isOEMConfigurationMissing: Bool?
+        if identity.family == .csme, (11...14).contains(identity.major), let volume = mfsVolume,
+           mfsInfo != nil {
+            let hasFile7 = isFile7Whole
+                && (volume.configurations.contains { $0.owningFile == 7 && !$0.records.isEmpty }
+                    || (volume.configurationsByID ?? []).contains { $0.owningFile == 7 && !$0.records.isEmpty })
+            isOEMConfigurationMissing = !hasFile7 && (oemConfiguration?.recordsByID ?? []).isEmpty
         }
         // Where the live file system does not carry the pin file — an empty
         // copy, or an image never through its first boot — the build's own copy
@@ -1331,17 +1364,20 @@ public actor MEFirmwareAnalyzer {
                 let kept = MEConfigurationMap.File(path: layout.path, alias: layout.alias,
                                                    settings: settings)
                 func marked(_ page: ConfigurationFile.Page?) -> ConfigurationFile.Page? {
-                    guard let page else { return nil }
-                    return ConfigurationFile.Page(size: page.size, settings: page.settings.map { setting in
+                    guard var page else { return nil }
+                    page.settings = page.settings.map { setting in
                         var setting = setting
                         setting.condition = conditions.placed[setting.name]
                         setting.disabled = conditions.disabled[setting.name]
                         return setting
-                    })
+                    }
+                    return page
                 }
                 let fitc = imageConfigurationBytes[layout.path]
                     .flatMap { ConfigurationDecoder.page(of: kept, bytes: $0) }
-                let mfs = liveConfigurationBytes[layout.path]
+                let mfs = encryptedConfigurationSizes[layout.path]
+                    .map { ConfigurationFile.Page(size: $0, settings: [], isEncrypted: true) }
+                    ?? liveConfigurationBytes[layout.path]
                     .flatMap { ConfigurationDecoder.page(of: kept, bytes: $0) }
                 guard fitc != nil || mfs != nil else { return nil }
                 return ConfigurationFile(path: layout.path, alias: layout.alias,
@@ -1594,6 +1630,7 @@ public actor MEFirmwareAnalyzer {
             manufacturingLock: manufacturingLock,
             platformFamily: platformFamily,
             configuration: configuration.isEmpty ? nil : configuration,
+            isOEMConfigurationMissing: isOEMConfigurationMissing,
             gpioPins: gpioReadings,
             bootGuardProfile: bootGuardProfile,
             uepSettings: uepReadings,

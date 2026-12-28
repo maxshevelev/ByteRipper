@@ -79,6 +79,8 @@ import ToolModuleKit
     private var summaryBlocks: [MEASummaryBlock] = []
     /// The configuration as it was last built, the same way.
     private var configurationBlocks: [MEAConfigurationBlock] = []
+    /// The first column is Intel's defaults: the image holds no OEM settings.
+    private var isOEMConfigurationMissing = false
     /// The tab on screen.
     private var tabIndex = 0
     /// True while state is being shown — a selection the code made is not news,
@@ -876,9 +878,10 @@ import ToolModuleKit
     }
 
     /// The Configuration tab's blocks, fed and kept the way the summary's are.
-    func showConfiguration(_ blocks: [MEAConfigurationBlock]) {
-        guard blocks != configurationBlocks else { return }
+    func showConfiguration(_ blocks: [MEAConfigurationBlock], isOEMMissing: Bool = false) {
+        guard blocks != configurationBlocks || isOEMMissing != isOEMConfigurationMissing else { return }
         configurationBlocks = blocks
+        isOEMConfigurationMissing = isOEMMissing
         renderConfiguration()
         selectTab(tabIndex)
         if !blocks.isEmpty {
@@ -955,6 +958,14 @@ import ToolModuleKit
         configurationScroll.placeholder.isHidden = true
 
         let columns = configurationColumns
+        if isOEMConfigurationMissing {
+            let notice = ToolWrappingLabel(string: MEAText.configurationOEMMissing(
+                hasIntelColumn: columns.fitc, in: Localization.appLanguage))
+            notice.font = ToolPanelFont.body()
+            notice.textColor = .secondaryLabelColor
+            place(notice, in: stack)
+            stack.setCustomSpacing(12, after: notice)
+        }
         let nameWidth = ToolFieldList.nameWidth(
             for: configurationBlocks.flatMap { $0.rows.map(\.name) },
             // Every name has to fit beside the `?` on the rows that carry one,
@@ -978,10 +989,11 @@ import ToolModuleKit
                           // the build's copy is what the row was meant to be.
                           value: Self.configurationCell(columns.first(row),
                                                         differs: false,
-                                                        quiet: row.disabled),
+                                                        quiet: row.disabled
+                                                            || (!columns.fitc && row.isMFSEncrypted)),
                           second: columns.compares
                               ? Self.configurationCell(row.mfs, differs: row.differs,
-                                                       quiet: row.disabled)
+                                                       quiet: row.disabled || row.isMFSEncrypted)
                               : nil,
                           // The tool's own words about the setting, where it
                           // has them: the `?` beside the name opens them, with
@@ -1027,6 +1039,7 @@ import ToolModuleKit
     /// one value column the rows have.
     private var configurationColumns: ConfigurationColumns {
         ConfigurationColumns(
+            isOEMMissing: isOEMConfigurationMissing,
             fitc: configurationBlocks.contains { block in
                 block.rows.contains { $0.fitc != nil }
             },
@@ -1038,6 +1051,7 @@ import ToolModuleKit
     /// Which of the two value columns carry values, and what the first of them
     /// is.
     private struct ConfigurationColumns {
+        let isOEMMissing: Bool
         let fitc: Bool
         let mfs: Bool
 
@@ -1050,8 +1064,11 @@ import ToolModuleKit
         func first(_ row: MEAConfigurationRow) -> String? { fitc ? row.fitc : row.mfs }
 
         /// What the first value column is called.
-        var firstName: String { fitc ? MEAText.configurationFITC(in: Localization.appLanguage)
-                                     : MEAText.configurationMFS(in: Localization.appLanguage) }
+        var firstName: String {
+            guard fitc else { return MEAText.configurationMFS(in: Localization.appLanguage) }
+            return isOEMMissing ? MEAText.configurationIntel(in: Localization.appLanguage)
+                                : MEAText.configurationFITC(in: Localization.appLanguage)
+        }
     }
 
     /// A block of the tab — a file's heading or its rows — into the list, as

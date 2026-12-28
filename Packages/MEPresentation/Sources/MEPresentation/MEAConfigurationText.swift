@@ -23,6 +23,25 @@ extension MEAText {
         L("MFS", in: language)
     }
 
+    /// The first column where the image holds no OEM settings: what is in it
+    /// then is Intel's defaults, not the OEM's.
+    public static func configurationIntel(in language: AppLanguage) -> String {
+        L("Intel", in: language)
+    }
+
+    /// What the tab says above its rows in that case; the second sentence only
+    /// where there is an Intel column to speak of.
+    public static func configurationOEMMissing(hasIntelColumn: Bool, in language: AppLanguage) -> String {
+        let missing = L("This dump has no readable OEM settings (fitc.cfg).", in: language)
+        guard hasIntelColumn else { return missing }
+        return missing + " " + L("The Intel column shows Intel's defaults.", in: language)
+    }
+
+    /// What the MFS column shows for a file the engine keeps encrypted.
+    public static func configurationEncrypted(in language: AppLanguage) -> String {
+        L("encrypted", in: language)
+    }
+
     /// What a column shows where that copy of the file is not there at all: an
     /// image that has never completed a first boot has no file system copy, and
     /// one whose OEM Configuration partition is empty has no build copy. A dash

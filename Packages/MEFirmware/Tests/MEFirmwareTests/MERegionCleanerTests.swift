@@ -264,6 +264,50 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(applied(outcome, to: dump), factory)
     }
 
+    private struct FixtureDatabase: MEADataSource {
+        func database() async throws -> MEADatabase { MEADatabase.parse(FixtureDB.csme()) }
+    }
+
+    /// The Configuration tab's reading: without file 7 the build's column is
+    /// Intel's defaults and is said to be, and ciphertext is no value.
+    func testTheAnalysisTellsThatTheOEMSettingsAreMissing() async throws {
+        func read(_ files: [(index: Int, content: [UInt8])], cutsFile7: Bool = false) async throws -> FirmwareAnalysis {
+            var region = try used(try factory(major: 12, platform: 0), major: 12, platform: 0, files: files)
+            var params = ManifestFixture.Params()
+            params.major = 12
+            let manifest = ManifestFixture.manifest(params)
+            region.replaceSubrange(0x2100..<(0x2100 + manifest.count), with: manifest)
+            if cutsFile7 {
+                // File 7 is alone in the last Data page but one; its last chunk goes.
+                let table = Self.mfs + 9 * 0x2000 + MFSParser.pageHeaderSize
+                region[try XCTUnwrap((table..<(table + 122)).last { region[$0] == 0 })] = 0xFF
+            }
+            return try await MEFirmwareAnalyzer(data: FixtureDatabase()).analyze(region: region)
+        }
+        let build = OEMSettingsFileTests.mapped
+        let running = OEMSettingsFileTests.running([("mca/eom", [1]), ("pavp/lspcon_port", nil)])
+        let whole = try await read([(6, build), (7, build)] + running)
+        XCTAssertEqual(whole.version.major, 12)
+        XCTAssertEqual(whole.isOEMConfigurationMissing, false)
+        let bare = try await read([(6, build)] + running)
+        XCTAssertEqual(bare.isOEMConfigurationMissing, true)
+        // A file 7 without a record, or cut short, is not the OEM's settings.
+        let empty = try await read([(6, build), (7, [0, 0, 0, 0])] + running)
+        XCTAssertEqual(empty.isOEMConfigurationMissing, true)
+        let cut = try await read([(6, build), (7, build)] + running, cutsFile7: true)
+        XCTAssertEqual(cut.isOEMConfigurationMissing, true)
+        for analysis in [whole, bare, empty, cut] {
+            let port = try XCTUnwrap(analysis.configuration?.first { $0.path == "/home/pavp/lspcon_port" })
+            XCTAssertEqual(port.mfs?.isEncrypted, true)
+            XCTAssertEqual(port.mfs?.settings, [])
+            XCTAssertEqual(port.mfs?.size, 2)
+            XCTAssertEqual(port.fitc?.settings.first?.number, 0)
+            let eom = try XCTUnwrap(analysis.configuration?.first { $0.path == "/home/mca/eom" })
+            XCTAssertNil(eom.mfs?.isEncrypted)
+            XCTAssertEqual(eom.mfs?.settings.first?.number, 1)
+        }
+    }
+
     func testAMissingFile7IsMadeFromTheRunningFiles() throws {
         let intel = OEMSettingsFileTests.intel(1)
         let factory = try factory(major: 12, platform: 0, files: [(6, intel), (7, OEMSettingsFileTests.intel(5))],

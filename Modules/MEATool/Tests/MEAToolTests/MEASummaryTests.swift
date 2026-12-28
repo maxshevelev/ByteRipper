@@ -1360,6 +1360,26 @@ final class MEASummaryTests: XCTestCase {
                        "a dump that did not say which half reads as the mobile one")
     }
 
+    /// Ciphertext is no value: the cell says what it is, and is no disagreement.
+    func testAnEncryptedFileIsSaidToBeEncrypted() throws {
+        var a = try analysis([
+            "family": "csme", "manifest": manifestJSON(),
+            "version": ["major": 16, "minor": 1, "hotfix": 25, "build": 1991],
+        ])
+        a.configuration = [
+            ConfigurationFile(path: "/home/mca/eom_config", alias: "EOM_Config",
+                              fitc: .init(size: 2, settings: [
+                                  ConfigurationSetting(name: "EomFirstBootEnabled", number: 0),
+                              ]),
+                              mfs: .init(size: 2, settings: [], isEncrypted: true)),
+        ]
+        let rows = MEAConfiguration.build(a, in: .english)[0].rows
+        XCTAssertEqual(rows.map(\.mfs), ["encrypted", "encrypted"])
+        XCTAssertEqual(rows.map(\.fitc), ["No", nil])
+        XCTAssertEqual(rows.map(\.differs), [false, false])
+        XCTAssertEqual(rows.map(\.isMFSEncrypted), [true, true])
+    }
+
     /// A row carries what the tool says about its setting, under the
     /// identifier the row itself does not show — the heading of the `?` beside
     /// the name. A setting the map does not list, or one MFIT has nothing to

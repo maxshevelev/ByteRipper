@@ -142,6 +142,11 @@ public struct FirmwareAnalysis: Codable, Sendable, Equatable, Identifiable {
     /// nil where the analysis read no configuration at all — an image whose
     /// files carry no File IDs and whose OEM Configuration holds no records.
     public var configuration: [ConfigurationFile]? = nil
+    /// On CSME 11 to 14 (ours): the image holds no readable OEM settings,
+    /// neither file 7 (`fitc.cfg`) nor an OEM Configuration partition, and the
+    /// build's column of `configuration` is Intel's defaults out of file 6.
+    /// Nil on every other generation, and where the volume was not read.
+    public var isOEMConfigurationMissing: Bool? = nil
     /// The feature pins the firmware drives (ours), out of
     /// `/home/gpio/csme_pins` — the file Flash Image Tool writes from its
     /// `MeFeaturePins` settings — read through the tool's own value classes
@@ -616,11 +621,16 @@ public struct ConfigurationFile: Codable, Sendable, Equatable, Identifiable {
     public struct Page: Codable, Sendable, Equatable {
         /// How many bytes of it there are.
         public var size: Int
+        /// Empty where the page is encrypted.
         public var settings: [ConfigurationSetting]
+        /// The file system keeps this file encrypted with a key of the PCH:
+        /// the file is there, and its settings cannot be read. Nil otherwise.
+        public var isEncrypted: Bool?
 
-        public init(size: Int, settings: [ConfigurationSetting]) {
+        public init(size: Int, settings: [ConfigurationSetting], isEncrypted: Bool? = nil) {
             self.size = size
             self.settings = settings
+            self.isEncrypted = isEncrypted
         }
     }
 
@@ -2945,5 +2955,8 @@ public enum EngineModelRevision {
     /// Information v2, which CSME 18 and later carry instead of 0x0F (upstream
     /// `CSE_Ext_23`). Its VCN and ARB SVN now answer rows 9 and 10, which read
     /// nil on those generations before.
-    public static let current = 63
+    /// 64 adds `isOEMConfigurationMissing` and `ConfigurationFile.Page.isEncrypted`:
+    /// Intel's defaults and ciphertext are no longer shown as the OEM's
+    /// settings and as values. Ours.
+    public static let current = 64
 }

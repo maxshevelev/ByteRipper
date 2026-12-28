@@ -292,7 +292,9 @@ struct MEFirmwareCLI {
             print("live record:   \(name) = \(value)")
         }
         // The configuration tab's own content, file by file.
-        let configurationMap = MEConfigurationMap.forME(major: result.version.major)
+        if result.isOEMConfigurationMissing == true { print("configuration: no OEM settings, FITC = Intel's defaults") }
+        let configurationMap = MEConfigurationMap.forME(major: result.version.major,
+                                                        family: result.platformFamily)
         for file in result.configuration ?? [] {
             let sizes = [file.fitc.map { "FITC \($0.size)" }, file.mfs.map { "MFS \($0.size)" }]
                 .compactMap { $0 }.joined(separator: ", ")
@@ -306,6 +308,7 @@ struct MEFirmwareCLI {
             for name in names {
                 let setting = layout?.settings.first { $0.name == name }
                 func cell(_ page: ConfigurationFile.Page?) -> String {
+                    if page?.isEncrypted == true { return "encrypted" }
                     guard let value = page?.settings.first(where: { $0.name == name }) else {
                         return "—"
                     }

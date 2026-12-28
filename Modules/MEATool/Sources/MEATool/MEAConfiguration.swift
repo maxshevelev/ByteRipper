@@ -80,8 +80,11 @@ public enum MEAConfiguration {
                     disabled: disabled != nil,
                     fitc: MEAText.configurationValue(fitc.first { $0.name == name },
                                                      layout: setting, in: language),
-                    mfs: MEAText.configurationValue(mfs.first { $0.name == name },
-                                                    layout: setting, in: language))
+                    mfs: file.mfs?.isEncrypted == true
+                        ? MEAText.configurationEncrypted(in: language)
+                        : MEAText.configurationValue(mfs.first { $0.name == name },
+                                                     layout: setting, in: language),
+                    isMFSEncrypted: file.mfs?.isEncrypted == true)
             }
             return MEAConfigurationBlock(
                 alias: file.alias,
@@ -125,19 +128,21 @@ public struct MEAConfigurationRow: Sendable, Equatable {
     public let fitc: String?
     /// The file system's copy — the state in force.
     public let mfs: String?
+    /// The file system keeps the file encrypted: `mfs` says so, and is no value.
+    public let isMFSEncrypted: Bool
 
     /// Whether the two copies disagree, which is the row a reader is looking
     /// for and the one the view marks. A copy that is not there at all is not a
     /// disagreement: an image nobody has booted has one column and no
     /// argument.
     public var differs: Bool {
-        guard let fitc, let mfs else { return false }
+        guard !isMFSEncrypted, let fitc, let mfs else { return false }
         return fitc != mfs
     }
 
     public init(name: String, identifier: String, help: String? = nil, note: String? = nil,
                 condition: ConfigurationCondition? = nil, disabled: Bool = false,
-                fitc: String?, mfs: String?) {
+                fitc: String?, mfs: String?, isMFSEncrypted: Bool = false) {
         self.name = name
         self.identifier = identifier
         self.help = help
@@ -146,6 +151,7 @@ public struct MEAConfigurationRow: Sendable, Equatable {
         self.disabled = disabled
         self.fitc = fitc
         self.mfs = mfs
+        self.isMFSEncrypted = isMFSEncrypted
     }
 }
 

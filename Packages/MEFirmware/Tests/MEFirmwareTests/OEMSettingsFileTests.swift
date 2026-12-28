@@ -288,6 +288,9 @@ final class OEMSettingsFileTests: XCTestCase {
         OEMSettingsFileTests().named([("a/x", 1, 0, [value]), ("pavp/hdcp_ports", 1, 0x400, [1])])
     }
 
+    /// Two files the configuration map of CSME 12 has.
+    static let mapped = OEMSettingsFileTests().named([("mca/eom", 1, 0, [0]), ("pavp/lspcon_port", 1, 0x400, [0])])
+
     func testADamagedRunningFileIsNamed() throws {
         let intel = named([("a/x", 1, 0, [1]), ("a/y", 1, 0, [1])])
         let files = running([("a/x", [2]), ("a/y", [3])]).map {
