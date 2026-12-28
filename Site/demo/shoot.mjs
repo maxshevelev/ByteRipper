@@ -23,6 +23,8 @@ try {
   // Clicks the first visible element whose label, title or text matches.
   const find = (re) => js(`(()=>{const r=${re};for(const e of document.querySelectorAll('button,[role=button],[role=treeitem],[role=menuitem],[role=row],a,li,span')){const s=[e.getAttribute('aria-label'),e.title,e.textContent.length<90?e.textContent:''].join('|');const b=e.getBoundingClientRect();if(b.width&&b.height&&r.test(s))return [b.x+b.width/2,b.y+b.height/2,s]}return null})()`);
   const clicks = {}; const press = async (re, n, name) => { const p = await find(re); if (name && p) clicks[name] = [p[0], p[1]]; console.log("press", re, "->", p && p[2]); if (p) await click(p[0], p[1], n); await sleep(900); return p; };
+  // A dump dropped before the page takes drops is a download to Chrome, which put it into the person's Downloads: none are allowed.
+  await cdp("Browser.setDownloadBehavior", { behavior: "deny" });
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 2, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await cdp("Emulation.setLocaleOverride", { locale: lang }).catch(() => {});
