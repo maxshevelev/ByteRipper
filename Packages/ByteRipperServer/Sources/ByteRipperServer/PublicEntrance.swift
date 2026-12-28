@@ -92,7 +92,8 @@ enum PublicEntrance {
                     response.body = try OutsideWords.catalogue(response.body)
                 } else if route.pattern.hasPrefix("\(ghidra)/issues/") {
                     let words = try OutsideWords(for: request.principal?.account, in: tokens)
-                    response.body = try words.reports(response.body, own: GhidraRoutes.holder(request))
+                    let own = try request.principal?.account.map { try Console.holders(of: $0, in: tokens) } ?? []
+                    response.body = try words.reports(response.body, own: own.union([GhidraRoutes.holder(request)]))
                 }
                 return response
             }
@@ -135,7 +136,7 @@ enum PublicEntrance {
     ]
 
     static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, book: EntranceBook, site: Site? = nil,
-                       limits given: EntranceLimits? = nil,
+                       limits given: EntranceLimits? = nil, addresses: EntranceAddresses? = nil,
                        log: @escaping @Sendable (String) -> Void) -> HTTPServer {
         let limits = given ?? EntranceLimits(book: book, log: { log("public \($0)") })
         var configuration = HTTPServer.Configuration(
@@ -143,6 +144,7 @@ enum PublicEntrance {
             log: { log("public \($0)") },
             screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : site?.screen($0) })
         configuration.headers = headers
+        configuration.onRequest = addresses.map { addresses in { addresses.count($0) } }
         configuration.socket = socket.path
         configuration.client = { client(of: $0) }
         configuration.hidesNothingServed = true

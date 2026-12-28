@@ -13,12 +13,19 @@ extension String {
     /// itself. A route of the server and a path from a source tree stay.
     public var withoutPaths: String {
         guard contains(where: { $0 == "/" || $0 == "\\" }) else { return self }
-        let root = #"(?:file://|~[\w.-]*/|/(?:Users|Volumes|home|data|tmp|private|var|root|mnt|media|srv|opt)/|(?<![A-Za-z])[A-Za-z]:\\)"#
-        return [(#"(["`])"# + root + #"(?:(?!\1).)*"#, "$1<path>"), (#"“"# + root + #"[^”\n\r]*"#, "“<path>"), (#"«"# + root + #"[^»\n\r]*"#, "«<path>"),
-                (#"(?<![\w/.-])"# + root + ".*", "<path>"),
-                (#"(?<![\w/.<>)])/(?!(?:cas|ghidra|site)/v1/)[\w.@+~%-]+(?:/[\w.@+~%-]*)+"#, "<path>")]
-            .reduce(self) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        return Self.paths.reduce(self) {
+            $1.0.stringByReplacingMatches(in: $0, range: NSRange($0.startIndex..., in: $0), withTemplate: $1.1)
+        }
     }
+
+    // A signal's name is no path: `~CS/WR`, `/RESET/PWRGD`.
+    private static let paths: [(NSRegularExpression, String)] = {
+        let root = #"(?:file://|~(?:[a-z_][\w.-]*)?/|/(?:Users|Volumes|home|data|tmp|private|var|root|mnt|media|srv|opt)/|(?<![A-Za-z])[A-Za-z]:\\)"#
+        return [(#"(["`])"# + root + #"(?:(?!\1).)*"#, "$1<path>"), (#"“"# + root + #"[^”\n\r]*"#, "“<path>"), (#"«"# + root + #"[^»\n\r]*"#, "«<path>"),
+                (#"(?:(?<![\w/.-])|(?<=-[FIL]))"# + root + ".*", "<path>"),
+                (#"(?<![\w/.<>)])/(?!(?:cas|ghidra|site)/v1/)(?=[\w.@+~%/-]*[a-z])[\w.@+~%-]+(?:/[\w.@+~%-]*)+"#, "<path>")]
+            .map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+    }()
 }
 
 extension ServedModule {

@@ -9,24 +9,28 @@ import ServerConsole
 /// (`WithoutNames`): no name of another person, no name of a file somebody
 /// uploaded, and no path of this server.
 struct OutsideWords: Sendable {
-    /// Other accounts' tokens as records name them, longest first.
-    private let others: [String]
+    /// Other accounts' tokens as records name them, whole names alone: a token
+    /// "mac" is not in "token machine".
+    private let others: NSRegularExpression?
 
     init(for account: String?, in tokens: TokenStore) throws {
-        others = Set(try tokens.all().filter { $0.account == nil || $0.account != account }
+        let names = Set(try tokens.all().filter { $0.account == nil || $0.account != account }
             .flatMap { ["token \($0.name)"] + ($0.name.contains("/") ? [$0.name] : []) }).sorted { $0.count > $1.count }
+        others = names.isEmpty ? nil
+            : try NSRegularExpression(pattern: "(?<!\\w)(?:\(names.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")))(?!\\w)")
     }
 
     /// Words of the server's people, for one account to read.
     func text(_ text: String) -> String {
-        others.reduce(text.withoutPaths) { $0.replacingOccurrences(of: $1, with: "somebody") }
+        let text = text.withoutPaths
+        return others?.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "somebody") ?? text
     }
 
     /// A report, or a list of them, as its reporter reads it: who answered is
     /// the maintainer, whoever it was.
-    func reports(_ data: Data, own holder: String) throws -> Data {
+    func reports(_ data: Data, own holders: Set<String>) throws -> Data {
         try Self.changing(data) { object in
-            guard let by = object["by"] as? String, by != holder else { return }
+            guard let by = object["by"] as? String, !holders.contains(by) else { return }
             object["by"] = "maintainer"
             if let note = object["note"] as? String { object["note"] = text(note) }
         }

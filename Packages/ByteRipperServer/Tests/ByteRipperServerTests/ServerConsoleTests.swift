@@ -557,11 +557,12 @@ final class ServerConsoleTests: XCTestCase {
 
         let events = try JSONValue.parse(ConsoleObserver.events(Data(#"""
             {"events":[{"seq":1,"kind":"publish_refused","name":"M","reason":"SecretName"},
-            {"seq":2,"kind":"a_later_kind","reason":"SecretName"},{"seq":3,"kind":"lease_release","reason":"discarded"}],"last":3}
+            {"seq":2,"kind":"a_later_kind","reason":"SecretName"},{"seq":3,"kind":"lease_release","reason":"discarded"},
+            {"seq":4,"kind":"entrance_switch","reason":"closed"}],"last":4}
             """#.utf8)))
-        XCTAssertEqual(events["events"]?.arrayValue?.map { $0["reason"] }, [nil, nil, "discarded"])
+        XCTAssertEqual(events["events"]?.arrayValue?.map { $0["reason"] }, [nil, nil, "discarded", "closed"])
         XCTAssertEqual(events["events"]?.arrayValue?.first?["name"], "M")
-        XCTAssertEqual(events["last"], 3)
+        XCTAssertEqual(events["last"], 4)
 
         let status = ConsoleObserver.status(["version": "1", "store": "/data/store", "socket": "/data/s", "tokens_file": "/data/t",
                                              "ghidra": "12.1.2 at /opt/ghidra", "sessions": 2])
@@ -643,7 +644,12 @@ final class ServerConsoleTests: XCTestCase {
         let taken = [try await set(mine), try await set(["limits": ["requests": 600]])]
         XCTAssertEqual(taken, [200, 200])
         let page = try await call("GET", "/admin/api/entrance", signed: olga.signed).body
-        XCTAssertEqual(page?["open"], false)
+        XCTAssertEqual([page?["open"], page?["configured"]], [false, false])
+        var switched: [Int] = []
+        for who in [max, olga.signed, ada.signed] {
+            switched.append(try await call("POST", "/admin/api/entrance/switch", signed: who, json: ["open": true]).status)
+        }
+        XCTAssertEqual(switched, [404, 403, 403], "no socket is named here: nothing to open")
         XCTAssertEqual(page?["limits"]?["requests"]?["value"], 600)
         let row = page?["accounts"]?.arrayValue?.first { $0["login"] == "ada" }
         XCTAssertEqual(row?["limits"]?["bytes"], ["value": 1_073_741_824, "own": true])

@@ -78,6 +78,8 @@ public final class ActivityLog: @unchecked Sendable {
         /// Limits of the public entrance changed: `name` is the account's login
         /// or `everybody`, `reason` the values before and after.
         public static let entranceLimit = "entrance_limit"
+        /// The public entrance opened or closed: `reason` says which.
+        public static let entranceSwitch = "entrance_switch"
     }
 
     public let database: Database

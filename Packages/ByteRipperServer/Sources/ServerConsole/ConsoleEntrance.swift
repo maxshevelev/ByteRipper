@@ -7,17 +7,33 @@ import ServerAuth
 /// §9): what each account used and may use there.
 public struct ConsoleEntrance: Sendable {
     public let book: EntranceBook
-    /// Whether this server listens there at all.
-    public let isOpen: Bool
+    public struct State: Sendable {
+        public let isOpen: Bool
+        /// Who switched it last, and when; nil while nobody has.
+        public let by: String?, at: Date?
+        public init(isOpen: Bool, by: String? = nil, at: Date? = nil) { (self.isOpen, self.by, self.at) = (isOpen, by, at) }
+    }
+
+    /// The entrance's switch; nil where the configuration names no socket.
+    public struct Switch: Sendable {
+        public let state: @Sendable () async -> State
+        /// Whether anything changed.
+        public let set: @Sendable (_ open: Bool, _ by: String) async throws -> Bool
+        public init(state: @escaping @Sendable () async -> State, set: @escaping @Sendable (_ open: Bool, _ by: String) async throws -> Bool) {
+            (self.state, self.set) = (state, set)
+        }
+    }
+
+    public let entranceSwitch: Switch?
     /// The limits that protect the server itself, by name: shown, not changed.
     public let server: [String: Int]
     /// Writes a change to the activity: whose limits, who changed them, what.
     public let changed: @Sendable (_ whose: String, _ by: String, _ what: String) -> Void
 
-    public init(book: EntranceBook, isOpen: Bool, server: [String: Int],
+    public init(book: EntranceBook, entranceSwitch: Switch?, server: [String: Int],
                 changed: @escaping @Sendable (_ whose: String, _ by: String, _ what: String) -> Void) {
         self.book = book
-        self.isOpen = isOpen
+        self.entranceSwitch = entranceSwitch
         self.server = server
         self.changed = changed
     }
@@ -27,9 +43,12 @@ extension Console {
     func addEntranceRoutes(_ add: Adding) {
         add("GET", "/admin/api/entrance", .permission(.consoleRead), nil) { _ in
             guard let entrance else { throw HTTPError(.notFound, "this server has no public entrance") }
-            let book = entrance.book
+            let book = entrance.book, state = await entrance.entranceSwitch?.state()
             return Self.json([
-                "open": .bool(entrance.isOpen),
+                "configured": .bool(state != nil),
+                "open": .bool(state?.isOpen ?? false),
+                "switched_by": state?.by.map { .string($0) } ?? .null,
+                "switched_at": state?.at.map { .string(Self.date($0)) } ?? .null,
                 "server": .object(entrance.server.mapValues { .int(Int64($0)) }),
                 "limits": Self.limits { limit in
                     ["value": .int(Int64(book.given(limit, to: nil) ?? limit.standard)),
@@ -45,6 +64,14 @@ extension Console {
                     return .object(members)
                 })
             ])
+        }
+
+        add("POST", "/admin/api/entrance/switch", .permission(.consoleManage), 1024) { request in
+            guard let entranceSwitch = entrance?.entranceSwitch else { throw HTTPError(.notFound, "the configuration names no public entrance") }
+            guard let open = (try? JSONValue.parse(request.body))?.objectValue?["open"]?.boolValue else {
+                throw HTTPError(.badRequest, "open: true or false is required")
+            }
+            return Self.json(["changed": .bool(try await entranceSwitch.set(open, request.principal?.name ?? "an administrator"))])
         }
 
         add("POST", "/admin/api/entrance/limits", .permission(.consoleManage), 4096) { request in

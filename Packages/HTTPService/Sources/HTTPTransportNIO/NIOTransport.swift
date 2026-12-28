@@ -11,6 +11,7 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
     // On the server's queue, like everything the protocol asks of it.
     private var listener: (any Channel)?
     private var connections: [ObjectIdentifier: NIOConnection] = [:]
+    private var stopped = false
 
     public init() {}
 
@@ -20,7 +21,7 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
         do {
             let listener = try await bootstrap.bind(host: address, port: Int(port)).get()
-            queue.sync { self.listener = listener }
+            try keep(listener, on: queue)
             return UInt16(listener.localAddress?.port ?? 0)
         } catch {
             throw HTTPTransportError("\(error)")
@@ -32,10 +33,27 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
         do {
             let listener = try await bootstrap(atMost: limit, queue: queue, onConnection: onConnection)
                 .bind(unixDomainSocketPath: path, cleanupExistingSocketFile: true).get()
-            queue.sync { self.listener = listener }
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            do {
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            } catch {
+                listener.close(promise: nil)
+                throw error
+            }
+            try keep(listener, on: queue)
         } catch {
             throw HTTPTransportError("\(error)")
+        }
+    }
+
+    /// A stop that came while the system bound it finds no listener to close:
+    /// it is closed here.
+    private func keep(_ listener: any Channel, on queue: DispatchQueue) throws {
+        try queue.sync {
+            guard !stopped else {
+                listener.close(promise: nil)
+                throw HTTPTransportError("stopped")
+            }
+            self.listener = listener
         }
     }
 
@@ -44,7 +62,8 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
         let active: @Sendable (NIOConnection) -> Void = { [weak self] connection in
             let id = ObjectIdentifier(connection)
             queue.async { [weak self] in
-                guard let self else { return connection.close() }
+                // Accepted just before the stop, and asked for after it.
+                guard let self, !self.stopped else { return connection.close() }
                 if let limit, self.connections.count >= limit { return connection.close() }
                 self.connections[id] = connection
                 onConnection(connection)
@@ -66,6 +85,7 @@ public final class NIOTransport: HTTPTransport, @unchecked Sendable {
     }
 
     public func stop() {
+        stopped = true
         // Waited for, so that the port is free once the server has stopped.
         try? listener?.close().wait()
         listener = nil

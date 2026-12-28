@@ -348,10 +348,16 @@ final class ServerTests: XCTestCase {
         // `sun_path` holds 104 bytes: a socket in /tmp, not under the test folder.
         configuration.mcpSocket = URL(fileURLWithPath: "/tmp/br-\(UUID().uuidString.prefix(8)).sock")
         configuration.clientTokenFile = directory.appendingPathComponent("token")
+        // What the public entrance wrote while it was open.
+        let addresses = tokens.database.url.deletingLastPathComponent().appendingPathComponent("public-entrance/2020-01-01.log")
+        try FileManager.default.createDirectory(at: addresses.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("192.0.2.7".utf8).write(to: addresses)
         let lines = Lines()
         let server = Server(configuration: configuration, log: { lines.add($0) })
         let port = try await server.start()
         defer { server.stop() }
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: addresses.path) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: addresses.path), "addresses run out with the entrance closed as well")
 
         let remote = RemoteStore(base: URL(string: "http://127.0.0.1:\(port)")!, token: secret)
         let hello = try await remote.hello()

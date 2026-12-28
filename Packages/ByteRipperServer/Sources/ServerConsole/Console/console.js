@@ -1583,6 +1583,8 @@
       case "document_add": what = pill("ok", "Uploaded", "A document uploaded"); detail = `by ${e.by} · ${e.reason}`; break;
       case "document_delete": what = pill("warn", "Deleted", "A document deleted"); detail = `by ${e.by} · ${e.reason}`; break;
       case "entrance_limit": what = pill("plain", "Limits", "Limits of the public entrance changed"); detail = `by ${e.by} · ${e.reason}`; break;
+      case "entrance_switch":
+        what = pill(e.reason === "opened" ? "ok" : "warn", e.reason === "opened" ? "Opened" : "Closed", "The public entrance"); detail = `by ${e.by}`; break;
       default: what = pill("plain", e.kind); detail = e.reason || "";
     }
     const server = e.kind === "server_start" || e.kind === "server_stop";
@@ -3081,8 +3083,7 @@
     const kv = (dl, pairs) => fill(dl, pairs.flatMap(([key, value]) => [h("dt", { text: key }), h("dd", { text: value })]));
 
     function update(data) {
-      fill(closed, data.open ? null
-        : h("div", { class: "notice", text: "The public entrance is closed: the server's configuration does not name its socket." }));
+      fill(closed, entranceState(data));
       refill(people.body, entranceTable(data));
       kv(common, ENTRANCE_LIMITS.map(({ key, label, show }) => [key === "bytes" ? "Answered a day" : label, show(data.limits[key].value)
         + (data.limits[key].value === data.limits[key].standard ? "" : `, standard ${show(data.limits[key].standard)}`)]));
@@ -3100,6 +3101,25 @@
       ]);
     }
     return { root, update };
+  }
+
+  function entranceState(data) {
+    if (!data.configured) return h("div", { class: "notice", text: "The public entrance is closed: the server's configuration does not name its socket." });
+    const who = data.switched_by ? ` ${data.open ? "Opened" : "Closed"} by ${data.switched_by}, ${new Date(data.switched_at).toLocaleString()}.` : " Nobody has opened it yet.";
+    const turn = async () => {
+      const open = !data.open;
+      if (!await confirmAction(open
+        ? { title: "Open the public entrance?", label: "Open", danger: false, iconName: "globe", text: "Users with a token are served from outside again." }
+        : { title: "Close the public entrance?", label: "Close", iconName: "globe",
+            text: "Every connection from outside ends now, running calls too. It stays closed after a restart, until it is opened here." })) return;
+      try {
+        await call("POST", "/admin/api/entrance/switch", { open });
+        toast(open ? "The public entrance is open" : "The public entrance is closed", "ok");
+      } catch (failure) { toast(failure.message, "error"); }
+      refresh();
+    };
+    return h("div", { class: "notice" }, h("span", { text: `The public entrance is ${data.open ? "open" : "closed"}.${who} ` }),
+      can("console.manage") ? h("button", { class: "btn small", type: "button", onclick: turn }, data.open ? "Close the public entrance" : "Open the public entrance") : null);
   }
 
   function entranceRefusals(refused) {

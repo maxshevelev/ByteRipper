@@ -70,6 +70,7 @@ public struct Site: Sendable {
     /// Who sent the request, as the entrance's limits count senders.
     private let sender: @Sendable (HTTPRequest) -> String?
     private let log: @Sendable (String) -> Void
+    private let signIns = SignInLines()
 
     public init(door: SiteDoor, accounts: AccountStore, tokens: TokenStore, records: Records, origin: String,
                 sender: @escaping @Sendable (HTTPRequest) -> String?, log: @escaping @Sendable (String) -> Void) throws {
@@ -145,7 +146,9 @@ public struct Site: Sendable {
             let change = try request.json(Change.self)
             guard let sender = sender(request) else { throw Self.noSender }
             do {
-                return Self.signedIn(try await door.changePassword(of: account, from: change.old, to: change.new, address: sender))
+                let entered = try await door.changePassword(of: account, from: change.old, to: change.new, address: sender)
+                log("site: \(account.login) changed the password")
+                return Self.signedIn(entered)
             } catch let error as HTTPError where error.status == .unauthorized {
                 // Not a session that has ended.
                 throw HTTPError(.unauthorized, "the current password is wrong", code: "wrong_password")
@@ -242,8 +245,16 @@ public struct Site: Sendable {
         struct SignIn: Decodable { let login: String; let password: String }
         let given = try request.json(SignIn.self)
         guard let sender = sender(request) else { throw Self.noSender }
-        return Self.signedIn(try await door.signIn(login: given.login, password: given.password, address: sender,
-                                                   browser: ServerAuthorizer.cookie(Self.browser, in: request.headers)))
+        do {
+            let entered = try await door.signIn(login: given.login, password: given.password, address: sender,
+                                                browser: ServerAuthorizer.cookie(Self.browser, in: request.headers))
+            signIns.count("signed in", "\(entered.account.login) signed in").forEach { log("site: \($0)") }
+            return Self.signedIn(entered)
+        } catch let error as HTTPError {
+            // Never the login: people type a password in its place.
+            signIns.count("sign-ins refused", "a sign-in refused, \(error.status.code)").forEach { log("site: \($0)") }
+            throw error
+        }
     }
 
     // MARK: - Answers

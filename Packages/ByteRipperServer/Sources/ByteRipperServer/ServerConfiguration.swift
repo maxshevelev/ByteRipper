@@ -85,8 +85,9 @@ public enum ServerCommand: Equatable {
                           folder by default
           --public-socket the public entrance's socket, for the proxy that faces
                           the internet: an account's token reads there, and
-                          nothing else is served. None by default. Not finished:
-                          it is not to face anybody yet
+                          nothing else is served. None by default. It begins
+                          closed, until an administrator opens it at the console.
+                          Not finished: it is not to face anybody yet
           --public-origin the address people reach that entrance at, written
                           https://name: with it the entrance also serves the
                           site where they see to their own account

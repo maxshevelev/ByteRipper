@@ -42,6 +42,10 @@ public final class Server {
     /// What accounts used at the public entrance, and what they may.
     private var entrance: EntranceBook?
     private var counts: Task<Void, Never>?
+    /// Who came there.
+    private var addresses: EntranceAddresses?
+    private var publicServer: HTTPServer?
+    private var entranceSwitch: EntranceSwitch?
     /// The build this run started as, once its start is written down, so its
     /// stop is too, under the same version: an install replaced while it ran
     /// is the next run's, not this one's.
@@ -218,6 +222,10 @@ public final class Server {
 
         let book = EntranceBook(database: database, log: log)
         entrance = book
+        // Made without an entrance too: what one wrote before runs out.
+        let addresses = EntranceAddresses(folder: tokens.database.url.deletingLastPathComponent()
+            .appendingPathComponent("public-entrance", isDirectory: true))
+        self.addresses = addresses
 
         // The console, on every address behind the admin token, and only
         // under this server's own names (decision 19).
@@ -232,7 +240,7 @@ public final class Server {
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
                                   events: events.map { [log] in Self.consoleEvents($0, say: log) },
                                   catalog: ghidra.map { GhidraRoutes.consoleCatalog($0) },
-                                  entrance: ConsoleEntrance(book: book, isOpen: configuration.publicSocket != nil,
+                                  entrance: ConsoleEntrance(book: book, entranceSwitch: configuration.publicSocket == nil ? nil : consoleSwitch(),
                                                             server: PublicEntrance.own()) { [events, log] whose, by, what in
                                       events?.append(.init(kind: ActivityLog.Kind.entranceLimit, name: whose, by: by, reason: what))
                                       log("public entrance: \(by) changed the limits of \(whose): \(what)")
@@ -285,15 +293,22 @@ public final class Server {
                 let http = PublicEntrance.server(
                     socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens,
                                                                        book: book, site: site, log: log),
-                    tokens: tokens, book: book, site: site, log: log)
-                try await http.start()
-                servers.append(http)
+                    tokens: tokens, book: book, site: site, addresses: addresses, log: log)
+                let entranceSwitch = EntranceSwitch(server: http, database: tokens.database, log: log) { [events, log] open, by in
+                    events?.append(.init(kind: ActivityLog.Kind.entranceSwitch, name: "public entrance", by: by, reason: open ? "opened" : "closed"))
+                    log("public entrance: \(open ? "opened" : "closed") by \(HTTPServer.loggable(by))")
+                }
+                self.entranceSwitch = entranceSwitch
+                publicServer = http
+                try await entranceSwitch.begin()
+                if await entranceSwitch.state.isOpen {
+                    log("public entrance on \(path.path), \(PublicEntrance.routes.count) routes, "
+                        + (configuration.publicOrigin.map { "site at \($0)" } ?? "no site"))
+                }
             } catch {
                 stop()
                 throw error
             }
-            log("public entrance on \(path.path), \(PublicEntrance.routes.count) routes, "
-                + (configuration.publicOrigin.map { "site at \($0)" } ?? "no site"))
         }
         log("console at http://\(Self.hostForURL(configuration.listens[0].host)):\(first)/admin")
         noteStart()
@@ -353,10 +368,12 @@ public final class Server {
     /// What the accounts used at the public entrance, written once a minute
     /// rather than with each request; the rest at the stop.
     private func keepCounts(of book: EntranceBook) {
-        counts = Task.detached(priority: .utility) { [log] in
+        counts = Task.detached(priority: .utility) { [log, addresses] in
             while !Task.isCancelled {
+                do { try addresses?.prune() } catch { log("old addresses of the entrance are not deleted: \(error)") }
                 try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
                 do { try book.flush() } catch { log("the entrance's counts are not written yet: \(error)") }
+                do { try addresses?.flush() } catch { log("the entrance's addresses of a minute are lost: \(error)") }
             }
         }
     }
@@ -407,6 +424,15 @@ public final class Server {
     }
 
     /// The console's view of the log.
+    /// The switch as the console asks for it: made before the entrance is, so
+    /// it looks for it at each call.
+    private func consoleSwitch() -> ConsoleEntrance.Switch {
+        ConsoleEntrance.Switch(state: { [weak self] in await self?.entranceSwitch?.state ?? .init(isOpen: false) }, set: { [weak self] open, by in
+            guard let entranceSwitch = await self?.entranceSwitch else { throw HTTPError(.unavailable, "the server is starting") }
+            return try await entranceSwitch.set(open: open, by: by)
+        })
+    }
+
     nonisolated static func consoleEvents(_ log: ActivityLog, say: @escaping @Sendable (String) -> Void) -> ConsoleEvents {
         ConsoleEvents(after: { seq, limit in
             struct Page: Encodable {
@@ -516,6 +542,10 @@ public final class Server {
         mcp?.stop()
         mcp = nil
         documents = nil
+        if let entranceSwitch { Task { await entranceSwitch.end() } }
+        entranceSwitch = nil
+        publicServer?.stop()
+        publicServer = nil
         for server in servers { server.stop() }
         servers = []
         watcher = nil
@@ -524,5 +554,7 @@ public final class Server {
         try? tokens?.flush()
         do { try entrance?.flush() } catch { log("the entrance's last counts are lost: \(error)") }
         entrance = nil
+        try? addresses?.flush()
+        addresses = nil
     }
 }

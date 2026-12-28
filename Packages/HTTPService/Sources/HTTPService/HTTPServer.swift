@@ -13,11 +13,14 @@ public protocol HTTPGate: Sendable {
     func leave(_ request: HTTPRequest, sent bytes: Int)
     /// A request was refused from its headers. Whether the log says so.
     func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool
+    /// A route answered. Whether the log says so.
+    func logsAnswer(of request: HTTPRequest, _ status: HTTPStatus) -> Bool
 }
 
 extension HTTPGate {
     public func serve(_ request: HTTPRequest, _ work: @Sendable () async -> HTTPResponse) async -> HTTPResponse { await work() }
     public func logsRefusal(of request: HTTPRequest, _ error: HTTPError) -> Bool { true }
+    public func logsAnswer(of request: HTTPRequest, _ status: HTTPStatus) -> Bool { true }
 }
 
 /// The listener: one address, one authorizer, one router.
@@ -370,7 +373,8 @@ public final class HTTPServer: @unchecked Sendable {
             self.report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .finished,
                                      started: started, status: response.status,
                                      duration: Date().timeIntervalSince(started),
-                                     principal: request.principal, peer: peer))
+                                     principal: request.principal, peer: peer),
+                        logged: gate?.logsAnswer(of: request, response.status) ?? true)
             self.queue.async {
                 if let stream = response.stream {
                     self.send(stream, head: self.dressed(response).streamHead(), on: connection, left: left)

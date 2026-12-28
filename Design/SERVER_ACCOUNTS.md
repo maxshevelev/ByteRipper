@@ -387,6 +387,25 @@ reaches the part of the site that is about them.
   objects are given as they are, since an object's name is its hash. A new
   revision does not take back what an older one says: the history names the
   older one, and its objects can be read.
+- **The switch.** An administrator closes the entrance at the console, and opens
+  it there again. Closed, nothing listens and every open connection is ended; it
+  stays closed over a restart, and the console says who switched it and when.
+  It begins closed: a socket in the configuration (`--public-socket`) says where
+  it would be and lets nobody in. If how it was left cannot be read, it stays
+  closed.
+- **What is written down.** The server's log has no line for a request answered
+  there, and no address: it says what went wrong inside, what was forbidden,
+  tokens that do not belong there, and sign-ins at the site, the first of a
+  minute and then their number, with the login only where the password was right.
+  Addresses are in files of their own, `public-entrance/<day>.log` beside the
+  database: for a minute, an address and an account the numbers of requests.
+  They are for the server's user alone, deleted after 14 days. A day's file
+  holds 20 MB of them; then a minute is one line with the numbers alone. The
+  site says that they are kept. A copy of the data folder made outside the
+  server holds them as long as it is kept, unless it leaves the folder out.
+- **What the app loses by it.** Without the name of the file a module was read
+  from, the app does not know which closed branch of a dump holds a reviewed
+  module: it marks it once the branch is opened.
 - **Who answers names nobody.** An answer to a report and a remark on a ticket
   hold no name of a person and no path. Tokens' names and paths are taken out of
   them at the public entrance; a person's name written as text is not found.

@@ -182,13 +182,25 @@ final class OutsideWordsTests: XCTestCase {
         XCTAssertTrue(lines.all.contains { $0.contains(directory.path) }, "\(lines.all)")
     }
 
+    /// A person's other token is not somebody else, and a name inside a word
+    /// is no name.
+    func testWhoIsSomebody() throws {
+        _ = try authorizer.tokens.add(name: "mac", rights: [.casRead])
+        let words = try OutsideWords(for: reader.account, in: authorizer.tokens)
+        XCTAssertEqual(words.text("token mac, token machine, mallory/mac, mallory/machine"), "somebody, token machine, somebody, mallory/machine")
+        let own: Set<String> = ["token ada/mac", "token ada/bench"]
+        let told = try words.reports(Data(#"[{"by":"token ada/bench"},{"by":"max"}]"#.utf8), own: own)
+        XCTAssertEqual(try JSONDecoder().decode([[String: String]].self, from: told).map { $0["by"] }, ["token ada/bench", "maintainer"])
+    }
+
     func testPaths() {
         for (text, told) in [("cannot open /data/support/x.db: no", "cannot open <path>"), ("(/etc/x/a.b)", "(<path>)"), ("from /Volumes/HDD 10Tb/Dump Samples/Ivan Petrov.bin", "from <path>"),
                              ("no body at /cas/v1/objects/parts", "no body at /cas/v1/objects/parts"), ("MdePkg/Library/a.c:12", "MdePkg/Library/a.c:12"),
                              ("https://example.org/a/b", "https://example.org/a/b"), ("https://example.org/home/b c", "https://example.org/home/b c"),
                              ("read \"/Users/x/My dumps/a.bin\" twice", "read \"<path>\" twice"), ("~/Desktop/My dump.bin", "<path>"),
                              ("see file:///Users/x/a b.bin\nthen", "see <path>\nthen"), ("C:\\Users\\x y\\a.bin", "<path>"),
-                             ("«/data/a b» и", "«<path>» и"), ("read/write 1/2", "read/write 1/2")] {
+                             ("«/data/a b» и", "«<path>» и"), ("read/write 1/2", "read/write 1/2"),
+                             ("~CS/WR low, /RESET/PWRGD", "~CS/WR low, /RESET/PWRGD"), ("see ~ada/x y", "see <path>"), ("cc -I/Users/ada/x y", "cc -I<path>")] {
             XCTAssertEqual(text.withoutPaths, told)
         }
     }

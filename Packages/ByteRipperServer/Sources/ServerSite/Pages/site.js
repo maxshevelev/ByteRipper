@@ -146,7 +146,7 @@
         throw e.status === 401 ? new Refusal(0, T.signIn.wrong) : e;
       }
       start();
-    }));
+    }), h("p", { class: "muted" }, T.signIn.kept));
   }
 
   function passwordForm(oldLabel, done) {

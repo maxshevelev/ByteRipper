@@ -18,6 +18,7 @@ window.siteTexts = {
     login: "Login",
     password: "Password",
     button: "Sign in",
+    kept: "To protect itself the server keeps the address you come from and the number of your requests for 14 days, and what your account used for 30.",
     out: "Sign out",
     wrong: "The login or the password is wrong.",
     wait: (seconds) => `Too many attempts. Try again in ${seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}.`,

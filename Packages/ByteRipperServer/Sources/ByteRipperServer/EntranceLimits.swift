@@ -151,6 +151,18 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         }
     }
 
+    /// What a route answered is counted for its account and its address, without
+    /// a line of its own: a reader asks for much that is not there. A line is
+    /// for what went wrong here and for what was forbidden. An account told to
+    /// come again later is in its counts.
+    func logsAnswer(of request: HTTPRequest, _ status: HTTPStatus) -> Bool {
+        switch status {
+        case .unavailable: return false
+        case .unauthorized, .forbidden: return !Site.isSite(request)
+        default: return status.code >= 500
+        }
+    }
+
     /// One sender: an IPv4 address, also one written as IPv6, or the /64 a
     /// line at home is given.
     static func sender(_ address: String) -> String {
@@ -180,9 +192,9 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
             defer { accounts[id] = account }
             // An account's refusals: a line for the first in a minute, and one
             // with their number once the minute is over.
-            let before = account.refused.count
+            let before = account.refused.count, since = account.refused.start
             if account.refused.turn(time), before > 1 {
-                lines.append("account \(HTTPServer.loggable(id)): \(before) requests refused in a minute")
+                lines.append("account \(HTTPServer.loggable(id)): \(before) requests refused in the minute from \(Date().addingTimeInterval(since - time).ISO8601Format())")
             }
             guard let (why, refusal) = admit(request, of: id, to: &account, at: time) else { return nil }
             book.count(id, token: request.principal?.id ?? "") { $0.refuse(why) }
