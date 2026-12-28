@@ -37,6 +37,7 @@ final class ServerRelayReconnectTests: XCTestCase {
         }
 
         var messages: [JSONValue] { lock.withLock { received } }
+        var isReached: Bool { lock.withLock { !open.isEmpty } }
 
         func stop() {
             listener.stop()
@@ -135,6 +136,8 @@ final class ServerRelayReconnectTests: XCTestCase {
     func testARestartCostsTheRunningCallAndNotTheConnection() throws {
         let first = try Server(path: path, connection: 1)
         let (client, ended, code) = start()
+        // Until it has the server the relay answers an opening itself.
+        for _ in 0..<500 where !first.isReached { Thread.sleep(forTimeInterval: 0.01) }
         let params: JSONValue = ["protocolVersion": "2025-06-18", "clientInfo": ["name": "tester"]]
         client.request(1, "initialize", params)
         XCTAssertEqual(try client.next()["result"]?["connection"], 1)

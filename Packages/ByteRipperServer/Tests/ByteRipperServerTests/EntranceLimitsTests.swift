@@ -112,6 +112,73 @@ final class EntranceLimitsTests: XCTestCase {
         XCTAssertEqual(later, 200)
     }
 
+    /// An answer counts until it has gone, not until it is made; the next call
+    /// waits for the room, and another account has its own.
+    func testAnAnswerHoldsItsRoomUntilItHasGone() async throws {
+        let limits = limits { $0.accountMemory = 20 << 20; $0.memory = 40 << 20; $0.turn = 0.5 }
+        let parts = "/cas/v1/objects/parts", large = Data(count: 10 << 20)
+        func call(_ account: String, _ path: String) async -> Int {
+            await limits.serve(request(account, path)) { .bytes(large) }.status.code
+        }
+        let first = await call("ada", parts)
+        XCTAssertEqual(first, 200)
+        // 10 MB still on their way, 16 more do not fit into 20.
+        let second = await call("ada", parts)
+        XCTAssertEqual(second, 503)
+        let small = await limits.serve(request("ada", "/cas/v1/hello")) { .bytes(Data()) }.status.code
+        XCTAssertEqual(small, 200)
+        let bob = await call("bob", parts)
+        XCTAssertEqual(bob, 200)
+        // One that waits starts as soon as the first answer has gone.
+        async let waited = call("ada", parts)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        limits.leave(request("ada", parts), sent: large.count)
+        let third = await waited
+        XCTAssertEqual(third, 200)
+        // Ada's 10 and Bob's 10 of the 40 are held: Eve has room, Dan has not.
+        let eve = await call("eve", parts), dan = await call("dan", parts)
+        XCTAssertEqual([eve, dan], [200, 503])
+    }
+
+    /// An answer as large as the room kept for it lets nobody in when it is
+    /// made, only when it has gone.
+    func testAFullAnswerLetsNobodyInBeforeItHasGone() async throws {
+        let limits = limits { $0.accountMemory = 16 << 20; $0.turn = 5 }
+        let parts = "/cas/v1/objects/parts", full = Data(count: 16 << 20)
+        final class Started: @unchecked Sendable { var value = false }
+        let started = Started()
+        let first = Task { await limits.serve(request("ada", parts)) {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return .bytes(full)
+        } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let second = Task { await limits.serve(request("ada", parts)) { started.value = true; return .bytes(Data()) } }
+        _ = await first.value
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(started.value)
+        limits.leave(request("ada", parts), sent: full.count)
+        let code = await second.value.status.code
+        XCTAssertEqual(code, 200)
+    }
+
+    func testTwoIndexesAreMadeAtOnce() async throws {
+        let limits = limits { $0.turn = 0.3 }
+        let index = "/cas/v1/objects/x/index"
+        func make(_ account: String, for seconds: Double) -> Task<Int, Never> {
+            Task { await limits.serve(request(account, index)) {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                return .bytes(Data())
+            }.status.code }
+        }
+        let making = [make("a", for: 0.8), make("b", for: 0.8)]
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let third = await make("c", for: 0).value
+        XCTAssertEqual(third, 503)
+        for call in making { let code = await call.value; XCTAssertEqual(code, 200) }
+        let later = await make("c", for: 0).value
+        XCTAssertEqual(later, 200)
+    }
+
     func testOneSender() {
         XCTAssertEqual(EntranceLimits.sender("2001:db8:1:2:3::4"), EntranceLimits.sender("2001:db8:1:2:ffff::1"))
         XCTAssertNotEqual(EntranceLimits.sender("2001:db8:1:2::1"), EntranceLimits.sender("2001:db8:1:3::1"))

@@ -20,6 +20,11 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         /// Those of them whose route runs, and the seconds others wait for that.
         var working = 8
         var turn: TimeInterval = 10
+        /// Bytes of answers in memory, of all accounts and of one.
+        var memory = 256 << 20
+        var accountMemory = 64 << 20
+        /// Code indexes asked for at once: one not made yet is made then.
+        var indexes = 2
         /// The long waits are counted apart: an app holds one of each for as
         /// long as it is open.
         var waits = 4
@@ -42,8 +47,9 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         var bytes = 0
         var held: [Kind: Int] = [:]
         var working = 0
-        /// Those who wait for a turn, the first come first. True is a turn.
-        var line: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
+        /// Bytes of answers being made, by what they may come to, and of
+        /// those not yet gone.
+        var memory = 0
         var refused = Window(length: 60)
     }
 
@@ -68,6 +74,10 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     private let lock = NSLock()
     private var accounts: [String: Account] = [:]
     private var strangers: [String: Window] = [:]
+    /// Calls that wait for their turn, the first come first. True is a turn.
+    private var line: [Waiting] = []
+    private var memory = 0
+    private var indexes = 0
     /// Everybody the table has no room for, counted as one.
     private var others = Window(length: 60)
     /// When the full table was last cleared of those whose minute is over.
@@ -188,53 +198,117 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         return nil
     }
 
-    /// One of the account's `working` turns, waited for in the order they came.
+    /// Runs the route when it has a turn and room for its answer. The room is
+    /// held until the answer has gone: a client may take an hour over it.
     func serve(_ request: HTTPRequest, _ work: @Sendable () async -> HTTPResponse) async -> HTTPResponse {
-        guard let id = request.principal?.account, Self.kind(of: request) == .call else { return await work() }
-        guard await turn(of: id) else {
-            return .error(HTTPError(.unavailable, "this account's other calls take too long", retryAfter: 5))
-        }
-        let response = await work()
-        let next = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
-            guard accounts[id]?.line.isEmpty == false else {
-                accounts[id]?.working -= 1
-                return nil
+        guard let id = request.principal?.account else { return await work() }
+        let response: HTTPResponse
+        if Self.kind(of: request) == .call {
+            let need = Need(of: request)
+            if await turn(of: id, need) {
+                let response = await work()
+                finish(need, with: response.body.count, for: id)
+                return response
             }
-            return accounts[id]?.line.removeFirst().turn   // the turn goes on to them
+            response = .error(HTTPError(.unavailable, "the calls before this one take too long", retryAfter: 5))
+        } else {
+            response = await work()
         }
-        next?.resume(returning: true)
+        lock.withLock { hold(response.body.count, for: id) }
         return response
     }
 
-    private func turn(of id: String) async -> Bool {
-        let place = UUID()
-        return await withCheckedContinuation { turn in
-            let free = lock.withLock {
-                guard accounts[id, default: Account()].working >= sizes.working else {
-                    accounts[id, default: Account()].working += 1
-                    return true
-                }
-                accounts[id]?.line.append((place, turn))
-                return false
+    /// What a call takes while its route runs. The answer's size is not known
+    /// before, so room is kept for the largest the route gives in use.
+    private struct Need {
+        let memory: Int
+        let makesIndex: Bool
+
+        init(of request: HTTPRequest) {
+            let path = request.segments
+            makesIndex = path.count == 5 && path[2] == "objects" && path[4] == "index"
+            switch path.dropFirst(2).first {
+            case "objects" where path.count == 4: memory = 16 << 20   // one whole, or `parts`
+            case "objects", "analyses", "guids", "library": memory = 8 << 20
+            default: memory = 1 << 20
             }
-            if free { return turn.resume(returning: true) }
+        }
+    }
+
+    private struct Waiting {
+        let place = UUID()
+        let account: String
+        let need: Need
+        let turn: CheckedContinuation<Bool, Never>
+    }
+
+    private func turn(of id: String, _ need: Need) async -> Bool {
+        await withCheckedContinuation { turn in
+            let waiting = Waiting(account: id, need: need, turn: turn)
+            let started = lock.withLock {
+                line.append(waiting)
+                return start()
+            }
+            started.forEach { $0.resume(returning: true) }
             DispatchQueue.global().asyncAfter(deadline: .now() + sizes.turn) { [self] in
                 let late = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
-                    guard let index = accounts[id]?.line.firstIndex(where: { $0.id == place }) else { return nil }
-                    return accounts[id]?.line.remove(at: index).turn
+                    line.firstIndex { $0.place == waiting.place }.map { line.remove(at: $0).turn }
                 }
                 late?.resume(returning: false)
             }
         }
     }
 
+    /// Takes from the line everyone there is a turn and room for now, the
+    /// first come first; nobody passes another call of the same account.
+    /// Under the lock; the caller resumes them after it.
+    private func start() -> [CheckedContinuation<Bool, Never>] {
+        var started: [CheckedContinuation<Bool, Never>] = [], held: Set<String> = [], rest: [Waiting] = []
+        for waiting in line {
+            let id = waiting.account, account = accounts[id] ?? Account(), need = waiting.need
+            guard !held.contains(id), account.working < sizes.working,
+                  account.memory + need.memory <= sizes.accountMemory, memory + need.memory <= sizes.memory,
+                  !need.makesIndex || indexes < sizes.indexes else {
+                held.insert(id)
+                rest.append(waiting)
+                continue
+            }
+            accounts[id, default: Account()].working += 1
+            if need.makesIndex { indexes += 1 }
+            hold(need.memory, for: id)
+            started.append(waiting.turn)
+        }
+        line = rest
+        return started
+    }
+
+    /// The answer takes the place of the room kept for it before anybody who
+    /// waits is let in.
+    private func finish(_ need: Need, with bytes: Int, for id: String) {
+        let started = lock.withLock {
+            accounts[id]?.working -= 1
+            if need.makesIndex { indexes -= 1 }
+            hold(bytes - need.memory, for: id)
+            return start()
+        }
+        started.forEach { $0.resume(returning: true) }
+    }
+
+    private func hold(_ bytes: Int, for id: String) {
+        accounts[id, default: Account()].memory += bytes
+        memory += bytes
+    }
+
     func leave(_ request: HTTPRequest, sent bytes: Int) {
         guard let id = request.principal?.account else { return }
         let kind = Self.kind(of: request)
-        lock.withLock {
+        let started = lock.withLock {
             accounts[id]?.held[kind, default: 1] -= 1
             accounts[id]?.bytes += bytes
+            hold(-bytes, for: id)
+            return start()
         }
+        started.forEach { $0.resume(returning: true) }
     }
 
     private static func kind(of request: HTTPRequest) -> Kind {

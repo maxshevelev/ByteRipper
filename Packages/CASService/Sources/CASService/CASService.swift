@@ -95,10 +95,22 @@ public struct CASService: Sendable {
         router.add("GET", "\(prefix)/objects/:sha/index", access: .rights([.casRead])) { request in
             let artifact = try Self.digest(request.parameters["sha"])
             let module = try Self.digest(request.query["module"])
+            // Looked up in what the module itself has: whether a store's
+            // conflicts name it is a walk of the whole store.
+            if !moduleBytes {
+                let served = store.served(module)
+                guard served.manifests.contains(where: { $0.artifact.sha256 == artifact })
+                        || served.history?.revisions.contains(where: { $0.artifact == artifact }) == true else {
+                    throw HTTPError(.notFound, "no analysis of \(module.hex) names \(artifact.hex)")
+                }
+            }
             let record = try await Self.indexing(store, artifact: artifact, module: module)
             return .json(record)
         }
-        router.add("POST", "\(prefix)/objects/parts", access: .rights([.casRead])) { request in
+        // At the public entrance no body is larger than its 1024 names, and the
+        // answer has a bound: the largest in use, on 2026-12-28, was 3 MB.
+        router.add("POST", "\(prefix)/objects/parts", maxBodyBytes: moduleBytes ? nil : 128 << 10,
+                   access: .rights([.casRead])) { request in
             let names = try request.json(ServedStoreProtocol.Parts.self)
             guard names.sha256.count <= ServedStoreProtocol.Parts.limit else {
                 throw HTTPError(.unprocessable, "at most \(ServedStoreProtocol.Parts.limit) objects a request")
@@ -107,10 +119,12 @@ public struct CASService: Sendable {
             for name in names.sha256 {
                 var file = Data()
                 do {
-                    if !moduleBytes { _ = try Self.objectButNoImage(name, in: store) }
-                    file = try store.gzippedObject(name)
+                    file = try moduleBytes ? store.gzippedObject(name) : Self.gzippedButNoImage(name, in: store)
                 } catch CodeAnalysisError.objectMissing {
                     // Stays empty: the client knows what it lacks.
+                }
+                guard moduleBytes || answer.count + file.count <= Self.publicParts else {
+                    throw HTTPError(.payloadTooLarge, "these objects are more than \(Self.publicParts >> 20) MB: ask for fewer at once")
                 }
                 answer.append(Data(name.hex.utf8))
                 withUnsafeBytes(of: UInt64(file.count).bigEndian) { answer.append(contentsOf: $0) }
@@ -278,6 +292,15 @@ public struct CASService: Sendable {
         guard !object.contains(0) else { throw CodeAnalysisError.objectMissing(digest.hex) }
         return object
     }
+
+    /// The same, compressed.
+    static func gzippedButNoImage(_ digest: SHA256Digest, in store: ContentStore) throws -> Data {
+        guard !store.isModule(digest) else { throw CodeAnalysisError.objectMissing(digest.hex) }
+        return try store.gzippedObject(digest) { !$0.contains(0) }
+    }
+
+    /// The most `objects/parts` answers at the public entrance.
+    static let publicParts = 16 << 20
 
     static func digest(_ text: String?) throws -> SHA256Digest {
         guard let text, let digest = SHA256Digest(hex: text) else {

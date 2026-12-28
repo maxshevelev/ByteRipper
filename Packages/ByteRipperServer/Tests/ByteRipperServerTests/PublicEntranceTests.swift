@@ -153,6 +153,39 @@ final class PublicEntranceTests: XCTestCase {
                        String(decoding: absent.body, as: UTF8.self).replacingOccurrences(of: missing.hex, with: "X"))
     }
 
+    /// An index is made for what a module's analyses or revisions name, and
+    /// for nothing else; parts have a bound.
+    func testWhatAReaderMayHaveMade() async throws {
+        let reader = HTTPPrincipal(id: "a", name: "a", rights: [.casRead], account: "a")
+        let text = Data("# An object\n".utf8), object = SHA256Digest(data: text)
+        try store.putObject(text)
+        let files = { try FileManager.default.subpathsOfDirectory(atPath: self.store.root.path).count }
+        let before = try files()
+        var request = HTTPRequest(method: "GET", path: "/cas/v1/objects/\(object.hex)/index",
+                                  query: ["module": SHA256Digest(data: Data("m".utf8)).hex])
+        request.principal = reader
+        let index = await entrance.handle(request)
+        XCTAssertEqual(index.status.code, 404)
+        XCTAssertEqual(try files(), before)
+
+        XCTAssertEqual(entrance.route(method: "POST", path: "/cas/v1/objects/parts")?.maxBodyBytes, 128 << 10)
+        XCTAssertNil(all.route(method: "POST", path: "/cas/v1/objects/parts")?.maxBodyBytes)
+        // Text that does not compress, a megabyte and a half in base64 each.
+        let names = try (0..<16).map { _ in
+            var bytes = Data(count: 1 << 20)
+            for at in stride(from: 0, to: bytes.count, by: 8) {
+                withUnsafeBytes(of: UInt64.random(in: 0 ... .max)) { bytes.replaceSubrange(at..<(at + 8), with: $0) }
+            }
+            return try store.putObject(bytes.base64EncodedData())
+        }
+        func parts(_ count: Int) async throws -> Int {
+            await ask(entrance, "POST", "/cas/v1/objects/parts", reader,
+                      body: try JSONEncoder().encode(ServedStoreProtocol.Parts(sha256: Array(names.prefix(count))))).status.code
+        }
+        let some = try await parts(8), many = try await parts(16)
+        XCTAssertEqual([some, many], [200, 413])
+    }
+
     func testTheSenderIsOneAddress() {
         func sender(_ text: String?) -> String? {
             PublicEntrance.client(of: HTTPRequest(method: "GET", path: "/", query: [:],

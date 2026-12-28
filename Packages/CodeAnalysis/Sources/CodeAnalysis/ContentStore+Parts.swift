@@ -318,7 +318,8 @@ extension ContentStore {
 
     /// An object's whole bytes as a gzip file, from its own file when that is
     /// what it holds: what the server sends for a part, compressed only once.
-    public func gzippedObject(_ digest: SHA256Digest) throws -> Data {
+    /// One whose bytes `given` does not take is missing.
+    public func gzippedObject(_ digest: SHA256Digest, where given: (Data) -> Bool = { _ in true }) throws -> Data {
         guard let stored = try? readFile(objectURL(digest)) else {
             throw CodeAnalysisError.objectMissing(digest.hex)
         }
@@ -326,9 +327,12 @@ extension ContentStore {
             guard SHA256Digest(data: inflated) == digest else {
                 throw CodeAnalysisError.objectCorrupt(digest.hex)
             }
+            guard given(inflated) else { throw CodeAnalysisError.objectMissing(digest.hex) }
             return stored
         }
-        return try Gzip.compress(try unpacked(stored, digest: digest))
+        let whole = try unpacked(stored, digest: digest)
+        guard given(whole) else { throw CodeAnalysisError.objectMissing(digest.hex) }
+        return try Gzip.compress(whole)
     }
 
     /// The objects a kept object needs besides itself; nothing for one that is
