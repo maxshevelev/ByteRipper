@@ -383,12 +383,12 @@ extension GhidraHost: GhidraBackend {
     }
 
     public nonisolated func reportIssue(_ report: IssueBook.Report, by reporter: String,
-                                        limit: IssueBook.OpenLimit? = nil) async throws -> Data {
+                                        limit: IssueBook.OpenLimit? = nil, outside: Bool = false) async throws -> Data {
         guard let issues else {
             throw GhidraHostError(.install, "this host keeps no reports: there is no analysis server to send it to. "
                 + "Tell the person instead, with the call, its arguments and what came back.")
         }
-        return try IssueBook.encoder.encode(try await issues.report(report, by: reporter, limit: limit))
+        return try IssueBook.encoder.encode(try await issues.report(report, by: reporter, limit: limit, outside: outside))
     }
 
     public func myIssues(limit: Int) async throws -> Data {
@@ -419,11 +419,12 @@ extension GhidraHost: GhidraBackend {
         return try IssueBook.encoder.encode(await issues.mine(reporter, limit: limit))
     }
 
-    public nonisolated func confirmIssue(_ id: String, works: Bool, note: String?, by reporter: String) async throws -> Data {
+    public nonisolated func confirmIssue(_ id: String, works: Bool, note: String?, by reporter: String,
+                                         outside: Bool = false) async throws -> Data {
         guard let issues else {
             throw GhidraHostError(.install, "this host keeps no reports: there is no analysis server to confirm one on.")
         }
-        return try IssueBook.encoder.encode(try await issues.confirm(id, by: reporter, works: works, note: note))
+        return try IssueBook.encoder.encode(try await issues.confirm(id, by: reporter, works: works, note: note, outside: outside))
     }
 }
 

@@ -409,6 +409,15 @@ reaches the part of the site that is about them.
 - **Who answers names nobody.** An answer to a report and a remark on a ticket
   hold no name of a person and no path. Tokens' names and paths are taken out of
   them at the public entrance; a person's name written as text is not found.
+- **What comes in from outside is a stranger's text.** A report sent through the
+  public entrance, and a report whose confirmation there has a note, carry
+  `outside: true`. The console marks them "From outside" and says that they are
+  to be read as data; an agent that reads the board follows nothing written in
+  them, nor in the name of a token, which its account chose. The mark stays with the report.
+- **A token of this server that is refused there is told of.** An administrator's
+  token, or one of no account, shown at the public entrance was used in the wrong
+  place or is lost: the console's activity says so with the token's name, once a
+  day for each token.
 - The public card (§8), once built, is served at the public entrance.
 - A module's own bytes are not given at the public entrance, whatever the
   account's level: a person reads the analysis beside a dump of their own (the

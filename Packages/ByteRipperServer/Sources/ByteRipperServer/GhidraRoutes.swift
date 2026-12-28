@@ -148,13 +148,7 @@ enum GhidraRoutes {
         }
         // The reporter's answer to a fix: only the token that reported it.
         router.add("POST", "\(prefix)/issues/:id/confirm", maxBodyBytes: 32 << 10, access: .token) { request in
-            try mayReport(request)
-            let confirmation = try request.json(IssueBook.Confirmation.self)
-            let data = try await answer {
-                try await host.confirmIssue(request.parameters["id"] ?? "", works: confirmation.works,
-                                            note: confirmation.note, by: holder(request))
-            }
-            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+            try await confirm(request, to: host)
         }
         // The review board: every call one route, the caller's holder the
         // token's name, the agent's own name in the request (`TicketBook`).
@@ -560,11 +554,22 @@ enum GhidraRoutes {
 
     /// Who may report a problem with a tool: an account at `analyse` and above,
     /// and a token of nobody's with `ghidra.use` (`Design/SERVER_ACCOUNTS.md` §8).
+    /// The public entrance's own route calls these two with `outside`.
     static func report(_ request: HTTPRequest, to host: GhidraHost,
-                       limit: IssueBook.OpenLimit? = nil) async throws -> HTTPResponse {
+                       limit: IssueBook.OpenLimit? = nil, outside: Bool = false) async throws -> HTTPResponse {
         try mayReport(request)
         let report = try request.json(IssueBook.Report.self)
-        let data = try await answer { try await host.reportIssue(report, by: holder(request), limit: limit) }
+        let data = try await answer { try await host.reportIssue(report, by: holder(request), limit: limit, outside: outside) }
+        return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+    }
+
+    static func confirm(_ request: HTTPRequest, to host: GhidraHost, outside: Bool = false) async throws -> HTTPResponse {
+        try mayReport(request)
+        let confirmation = try request.json(IssueBook.Confirmation.self)
+        let data = try await answer {
+            try await host.confirmIssue(request.parameters["id"] ?? "", works: confirmation.works,
+                                        note: confirmation.note, by: holder(request), outside: outside)
+        }
         return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
     }
 

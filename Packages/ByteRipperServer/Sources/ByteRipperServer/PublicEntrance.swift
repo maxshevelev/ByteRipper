@@ -62,8 +62,9 @@ enum PublicEntrance {
     /// No body here is longer: a list of names, a question, a report.
     static let maxBodyBytes = 1 << 20
 
-    /// `all` is what the server serves inside; the store's routes are made anew,
-    /// without the modules' own images, and a report's with its limit.
+    /// `all` is what the server serves inside. The store's routes are made anew,
+    /// without the modules' own images; so are a report's, with its limit, and
+    /// its confirmation's: their words are marked as from outside.
     static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore,
                        book: EntranceBook, site: Site? = nil,
                        log: @escaping @Sendable (String) -> Void = { _ in }) throws -> HTTPRouter {
@@ -75,11 +76,15 @@ enum PublicEntrance {
                 }
                 do {
                     return try await GhidraRoutes.report(request, to: host, limit: .init(
-                        count: book.limit(.openReports, of: account), reporters: try Console.holders(of: account, in: tokens)))
+                        count: book.limit(.openReports, of: account), reporters: try Console.holders(of: account, in: tokens)),
+                        outside: true)
                 } catch let error as HTTPError where error.status.code == 429 {
                     book.count(account, token: request.principal?.id ?? "") { $0.refuse(.openReports) }
                     throw error
                 }
+            }
+            router.add("POST", "\(GhidraRoutes.prefix)/issues/:id/confirm", maxBodyBytes: 32 << 10, access: .token) { request in
+                try await GhidraRoutes.confirm(request, to: host, outside: true)
             }
         }
         router.merge(all)
@@ -137,10 +142,12 @@ enum PublicEntrance {
 
     static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, book: EntranceBook, site: Site? = nil,
                        limits given: EntranceLimits? = nil, addresses: EntranceAddresses? = nil,
+                       misplaced: @escaping @Sendable (String, String) -> Void = { _, _ in },
                        log: @escaping @Sendable (String) -> Void) -> HTTPServer {
         let limits = given ?? EntranceLimits(book: book, log: { log("public \($0)") })
         var configuration = HTTPServer.Configuration(
-            authorizer: PublicAuthorizer(tokens: tokens, limits: limits, site: site, log: log), maxBodyBytes: maxBodyBytes,
+            authorizer: PublicAuthorizer(tokens: tokens, limits: limits, site: site, misplaced: misplaced, log: log),
+            maxBodyBytes: maxBodyBytes,
             log: { log("public \($0)") },
             screen: { client(of: $0) == nil ? HTTPError(.badRequest, "the request names no sender") : site?.screen($0) })
         configuration.headers = headers
@@ -190,6 +197,8 @@ struct PublicAuthorizer: HTTPAuthorizer {
     let tokens: TokenStore
     let limits: EntranceLimits
     var site: Site?
+    /// Told of a token refused here, its name and why: `admin` or `no_account`.
+    var misplaced: @Sendable (String, String) -> Void = { _, _ in }
     let log: @Sendable (String) -> Void
 
     func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
@@ -202,6 +211,11 @@ struct PublicAuthorizer: HTTPAuthorizer {
         }
         let known = try HTTPBearer.token(request.headers["authorization"]).flatMap { try tokens.principal(for: $0) }
         guard let known, known.account != nil, !known.rights.contains(.admin) else {
+            // Told of beyond the address's share too: who tries out a list of
+            // found tokens is past it soon.
+            if let known, limits.tells(ofToken: known.id) {
+                misplaced(known.name, known.rights.contains(.admin) ? "admin" : "no_account")
+            }
             guard limits.stranger(from: PublicEntrance.client(of: request) ?? "") else {
                 throw HTTPError(.tooManyRequests, "too many requests without a token of this server")
             }

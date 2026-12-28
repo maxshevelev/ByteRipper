@@ -1,0 +1,21 @@
+# The public entrance: a second way in, for reading only, that a proxy with
+# HTTPS on this host passes people on to. Given after compose.local.yaml, by a
+# line in `.env` that every `docker compose` in the folder reads:
+#
+#   COMPOSE_FILE=compose.yaml:compose.public.yaml
+#   BYTERIPPER_PUBLIC=/home/<you>/byteripper/public
+#   BYTERIPPER_PUBLIC_ORIGIN=https://analysis.example.org
+#
+# This file is copied beside compose.yaml by hand, and again after a change.
+#
+# It is a Unix socket, entrance.sock, in that folder, which holds nothing else
+# and becomes the server's user's alone (10001, mode 700): the proxy has to run as root, as
+# Tailscale's does. No port is opened, and the entrance begins closed: an
+# administrator opens it in the console. README.md, "The public entrance".
+services:
+  byteripper:
+    environment:
+      BYTERIPPER_PUBLIC_SOCKET: /run/byteripper-public/entrance.sock
+      BYTERIPPER_PUBLIC_ORIGIN: ${BYTERIPPER_PUBLIC_ORIGIN:?set BYTERIPPER_PUBLIC_ORIGIN to the address people open, https://…}
+    volumes:
+      - ${BYTERIPPER_PUBLIC:?set BYTERIPPER_PUBLIC to a folder of its own for the socket}:/run/byteripper-public

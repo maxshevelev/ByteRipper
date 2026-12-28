@@ -117,6 +117,27 @@ docker compose --env-file ~/ByteRipperDocker/compose.env -f compose.local.yaml u
 
 The console, the apps and the agents then reach it as `http://admins-imac:8780`.
 
+## The public entrance
+
+People outside the private network can be given a way in of their own: they read
+published analyses with a token of their account, sign in at a small site to
+make those tokens, and reach neither the console nor `/mcp`. No module's file is
+given there. `compose.public.yaml` puts it on a Unix socket in a folder of the
+host; its head has the lines for `.env`.
+
+It begins closed. An administrator opens and closes it in the console, **Public entrance**,
+and a closing holds over a restart. What faces the internet is a proxy on the
+host that ends HTTPS, runs as root and hands each request on with the sender's
+one address in `X-Forwarded-For`. With Tailscale:
+
+```bash
+sudo tailscale funnel --bg --https=443 unix:/home/<you>/byteripper/public/entrance.sock
+sudo tailscale funnel --https=443 off
+```
+
+A command that names its files with `-f` leaves this entrance out until the next
+plain `docker compose up -d`.
+
 ## The network
 
 The server's container has a network with no way out: it reaches neither the

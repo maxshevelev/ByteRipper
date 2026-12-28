@@ -10,6 +10,13 @@
 # it once for this clone instead of on every call:
 #   git config byteripper.linuxWork "/Volumes/Some Disk/ByteRipper Linux Build"
 #
+# The toolchain is unpacked there by hand, from swift.org's archive, once its
+# signature is checked with the keys of https://www.swift.org/keys/all-keys.asc.
+# In use: swift-6.2.4-RELEASE-ubuntu24.04.tar.gz, SHA-256
+# 15608c4fa0364ef906014343d81639cf58169e8a40de2b2d3503c3f35a8bb66d, signed by
+# 52BB 7E3D E28A 71BE 22EC 05FF EF80 A866 B47A 981F (Swift 6.x Release Signing Key);
+# on 2026-12-28 the unpacked folder was that archive's, file by file.
+#
 # The server and Ghidra's patches are compiled in a container of its own that
 # takes at most 8 GB of memory (BUILD_MEMORY=<size> for another ceiling), never
 # in `docker build`: that one takes what the machine has, and starves a server
@@ -58,6 +65,13 @@ for folder in Packages Modules Skills; do
     rsync -a --delete --exclude .build --exclude Package.resolved "$repo/$folder" "$work/src/"
 done
 cp -p "$repo/project.yml" "$work/src/"
+# What is taken from GitHub, by the commit and not by the name of a version,
+# which can be moved: `resolved/` holds the commits, the build refuses others.
+# After a changed version in a manifest: `swift package resolve` on Linux, and
+# its Package.resolved read and copied there.
+for package in ByteRipperServer CodeAnalysis; do
+    cp "$repo/Scripts/hosting/resolved/$package.json" "$work/src/Packages/$package/Package.resolved"
+done
 cp -p "$repo/Scripts/make-patched-ghidra.sh" "$work/src/Scripts/"
 # Once for each Dockerfile, from the Ubuntu kept in the work folder.
 "$repo/Scripts/linux/ubuntu-image.sh" "$work"
@@ -103,7 +117,7 @@ fi
 
 # ---------- The server ----------
 # The Swift runtime and Foundation linked in, so the image needs no toolchain.
-contained swift build -c release --static-swift-stdlib --package-path Packages/ByteRipperServer \
+contained swift build -c release --static-swift-stdlib --only-use-versions-from-resolved-file --package-path Packages/ByteRipperServer \
     --scratch-path /work/build/hosting --product byteripper-server
 # The store's own command line beside it, for what is done to the store with
 # the server's data in place: a count filled into old manifests
@@ -112,7 +126,7 @@ contained swift build -c release --static-swift-stdlib --package-path Packages/B
 # writes is 0600 root's, which the server cannot read. On 2026-12-22 a recount
 # run as root left every manifest unreadable, and the server served no analyses
 # for eight minutes.
-contained swift build -c release --static-swift-stdlib --package-path Packages/CodeAnalysis \
+contained swift build -c release --static-swift-stdlib --only-use-versions-from-resolved-file --package-path Packages/CodeAnalysis \
     --scratch-path /work/build/hosting-cas --product byteripper-cas
 out="$work/build/hosting-out"
 mkdir -p "$out"

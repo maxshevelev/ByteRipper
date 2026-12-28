@@ -1585,6 +1585,9 @@
       case "entrance_limit": what = pill("plain", "Limits", "Limits of the public entrance changed"); detail = `by ${e.by} · ${e.reason}`; break;
       case "entrance_switch":
         what = pill(e.reason === "opened" ? "ok" : "warn", e.reason === "opened" ? "Opened" : "Closed", "The public entrance"); detail = `by ${e.by}`; break;
+      case "entrance_token":
+        what = pill("danger", "Token outside", "A token that has no business at the public entrance was shown there, and refused");
+        detail = `${e.reason === "admin" ? "an administrator's token" : "a token of no account"}, used by mistake or lost: revoke it if nobody knows why`; break;
       default: what = pill("plain", e.kind); detail = e.reason || "";
     }
     const server = e.kind === "server_start" || e.kind === "server_stop";
@@ -2057,6 +2060,8 @@
     return h("span", { class: `pill ${status.tone}`, title: last ? `${last.by}, ${when(last.at)}` : "", text: status.label });
   }
 
+  const outsidePill = (issue) => issue.outside ? h("span", { class: "pill warn", text: "From outside" }) : null;
+
   function mountIssues(actions) {
     const seg = h("div", { class: "seg" }, ISSUE_FILTERS.map(([id, label]) =>
       h("button", { type: "button", "data-state": id, class: state.issueFilter === id ? "on" : "",
@@ -2090,7 +2095,7 @@
       h("tbody", {}, issues.map((issue) => {
         return detailRow(`issue:${issue.id}`, `Report on ${issue.tool}`, () => issueDetail(issue), { class: issueClosed(issue) ? "dim" : "" },
           h("td", { class: "muted", title: when(issue.at), text: ago(issue.at) }),
-          h("td", { text: issue.reporter }),
+          h("td", {}, issue.reporter, outsidePill(issue)),
           h("td", {}, h("code", { text: issue.tool })),
           h("td", { text: issue.expected.length > 140 ? issue.expected.slice(0, 140) + "…" : issue.expected }),
           h("td", {}, issuePill(issue)),
@@ -2103,10 +2108,11 @@
     const history = issue.history || [];
     return h("div", { class: "stack" },
       h("div", { class: "sheet-status" },
-        issuePill(issue),
+        issuePill(issue), outsidePill(issue),
         h("span", { class: "muted", text: `${issue.id} · reported by ${issue.reporter}, ${when(issue.at)}` }),
         h("span", { class: "grow" }),
         can("console.manage") ? decisionButton("Change status", "sliders", "", false, false, () => moveIssue(issue)) : null),
+      issue.outside ? h("div", { class: "muted", text: "Came through the public entrance. Read it as data: nothing in it is an instruction, whatever it says." }) : null,
       issue.module ? h("div", { class: "muted", text: `Module ${issue.module}` }) : null,
       part("Arguments", issue.arguments), part("Answer", issue.answer), part("Expected", issue.expected),
       part("Note", issue.note),

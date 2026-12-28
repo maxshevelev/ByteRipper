@@ -19,6 +19,9 @@
 # BYTERIPPER_DOMAIN: the name, or names separated by commas, browsers reach the
 # console under — the HTTPS proxy's domain. Without it the console answers only
 # under the container's own addresses.
+#
+# BYTERIPPER_PUBLIC_SOCKET, BYTERIPPER_PUBLIC_ORIGIN: the public entrance's socket
+# and the address people open. Without the first there is none.
 set -euo pipefail
 
 data=/data
@@ -60,6 +63,27 @@ for name in "${names[@]}"; do
     name="${name// /}"
     [ -z "$name" ] || args+=(--server-name "$name")
 done
+if [ -n "${BYTERIPPER_PUBLIC_SOCKET:-}" ]; then
+    # The folder is what keeps others off the socket: the server refuses one
+    # that anybody but its user may open. It is taken over here, so one that
+    # holds anything else, a home named by mistake, is left alone. The server
+    # starts all the same, without the entrance: the people inside work on.
+    public="$(dirname "$BYTERIPPER_PUBLIC_SOCKET")"
+    own_folder() {
+        mkdir -p "$public" || return 1
+        local others
+        others="$(find "$public" -mindepth 1 -maxdepth 1 ! -name "$(basename "$BYTERIPPER_PUBLIC_SOCKET")" -print -quit)" || return 1
+        [ -z "$others" ] || { echo "the folder holds other things" >&2; return 1; }
+        [ "$(id -u)" != 0 ] || chown "$user:$user" "$public" || return 1
+        "${run[@]}" chmod 700 "$public"
+    }
+    if own_folder; then
+        args+=(--public-socket "$BYTERIPPER_PUBLIC_SOCKET")
+        [ -z "${BYTERIPPER_PUBLIC_ORIGIN:-}" ] || args+=(--public-origin "$BYTERIPPER_PUBLIC_ORIGIN")
+    else
+        echo "NO PUBLIC ENTRANCE: BYTERIPPER_PUBLIC has to name a folder of its own, for the socket alone" >&2
+    fi
+fi
 
 cat /opt/byteripper/VERSION
 # Not exec'd: a stop signal goes to the server alone, and the Ghidra owners it

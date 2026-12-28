@@ -293,7 +293,9 @@ public final class Server {
                 let http = PublicEntrance.server(
                     socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens,
                                                                        book: book, site: site, log: log),
-                    tokens: tokens, book: book, site: site, addresses: addresses, log: log)
+                    tokens: tokens, book: book, site: site, addresses: addresses, misplaced: { [events] name, why in
+                        events?.append(.init(kind: ActivityLog.Kind.entranceToken, name: name, reason: why))
+                    }, log: log)
                 let entranceSwitch = EntranceSwitch(server: http, database: tokens.database, log: log) { [events, log] open, by in
                     events?.append(.init(kind: ActivityLog.Kind.entranceSwitch, name: "public entrance", by: by, reason: open ? "opened" : "closed"))
                     log("public entrance: \(open ? "opened" : "closed") by \(HTTPServer.loggable(by))")

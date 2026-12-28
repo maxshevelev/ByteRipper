@@ -74,9 +74,10 @@ final class PublicEntranceTests: XCTestCase {
     }
 
     func testATokenIsAnAccountsAndNoAdministrators() async throws {
-        final class Lines: @unchecked Sendable { var all: [String] = [] }
+        final class Lines: @unchecked Sendable { var all: [String] = [], told: [String] = [], time = 0.0 }
         let lines = Lines()
-        let door = PublicAuthorizer(tokens: authorizer.tokens, limits: EntranceLimits(book: book)) { lines.all.append($0) }
+        let door = PublicAuthorizer(tokens: authorizer.tokens, limits: EntranceLimits(book: book, now: { lines.time }),
+                                    misplaced: { lines.told.append("\($0) \($1)") }, log: { lines.all.append($0) })
         func enter(_ secret: String?) throws -> HTTPPrincipal {
             try door.principal(for: HTTPRequest(method: "GET", path: "/cas/v1/hello", query: [:],
                                                 headers: secret.map { ["authorization": "Bearer \($0)"] } ?? [:], body: Data()))
@@ -95,6 +96,19 @@ final class PublicEntranceTests: XCTestCase {
         XCTAssertEqual(said.count, 1, "\(said)")
         XCTAssertEqual(lines.all.count, 2)
         XCTAssertFalse(lines.all.joined().contains(boss) || lines.all.joined().contains(nobodys))
+
+        // The console hears of each once a day.
+        XCTAssertEqual(lines.told, ["root/boss admin", "script no_account"])
+        XCTAssertThrowsError(try enter(boss))
+        XCTAssertEqual(lines.told.count, 2)
+        lines.time = 86_400
+        XCTAssertThrowsError(try enter(boss))
+        XCTAssertEqual(lines.told.last, "root/boss admin")
+        // Also once the address has had its share.
+        for _ in 0..<40 { XCTAssertThrowsError(try enter(nil)) }
+        XCTAssertThrowsError(try enter(nobodys)) { XCTAssertEqual(($0 as? HTTPError)?.status.code, 429) }
+        XCTAssertEqual(lines.told.last, "script no_account")
+        lines.time += 60
 
         let ada = try enter(try secret("ada", .review, [.casRead, .casWrite, .ghidraUse, .agent]))
         XCTAssertEqual(ada.rights, [.casRead])
@@ -219,6 +233,33 @@ final class PublicEntranceTests: XCTestCase {
         try self.book.set([.openReports: 101], for: ada.id)
         let more = try await report(entrance, secrets[1])
         XCTAssertEqual(more, 200)
+    }
+
+    /// Words that came in from outside are marked for whoever reads the board:
+    /// a report, and a confirmation's note on one made inside.
+    func testWordsFromOutsideAreMarked() async throws {
+        let book = try XCTUnwrap(host?.issues)
+        let ada = try authorizer.accounts.add(login: "ada", name: "", role: .user, level: .analyse, temporaryPassword: "correct horse")
+        let token = try authorizer.tokens.add(name: "one", rights: [.casRead], account: ada).secret
+        let principal = try XCTUnwrap(try authorizer.tokens.principal(for: token))
+        func send(_ router: HTTPRouter, _ path: String, _ body: some Encodable) async throws -> IssueBook.Issue {
+            let answer = await ask(router, "POST", "/ghidra/v1/issues\(path)", principal, body: try JSONEncoder().encode(body))
+            XCTAssertEqual(answer.status.code, 200)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(IssueBook.Issue.self, from: answer.body)
+        }
+        let report = IssueBook.Report(tool: "t", expected: "e")
+        let outside = try await send(entrance, "", report), inside = try await send(all, "", report)
+        XCTAssertEqual([outside.outside, inside.outside], [true, nil])
+        for (router, note, marked) in [(all, "still", nil), (entrance, nil, nil), (entrance, "still", true)] as [(HTTPRouter, String?, Bool?)] {
+            let id = try await send(all, "", report).id
+            _ = try await book.setStatus(id, .awaitingConfirmation, by: "root", note: "fixed")
+            let answered = try await send(router, "/\(id)/confirm", IssueBook.Confirmation(works: note == nil, note: note))
+            XCTAssertEqual(answered.outside, marked)
+            let kept = await book.list(all: true).first { $0.id == id }
+            XCTAssertEqual(kept?.outside, marked)
+        }
     }
 
     func testTheSenderIsOneAddress() {

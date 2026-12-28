@@ -109,6 +109,7 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     private let lock = NSLock()
     private var accounts: [String: Account] = [:]
     private var strangers = Senders(), visitors = Senders()
+    private var misplaced: [String: TimeInterval] = [:]
     /// Calls that wait for their turn, the first come first. True is a turn.
     private var line: [Waiting] = []
     private var memory = 0
@@ -129,6 +130,16 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     /// has had its share: it is told to wait, and nothing is logged for it.
     func stranger(from address: String) -> Bool {
         lock.withLock { strangers.count(Self.sender(address), at: now(), room: sizes.addresses) <= sizes.strangers }
+    }
+
+    /// Whether a token refused here is told of in the activity: once a day for each.
+    func tells(ofToken id: String) -> Bool {
+        lock.withLock {
+            let time = now()
+            if let last = misplaced[id], time - last < 86_400 { return false }
+            misplaced[id] = time
+            return true
+        }
     }
 
     /// The same for the site, where nobody is known before signing in: a share

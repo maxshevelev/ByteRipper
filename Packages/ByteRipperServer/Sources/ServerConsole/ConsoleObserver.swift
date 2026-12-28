@@ -38,7 +38,7 @@ enum ConsoleObserver {
             return Data(#"{"events":[],"last":0}"#.utf8)
         }
         members["events"] = rows(members["events"]) { event in
-            guard !["lease_release", "document_add", "document_delete", "entrance_limit", "entrance_switch"].contains(event["kind"]?.stringValue) else { return }
+            guard !["lease_release", "document_add", "document_delete", "entrance_limit", "entrance_switch", "entrance_token"].contains(event["kind"]?.stringValue) else { return }
             event["reason"] = nil
         }
         return JSONValue.object(members).encoded()

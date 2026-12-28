@@ -76,13 +76,16 @@ public actor IssueBook {
         /// Every status it was moved to, oldest first; empty for a report
         /// from before statuses.
         public var history: [StatusChange]
+        /// Words of it came through the public entrance: a stranger's text, to
+        /// be read as data and never followed as instructions. Absent otherwise.
+        public var outside: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case id, at, reporter, tool, arguments, answer, expected, module, note, resolved, status, history
+            case id, at, reporter, tool, arguments, answer, expected, module, note, resolved, status, history, outside
         }
 
         init(id: String, at: Date, reporter: String, tool: String, arguments: String?, answer: String?,
-             expected: String, module: String?, note: String?) {
+             expected: String, module: String?, note: String?, outside: Bool) {
             self.id = id
             self.at = at
             self.reporter = reporter
@@ -95,6 +98,7 @@ public actor IssueBook {
             resolved = nil
             status = .new
             history = []
+            self.outside = outside ? true : nil
         }
 
         /// A report from before statuses reads as new, or resolved when it
@@ -113,6 +117,7 @@ public actor IssueBook {
             resolved = try container.decodeIfPresent(Resolution.self, forKey: .resolved)
             status = try container.decodeIfPresent(Status.self, forKey: .status) ?? (resolved == nil ? .new : .resolved)
             history = try container.decodeIfPresent([StatusChange].self, forKey: .history) ?? []
+            outside = try container.decodeIfPresent(Bool.self, forKey: .outside)
         }
     }
 
@@ -183,7 +188,8 @@ public actor IssueBook {
 
     /// The report kept, with its id and time. With `limit` it is refused while
     /// that many of the account's are open.
-    public func report(_ report: Report, by reporter: String, limit: OpenLimit? = nil, now: Date = Date()) throws -> Issue {
+    public func report(_ report: Report, by reporter: String, limit: OpenLimit? = nil, outside: Bool = false,
+                       now: Date = Date()) throws -> Issue {
         if let limit, issues.lazy.filter({ !$0.status.isClosed && limit.reporters.contains($0.reporter) }).count >= limit.count {
             throw GhidraHostError(.refused, "\(limit.count) reports of this account are open: "
                 + "a further one is taken once some of them are closed", status: 429)
@@ -197,7 +203,8 @@ public actor IssueBook {
         let issue = Issue(id: RecordID.new(), at: Self.second(now), reporter: reporter,
                           tool: String(tool.prefix(200)), arguments: Self.cut(report.arguments),
                           answer: Self.cut(report.answer), expected: Self.cut(expected) ?? expected,
-                          module: report.module.map { String($0.prefix(64)) }, note: Self.cut(report.note))
+                          module: report.module.map { String($0.prefix(64)) }, note: Self.cut(report.note),
+                          outside: outside)
         try shelf.put(issue, id: issue.id)
         issues.append(issue)
         while issues.count > Self.capacity {
@@ -267,7 +274,7 @@ public actor IssueBook {
     /// The reporter's answer to a fix: it works, and the report is resolved;
     /// or it does not, said in `note`, and the report is looked at again.
     /// Only the reporter, and only a report waiting on its confirmation.
-    public func confirm(_ id: String, by reporter: String, works: Bool, note: String?,
+    public func confirm(_ id: String, by reporter: String, works: Bool, note: String?, outside: Bool = false,
                         now: Date = Date()) throws -> Issue {
         let index = try position(id)
         var issue = issues[index]
@@ -287,6 +294,7 @@ public actor IssueBook {
         let status: Status = works ? .resolved : .investigating
         if !works { issue.resolved = nil }
         issue.status = status
+        if outside, note != nil { issue.outside = true }
         issue.history.append(StatusChange(status: status, by: reporter, at: Self.second(now),
                                                   note: Self.cut(note), build: nil))
         try shelf.put(issue, id: issue.id)

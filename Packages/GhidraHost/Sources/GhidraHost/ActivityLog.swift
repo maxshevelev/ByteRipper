@@ -80,6 +80,9 @@ public final class ActivityLog: @unchecked Sendable {
         public static let entranceLimit = "entrance_limit"
         /// The public entrance opened or closed: `reason` says which.
         public static let entranceSwitch = "entrance_switch"
+        /// A token of this server that the public entrance refuses was shown
+        /// there: `name` is the token's, `reason` `admin` or `no_account`.
+        public static let entranceToken = "entrance_token"
     }
 
     public let database: Database
