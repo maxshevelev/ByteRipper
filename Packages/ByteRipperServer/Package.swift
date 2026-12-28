@@ -70,9 +70,10 @@ let package = Package(
         // account. Nothing of the console is in it or linked by it.
         .target(name: "ServerSite", dependencies: [
             "ServerAuth",
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "HTTPService", package: "HTTPService")
-        ]),
+        ], resources: [.copy("Pages")]),
         // The web console at /admin: its pages, sign-in and the JSON behind
         // them (`Design/SERVER_HEADLESS_PLAN.md` §8). The page, its style and
         // its script are resources, read once at start; `icon.png` is the

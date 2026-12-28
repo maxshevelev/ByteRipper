@@ -168,7 +168,7 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     func enter(_ request: HTTPRequest) -> HTTPError? {
         guard let id = request.principal?.account else {
             // An open route is asked for by nobody, and only the site has some.
-            guard Site.isSite(request) else { return HTTPError(.unauthorized, "a token of this server is required") }
+            guard Site.isOpen(request) else { return HTTPError(.unauthorized, "a token of this server is required") }
             return visitor(from: PublicEntrance.client(of: request) ?? "") ? nil
                 : HTTPError(.tooManyRequests, "too many requests: wait a minute")
         }

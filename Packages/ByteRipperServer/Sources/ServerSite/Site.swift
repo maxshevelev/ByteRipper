@@ -40,7 +40,9 @@ public struct Site: Sendable {
     static let session = "__Host-byteripper-site", browser = "__Host-byteripper-browser"
 
     /// Everything the site serves, for the entrance's table.
-    public static let routes: [(method: String, pattern: String)] = [
+    public static let routes = SitePages.routes + calls
+
+    static let calls: [(method: String, pattern: String)] = [
         ("POST", "\(prefix)/sign-in"),
         ("POST", "\(prefix)/sign-out"),
         ("POST", "\(prefix)/sign-out-everywhere"),
@@ -58,6 +60,7 @@ public struct Site: Sendable {
         ("GET", "\(prefix)/tickets/:id"),
     ]
 
+    private let pages: SitePages
     private let door: SiteDoor
     private let accounts: AccountStore
     private let tokens: TokenStore
@@ -69,7 +72,8 @@ public struct Site: Sendable {
     private let log: @Sendable (String) -> Void
 
     public init(door: SiteDoor, accounts: AccountStore, tokens: TokenStore, records: Records, origin: String,
-                sender: @escaping @Sendable (HTTPRequest) -> String?, log: @escaping @Sendable (String) -> Void) {
+                sender: @escaping @Sendable (HTTPRequest) -> String?, log: @escaping @Sendable (String) -> Void) throws {
+        pages = try SitePages()
         self.door = door
         self.accounts = accounts
         self.tokens = tokens
@@ -79,9 +83,16 @@ public struct Site: Sendable {
         self.log = log
     }
 
-    /// Whether the site answers at this path. By its segments, as the router
+    /// Whether this path is one of the site's, its pages aside. By its segments, as the router
     /// reads them: `//site` is the site too.
     public static func isSite(_ request: HTTPRequest) -> Bool { request.segments.first == "site" }
+
+    /// Whether nobody has to be signed in for it: the pages, which hold nothing
+    /// of an account, and signing in.
+    public static func isOpen(_ request: HTTPRequest) -> Bool {
+        let path = request.segments
+        return isSite(request) || path.isEmpty || path.first == "assets" || SitePages.pages.contains("/" + path.joined(separator: "/"))
+    }
 
     /// `https://name`, with a port where it is not 443: what a browser sends as
     /// `Origin`, which is compared whole. Nil for anything else.
@@ -116,6 +127,7 @@ public struct Site: Sendable {
     // MARK: - Routes
 
     public func add(to router: inout HTTPRouter) {
+        pages.add(to: &router)
         router.add("POST", "\(Self.prefix)/sign-in", maxBodyBytes: 4096, access: .open) { request in
             await answer { try await signIn(request) }
         }

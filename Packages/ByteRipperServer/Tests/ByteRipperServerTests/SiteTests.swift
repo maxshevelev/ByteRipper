@@ -50,7 +50,7 @@ final class SiteTests: XCTestCase {
 
     /// The entrance, with shares nobody has used yet.
     private func begin() throws {
-        site = PublicEntrance.site(origin: origin, authorizer: authorizer, book: book, ghidra: host, log: { _ in })
+        site = try PublicEntrance.site(origin: origin, authorizer: authorizer, book: book, ghidra: host, log: { _ in })
         limits = EntranceLimits(book: book)
         router = try PublicEntrance.router(cas: cas, all: all, ghidra: host, tokens: authorizer.tokens, book: book, site: site)
     }
@@ -109,7 +109,7 @@ final class SiteTests: XCTestCase {
         for route in PublicEntrance.routes {
             XCTAssertNotEqual(router.route(method: route.method, path: path(route.pattern))?.access, .open, route.pattern)
         }
-        XCTAssertEqual(Site.routes.filter { router.route(method: $0.method, path: path($0.pattern))?.access == .open }.map(\.pattern), ["/site/v1/sign-in"])
+        XCTAssertEqual(Site.calls.filter { router.route(method: $0.method, path: path($0.pattern))?.access == .open }.map(\.pattern), ["/site/v1/sign-in"])
         for wrong in ["http://a.example", "https://a.example/", "https://A.example", "https://a.example:443", "https://", "a.example",
                       "https://a.example\n", "https://a.example https://b.example", "null", "*"] {
             XCTAssertNil(Site.origin(wrong), wrong)
@@ -160,7 +160,7 @@ final class SiteTests: XCTestCase {
     func testAChangeComesFromTheSitesOwnPage() async throws {
         try account("ada")
         let cookie = await enter("ada")
-        for route in Site.routes where route.method != "GET" {
+        for route in Site.calls where route.method != "GET" {
             for origin in [nil, "null", "", "http://site.example", "https://site.example:8443", "https://site.example.evil", "https://evil.example",
                            "https://SITE.example"] as [String?] {
                 let answer = await call(route.method, path(route.pattern), ["login": "ada", "password": password], cookie: cookie,
@@ -184,7 +184,7 @@ final class SiteTests: XCTestCase {
         let ada = try account("ada", .review)
         let bearer = "Bearer " + (try authorizer.tokens.add(name: "mac", rights: [.casRead, .casWrite, .ghidraUse, .agent], account: ada).secret)
         let cookie = await enter("ada")
-        for route in Site.routes where route.pattern != "/site/v1/sign-in" {
+        for route in Site.calls where route.pattern != "/site/v1/sign-in" {
             let answer = await call(route.method, path(route.pattern), headers: ["authorization": bearer])
             XCTAssertEqual(answer.code, 401, route.pattern)
         }
@@ -206,7 +206,7 @@ final class SiteTests: XCTestCase {
         let entered = await call("POST", "/site/v1/sign-in", ["login": "ada", "password": password])
         XCTAssertEqual(entered.json["must_change_password"] as? Bool, true)
         let open = ["/site/v1/sign-in", "/site/v1/me", "/site/v1/password", "/site/v1/sign-out"]
-        for route in Site.routes where !open.contains(route.pattern) {
+        for route in Site.calls where !open.contains(route.pattern) {
             let answer = await call(route.method, path(route.pattern), ["name": "x"], cookie: entered.cookies)
             XCTAssertEqual(answer.code, 403, route.pattern)
             XCTAssertEqual(answer.json["code"] as? String, "password_must_change")
@@ -273,7 +273,7 @@ final class SiteTests: XCTestCase {
             _ = try await reports.report(.init(tool: "own tool", expected: "e"),
                                          by: Self.holder(try authorizer.tokens.add(name: "own", rights: [.casRead], account: person).token.name))
             let cookie = await enter(person.login)
-            for route in Site.routes where !route.pattern.contains("sign") {
+            for route in Site.calls where !route.pattern.contains("sign") {
                 let body = ["name": "New", "old": "wrong password", "new": "another password"]
                 let answer = await call(route.method, route.pattern.replacingOccurrences(of: ":id", with: hers.id), body, cookie: cookie)
                 for foreign in ["ada", hers.id, ada.id] { XCTAssertFalse(answer.text.contains(foreign), "\(person.login) \(route.pattern): \(answer.text)") }
@@ -281,7 +281,7 @@ final class SiteTests: XCTestCase {
                     "\(answer.code) \(answer.json.keys.sorted()) \((answer.json["rows"] as? [Any])?.count ?? -1) \((answer.json["tokens"] as? [Any])?.count ?? -1)")
             }
         }
-        XCTAssertEqual(answers.count, Site.routes.count - 3)
+        XCTAssertEqual(answers.count, Site.calls.count - 3)
         for (route, both) in answers { XCTAssertEqual(both.first, both.last, route) }
         XCTAssertEqual(answers["GET /site/v1/issues"]?.first, "200 [\"all\", \"rows\"] 1 -1")
         XCTAssertEqual(try authorizer.tokens.tokens(of: ada.id).map(\.revoked), [false])
@@ -373,13 +373,46 @@ final class SiteTests: XCTestCase {
         }
     }
 
+    /// The pages are open and hold nothing of an account; what they load is
+    /// named by its content and is there.
+    func testThePages() async throws {
+        let page = await call("GET", "/")
+        XCTAssertEqual(page.code, 200)
+        XCTAssertFalse(page.text.contains("{version}"))
+        for path in SitePages.pages {
+            let same = await call("GET", path)
+            XCTAssertEqual(same.text, page.text, path)
+            XCTAssertEqual(same.response.headers["cache-control"], "no-store")
+        }
+        for asset in SitePages.assets {
+            XCTAssertTrue(page.text.contains("\"/assets/\(asset)?v="), asset)
+            let file = await call("GET", "/assets/\(asset)")
+            XCTAssertEqual(file.code, 200, asset)
+            XCTAssertGreaterThan(file.response.body.count, 500)
+            for word in ["/admin", "innerHTML", "http://", "https://", " style="] where !asset.hasSuffix("png") {
+                XCTAssertFalse(file.text.contains(word), "\(asset): \(word)")
+            }
+        }
+        // One line of the policy lets no script in the page itself run.
+        XCTAssertNil(page.text.range(of: "<script(?![^>]*src=)|\\son[a-z]+=|style=", options: .regularExpression))
+        for path in ["/assets/", "/assets/index.html", "/assets/../Site.swift", "/tokens/x", "/admin"] {
+            let none = await call("GET", path)
+            XCTAssertEqual(none.code, 404, path)
+        }
+        // Opening pages is counted with the other visits of the address.
+        var codes: Set<Int> = []
+        for _ in 0..<60 { codes.insert(await call("GET", "/", from: "192.0.2.77").code) }
+        let more = await call("GET", "/", from: "192.0.2.77")
+        XCTAssertEqual([codes, [more.code]], [[200], [429]])
+    }
+
     func testWhatFailsInsideIsNotTold() async throws {
         let ada = try account("ada")
         struct Inside: Error { let path = "/data/store/secret" }
         final class Lines: @unchecked Sendable { var all: [String] = [] }
         let lines = Lines()
         var router = HTTPRouter()
-        Site(door: SiteDoor(database: authorizer.tokens.database, accounts: authorizer.accounts), accounts: authorizer.accounts, tokens: authorizer.tokens,
+        try Site(door: SiteDoor(database: authorizer.tokens.database, accounts: authorizer.accounts), accounts: authorizer.accounts, tokens: authorizer.tokens,
              records: .init(usage: { _ in throw Inside() }, issues: { _ in throw Inside() }, issue: { _, _ in throw Inside() },
                             tickets: { _ in throw Inside() }, ticket: { _, _ in throw Inside() }),
              origin: origin, sender: { _ in "a" }, log: { lines.all.append($0) }).add(to: &router)

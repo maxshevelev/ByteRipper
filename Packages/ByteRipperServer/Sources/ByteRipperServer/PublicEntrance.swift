@@ -88,9 +88,9 @@ enum PublicEntrance {
 
     /// The site of the accounts in `authorizer`, at `origin`.
     static func site(origin: String, authorizer: ServerAuthorizer, book: EntranceBook, ghidra host: GhidraHost?,
-                     log: @escaping @Sendable (String) -> Void) -> Site {
+                     log: @escaping @Sendable (String) -> Void) throws -> Site {
         let tokens = authorizer.tokens
-        return Site(door: SiteDoor(database: tokens.database, accounts: authorizer.accounts), accounts: authorizer.accounts,
+        return try Site(door: SiteDoor(database: tokens.database, accounts: authorizer.accounts), accounts: authorizer.accounts,
                     tokens: tokens, records: .init(
                         usage: { .object(try Console.usage(of: $0, in: book, tokens: tokens)) },
                         issues: { account in
