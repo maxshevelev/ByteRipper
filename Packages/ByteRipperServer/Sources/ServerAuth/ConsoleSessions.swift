@@ -52,7 +52,7 @@ public final class ConsoleSessions: Sendable {
     }
 
     public func count() throws -> Int {
-        Int(try database.rows("SELECT count(*) AS n FROM session WHERE seen >= ?",
+        Int(try database.rows("SELECT count(*) AS n FROM session WHERE seen >= ? AND id NOT LIKE 'site:%'",
                               [.real(Date().timeIntervalSince1970 - Self.lifetime)]).first?.int("n") ?? 0)
     }
 }

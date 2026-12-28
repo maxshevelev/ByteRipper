@@ -55,6 +55,10 @@ public final class AccountStore: Sendable {
 
     private let database: Database
     private let rounds: Int
+    private let now: @Sendable () -> Date
+    /// Called between a password's check and what follows from it: a test's own.
+    let checked = Hook()
+    final class Hook: @unchecked Sendable { var act: (() -> Void)? }
     /// Checked against when the login is unknown, so that takes as long.
     private let decoy: String
 
@@ -62,11 +66,20 @@ public final class AccountStore: Sendable {
         try self.init(database: database, rounds: Password.rounds)
     }
 
+    /// How long a password an administrator gave lets its person in for the
+    /// first time.
+    static let temporaryLifetime: TimeInterval = 7 * 24 * 3600
+
     /// Fewer `rounds` are for tests.
-    init(database: Database, rounds: Int) throws {
+    init(database: Database, rounds: Int, now: @escaping @Sendable () -> Date = { Date() }) throws {
         self.database = database
         self.rounds = rounds
+        self.now = now
         decoy = try Password.hash(UUID().uuidString, rounds: rounds)
+        // One an earlier build gave runs from the first start of this one.
+        try database.transaction {
+            for row in try database.rows("SELECT * FROM account WHERE temporary = 1") { _ = try temporarySince(row) }
+        }
     }
 
     // MARK: - Reading
@@ -100,14 +113,32 @@ public final class AccountStore: Sendable {
     // MARK: - Signing in
 
     public func signIn(login: String, password: String) throws -> Account {
+        try signIn(login: login, password: password) { $0 }
+    }
+
+    /// `then` is what the sign-in gives, a session: made in one with a look at
+    /// the account as it is after the hash, which takes most of a second. A
+    /// password changed or an account disabled meanwhile gives nothing.
+    func signIn<T>(login: String, password: String, then: (Account) throws -> T) throws -> T {
         let row = try database.rows("SELECT * FROM account WHERE login = ?", [.text(Self.folded(login))]).first
         // The hash is computed for an unknown and a disabled login too, and
         // all three are one answer: it does not say which logins there are.
         let right = Password.matches(password, row?.text("password") ?? decoy)
-        guard right, let account = row.flatMap(Self.account), !account.disabled else { throw Failure.wrongPassword }
-        try database.run("UPDATE account SET signed_in = ? WHERE id = ?",
-                         [.real(Date().timeIntervalSince1970), .text(account.id)])
-        return account
+        checked.act?()
+        guard right, let matched = row?.text("password") else { throw Failure.wrongPassword }
+        return try database.transaction {
+            guard let row = try database.rows("SELECT * FROM account WHERE id = ?", [.text(row?.text("id") ?? "")]).first,
+                  row.text("password") == matched, let account = Self.account(row), !account.disabled else {
+                throw Failure.wrongPassword
+            }
+            // Run out is the same answer too: whoever has only found it learns nothing.
+            if account.temporaryPassword, now().timeIntervalSince(try temporarySince(row)) > Self.temporaryLifetime {
+                throw Failure.wrongPassword
+            }
+            try database.run("UPDATE account SET signed_in = ? WHERE id = ?",
+                             [.real(Date().timeIntervalSince1970), .text(account.id)])
+            return try then(account)
+        }
     }
 
     // MARK: - Changing
@@ -152,11 +183,25 @@ public final class AccountStore: Sendable {
 
     /// The person's own change: every session of theirs ends with it.
     public func changePassword(_ id: String, from old: String, to new: String) throws {
+        try changePassword(id, from: old, to: new) { _ in }
+    }
+
+    /// Changes the password that was looked at and no later one, and does
+    /// `then` in one with it.
+    func changePassword<T>(_ id: String, from old: String, to new: String, then: (Account) throws -> T) throws -> T {
         guard let kept = try database.rows("SELECT password FROM account WHERE id = ?", [.text(id)])
             .first?.text("password") else { throw Failure.unknownAccount }
         guard Password.matches(old, kept) else { throw Failure.wrongPassword }
         guard !Password.matches(new, kept) else { throw Failure.samePassword }
-        try setPassword(id, try hashed(new), temporary: false)
+        let hash = try hashed(new)
+        checked.act?()
+        return try database.transaction {
+            guard let row = try database.rows("SELECT * FROM account WHERE id = ?", [.text(id)]).first,
+                  row.text("password") == kept, Self.account(row)?.disabled == false else { throw Failure.wrongPassword }
+            try setPassword(id, hash, temporary: false)
+            guard let changed = try account(id) else { throw Failure.unknownAccount }
+            return try then(changed)
+        }
     }
 
     /// An administrator's: the person changes it at the next sign-in.
@@ -173,7 +218,33 @@ public final class AccountStore: Sendable {
                 throw Failure.unknownAccount
             }
             try endSessions(of: id)
+            // The browsers it was signed in from are strangers' again.
+            try KnownBrowsers.forget(id, in: database)
+            try noteTemporary(id, temporary ? hash : nil)
         }
+    }
+
+    /// When a temporary password was given: a record, not a column, which an
+    /// earlier build would refuse the database for. `of` names the password: one
+    /// given by a build that keeps no record is not taken for the one before it.
+    private struct Temporary: Codable, Sendable { let at: Date; let of: String }
+    private var temporaries: RecordShelf<Temporary> { RecordShelf(database: database, book: "temporary_password") }
+
+    private func noteTemporary(_ id: String, _ hash: String?) throws {
+        guard let hash else { return try temporaries.remove(id) }
+        try temporaries.put(Temporary(at: now(), of: TokenStore.hash(hash)), id: id)
+    }
+
+    private func temporarySince(_ row: Database.Row) throws -> Date {
+        guard let id = row.text("id"), let hash = row.text("password") else { return .distantPast }
+        if let kept = try temporaries.record(id), kept.of == TokenStore.hash(hash) { return kept.at }
+        try noteTemporary(id, hash)
+        return now()
+    }
+
+    /// Whose login this is.
+    func id(of login: String) throws -> String? {
+        try database.rows("SELECT id FROM account WHERE login = ?", [.text(Self.folded(login))]).first?.text("id")
     }
 
     private func endSessions(of id: String) throws {
@@ -207,6 +278,7 @@ public final class AccountStore: Sendable {
         } catch let failure as Database.Failure where failure.isConstraint {
             throw Failure.loginTaken(login)
         }
+        if temporary { try noteTemporary(id, hash) }
         guard let made = try account(id) else { throw Failure.unknownAccount }
         return made
     }
@@ -216,7 +288,7 @@ public final class AccountStore: Sendable {
         (role.level == nil ? level : .read).rawValue
     }
 
-    private static func folded(_ login: String) -> String {
+    static func folded(_ login: String) -> String {
         login.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 

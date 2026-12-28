@@ -38,6 +38,7 @@ public final class TokenStore: @unchecked Sendable {
         case revokedToken(String)
         case emptyName
         case slashInName
+        case badName
         case rightsBeyondAccount([HTTPRight])
         case nameOfAnother(String)
         case tooMany(Int)
@@ -62,6 +63,8 @@ public final class TokenStore: @unchecked Sendable {
                 return "a token needs a name"
             case .slashInName:
                 return "a token's name has no slash: what stands before one is its account's login"
+            case .badName:
+                return "a token's name is at most 40 characters, all of them visible"
             case .rightsBeyondAccount(let rights):
                 return "this account may not have a token with \(rights.map(\.rawValue).joined(separator: ", "))"
             case .nameOfAnother(let name):
@@ -156,6 +159,11 @@ public final class TokenStore: @unchecked Sendable {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw Failure.emptyName }
         guard !name.contains("/") else { throw Failure.slashInName }
+        // Whoever reads a list sees what the name is: nothing that ends a line
+        // or turns the direction of the text.
+        guard name.count <= 40, name.unicodeScalars.count <= 80, name.unicodeScalars.allSatisfy({
+            ![.control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned].contains($0.properties.generalCategory)
+        }) else { throw Failure.badName }
         let rights = rights.union([.casRead])
         if let account {
             let beyond = rights.subtracting(account.permissions.tokenRights)

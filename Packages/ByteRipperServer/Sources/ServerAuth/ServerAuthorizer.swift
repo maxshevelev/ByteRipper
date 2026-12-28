@@ -37,10 +37,15 @@ public final class ServerAuthorizer: HTTPAuthorizer, Sendable {
     /// Signs a person in to the console.
     public func signIn(login: String, password: String) throws -> (id: String, csrf: String) {
         do {
-            return try sessions.start(try accounts.signIn(login: login, password: password).id)
+            return try accounts.signIn(login: login, password: password) { try sessions.start($0.id) }
         } catch AccountStore.Failure.wrongPassword {
             throw HTTPError(.unauthorized, AccountStore.Failure.wrongPassword.description)
         }
+    }
+
+    /// The person's own change: their sessions end, and this one begins.
+    public func changePassword(of account: String, from old: String, to new: String) throws -> (id: String, csrf: String) {
+        try accounts.changePassword(account, from: old, to: new) { try sessions.start($0.id) }
     }
 
     /// A session for an account just known to be the person's: the first

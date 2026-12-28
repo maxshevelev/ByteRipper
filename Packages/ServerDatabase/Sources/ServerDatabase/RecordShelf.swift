@@ -25,6 +25,11 @@ public struct RecordShelf<Record: Codable & Sendable>: Sendable {
         }
     }
 
+    public func record(_ id: String) throws -> Record? {
+        try database.rows("SELECT body FROM record WHERE book = ? AND id = ?", [.text(book), .text(id)]).first?.text("body")
+            .map { try Self.decoder.decode(Record.self, from: Data($0.utf8)) }
+    }
+
     public func put(_ record: Record, id: String) throws {
         let body = String(decoding: try Self.encoder.encode(record), as: UTF8.self)
         try database.run("""

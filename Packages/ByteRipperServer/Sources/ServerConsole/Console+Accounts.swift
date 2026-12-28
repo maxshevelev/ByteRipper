@@ -196,10 +196,9 @@ extension Console {
             throw HTTPError(.forbidden, "sign in to change a password")
         }
         let authorizer = self.authorizer
-        try await gate.attempt {
-            try Self.refusing { try authorizer.accounts.changePassword(account, from: change.old, to: change.new) }
-        }
-        return Self.signedIn(try authorizer.startSession(of: account), request)
+        return Self.signedIn(try await gate.attempt {
+            try Self.refusing { try authorizer.changePassword(of: account, from: change.old, to: change.new) }
+        }, request)
     }
 
     // MARK: - Tokens
