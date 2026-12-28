@@ -1,5 +1,7 @@
 import Foundation
 import HTTPService
+import ServerAuth
+import ServerDatabase
 import XCTest
 @testable import ByteRipperServer
 
@@ -10,11 +12,31 @@ final class EntranceLimitsTests: XCTestCase {
         var lines: [String] = []
     }
     private let clock = Clock()
+    private var directory: URL!
+    private var database: Database!
+    private var book: EntranceBook!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("limits-\(UUID().uuidString)")
+        database = try ServerSchema.open(in: directory)
+        book = opened()
+    }
+
+    override func tearDown() {
+        (book, database) = (nil, nil)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// The book as a server starting now reads it.
+    private func opened() -> EntranceBook {
+        EntranceBook(database: database, now: { [clock] in Date(timeIntervalSince1970: clock.now) },
+                     log: { [clock] in clock.lines.append($0) })
+    }
 
     private func limits(_ change: (inout EntranceLimits.Sizes) -> Void = { _ in }) -> EntranceLimits {
         var sizes = EntranceLimits.Sizes()
         change(&sizes)
-        return EntranceLimits(sizes, now: { [clock] in clock.now }, log: { [clock] in clock.lines.append($0) })
+        return EntranceLimits(sizes, book: book, now: { [clock] in clock.now }, log: { [clock] in clock.lines.append($0) })
     }
 
     private func request(_ account: String, _ path: String = "/cas/v1/guids", _ method: String = "GET", token: String = "t") -> HTTPRequest {
@@ -203,23 +225,77 @@ final class EntranceLimitsTests: XCTestCase {
         XCTAssertNil(limits.enter(request("ada", token: "c")))
     }
 
-    func testTheMinuteTheDayAndTheReports() {
-        let limits = limits { $0.requests = 5; $0.bytes = 3 << 20; $0.reports = 2 }
+    func testTheMinuteTheDayAndTheReports() throws {
+        try book.set([.requests: 60, .bytes: 10 << 20, .reports: 2], for: nil)
+        let limits = limits()
         func call(_ path: String = "/cas/v1/guids", _ method: String = "GET", sent: Int = 0) -> Int {
             let asked = request("ada", path, method)
             if let refusal = limits.enter(asked) { return refusal.status.code }
             limits.leave(asked, sent: sent)
             return 200
         }
-        XCTAssertEqual((0..<6).map { _ in call() }, [200, 200, 200, 200, 200, 429])
+        XCTAssertEqual((0..<61).map { _ in call() }.filter { $0 == 200 }.count, 60)
+        XCTAssertEqual(call(), 429)
         clock.now += 60
         XCTAssertEqual((0..<3).map { _ in call("/ghidra/v1/issues", "POST") }, [200, 200, 429])
         XCTAssertEqual(call("/ghidra/v1/issues/mine"), 200)
         clock.now += 60
-        XCTAssertEqual([call(sent: 2 << 20), call(sent: 2 << 20), call()], [200, 200, 429])
+        XCTAssertEqual([call(sent: 6 << 20), call(sent: 6 << 20), call()], [200, 200, 429])
         XCTAssertNil(limits.enter(request("bob")))
         clock.now += 86_400
         XCTAssertEqual([call(), call("/ghidra/v1/issues", "POST")], [200, 200])
+    }
+
+    /// Kept over a restart: a day goes on where it was, and so do the limits.
+    func testTheDayAndTheLimitsOutliveTheServer() throws {
+        try book.set([.bytes: 20 << 20], for: nil)
+        try book.set([.bytes: 10 << 20, .reports: 3], for: "ada")
+        let asked = request("ada"), first = limits { $0.held = 2 }
+        for _ in 0..<2 { XCTAssertNil(first.enter(asked)) }
+        XCTAssertNotNil(first.enter(request("ada", token: "mac")))
+        for _ in 0..<2 { first.leave(asked, sent: 5 << 20) }
+        try book.flush()
+
+        book = opened()
+        let day = try XCTUnwrap(book.today(of: "ada"))
+        XCTAssertEqual([day.used.requests, day.used.bytes, day.together, day.used.refused["held"] ?? 0], [3, 10 << 20, 2, 1])
+        // Each token its own, the limit over all of them.
+        XCTAssertEqual(day.tokens["t"].map { [$0.requests, $0.bytes, $0.refused.count] }, [2, 10 << 20, 0])
+        XCTAssertEqual(day.tokens["mac"].map { [$0.requests, $0.bytes, $0.refused["held"] ?? 0] }, [1, 0, 1])
+        XCTAssertEqual(limits().enter(request("ada", token: "mac"))?.status.code, 429)
+        XCTAssertNil(limits().enter(request("bob")))
+        // Corrected, and in force at once; taken away, everybody's counts.
+        try book.set([.bytes: 11 << 20], for: "ada")
+        XCTAssertNil(limits().enter(asked))
+        try book.set([.bytes: nil], for: "ada")
+        XCTAssertEqual([book.limit(.bytes, of: "ada"), book.limit(.reports, of: "ada"), book.limit(.bytes, of: "bob")],
+                       [20 << 20, 3, 20 << 20])
+        // The next day begins anew; the old one is kept its 30 days.
+        clock.now += 86_400
+        XCTAssertNil(book.today(of: "ada"))
+        XCTAssertEqual(book.days(of: "ada").count, 1)
+        clock.now += 29 * 86_400
+        try book.flush()
+        XCTAssertEqual(opened().days(of: "ada").count, 1)
+        clock.now += 86_400
+        try book.flush()
+        XCTAssertEqual(opened().days(of: "ada"), [])
+    }
+
+    /// Never no limit: a value out of bounds is refused with all that came with
+    /// it, and one that does not read leaves the standard.
+    func testAValueThatIsNoneLeavesALimit() throws {
+        for wrong in [0, -1, Int.max] {
+            XCTAssertThrowsError(try book.set([.requests: 100, .bytes: wrong], for: "ada"))
+        }
+        XCTAssertEqual(book.limit(.requests, of: "ada"), 1200)
+        let shelf = "INSERT INTO record (book, id, body) VALUES ('entrance_limit', ?, ?)"
+        try database.run(shelf, [.text("ada"), .text(#"{"account":"ada","limits":{"bytes":0,"requests":90,"nothing":1}}"#)])
+        XCTAssertEqual([opened().limit(.bytes, of: "ada"), opened().limit(.requests, of: "ada")], [500 << 20, 90])
+        try database.run(shelf, [.text("bob"), .text("{")])
+        clock.lines = []
+        XCTAssertEqual([opened().limit(.bytes, of: "bob"), opened().limit(.requests, of: "ada")], [500 << 20, 1200])
+        XCTAssertFalse(clock.lines.isEmpty)
     }
 
     func testAllAccountsTogether() {

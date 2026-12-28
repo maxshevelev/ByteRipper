@@ -437,6 +437,7 @@
     "/admin/tokens": { needs: "tokens.own", title: "My tokens", subtitle: "What your Macs, scripts and agents connect with.", icon: "key", endpoint: "/admin/api/tokens", mount: mountTokens },
     "/admin/accounts": { needs: "accounts.manage", title: "Users", subtitle: "Who signs in here, and the tokens of everybody.", icon: "users", endpoint: "/admin/api/accounts", mount: mountAccounts },
     "/admin/catalogue": { needs: "tokens.own", title: "Catalogue", subtitle: "What this server reviewed, by board, firmware and module.", icon: "list", endpoint: "/admin/api/catalog/book", interval: 15000, mount: mountCatalogue },
+    "/admin/entrance": { needs: "console.read", title: "Public entrance", subtitle: "What each user reads from outside, and how much they may.", icon: "globe", endpoint: "/admin/api/entrance", interval: 15000, mount: mountEntrance },
     "/admin/configuration": { needs: "console.manage", title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
     "/admin/status": { needs: "console.read", title: "Status", subtitle: "The server, its roles, its limits.", icon: "gauge", endpoint: "/admin/api/status", mount: mountStatus },
   };
@@ -1581,6 +1582,7 @@
         break;
       case "document_add": what = pill("ok", "Uploaded", "A document uploaded"); detail = `by ${e.by} · ${e.reason}`; break;
       case "document_delete": what = pill("warn", "Deleted", "A document deleted"); detail = `by ${e.by} · ${e.reason}`; break;
+      case "entrance_limit": what = pill("plain", "Limits", "Limits of the public entrance changed"); detail = `by ${e.by} · ${e.reason}`; break;
       default: what = pill("plain", e.kind); detail = e.reason || "";
     }
     const server = e.kind === "server_start" || e.kind === "server_stop";
@@ -3049,6 +3051,157 @@
   }
 
   // ---------- Status ----------
+
+  // ---------- Public entrance ----------
+
+  const MIB = 1024 * 1024;
+  // The limits an administrator changes, in the unit they are typed in.
+  const ENTRANCE_LIMITS = [
+    { key: "bytes", label: "MiB a day", unit: MIB, show: bytes },
+    { key: "requests", label: "Requests a minute", unit: 1, show: String },
+    { key: "reports", label: "Reports a day", unit: 1, show: String },
+    { key: "open_reports", label: "Open reports", unit: 1, show: String },
+    { key: "tokens", label: "Live tokens", unit: 1, show: String },
+  ];
+  const ENTRANCE_REFUSALS = {
+    bytes: "the day's bytes", requests: "requests a minute", reports: "reports a day", open_reports: "open reports",
+    held: "calls of the user at once", together: "calls of everybody at once", turn: "no turn or no memory in time",
+  };
+
+  function mountEntrance() {
+    const closed = h("div", {});
+    const people = card("Today, by user", "days are UTC");
+    const common = h("dl", { class: "kv" });
+    const own = h("dl", { class: "kv" });
+    const change = h("div", {});
+    const section = (title, iconName, ...body) => h("section", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, icon(iconName, 17), title)), h("div", { class: "card-body" }, ...body));
+    const root = h("div", { class: "stack" }, closed, people.root, h("div", { class: "grid two" },
+      section("For every user", "sliders", common, change), section("Of the server itself", "server", own)));
+    const kv = (dl, pairs) => fill(dl, pairs.flatMap(([key, value]) => [h("dt", { text: key }), h("dd", { text: value })]));
+
+    function update(data) {
+      fill(closed, data.open ? null
+        : h("div", { class: "notice", text: "The public entrance is closed: the server's configuration does not name its socket." }));
+      refill(people.body, entranceTable(data));
+      kv(common, ENTRANCE_LIMITS.map(({ key, label, show }) => [key === "bytes" ? "Answered a day" : label, show(data.limits[key].value)
+        + (data.limits[key].value === data.limits[key].standard ? "" : `, standard ${show(data.limits[key].standard)}`)]));
+      fill(change, can("console.manage")
+        ? h("button", { class: "btn small", type: "button", onclick: () => editEntranceLimits(data, null) }, icon("pencil", 15), "Change") : null);
+      const s = data.server;
+      kv(own, [
+        ["Calls of a user at once", `${s.held}, ${s.working} of them running`],
+        ["Long waits of a user", `${s.waits} of each kind`],
+        ["Calls of everybody at once", String(s.together)],
+        ["Answers in memory", `${bytes(s.memory)}, ${bytes(s.account_memory)} of a user`],
+        ["Code indexes made at once", String(s.indexes)],
+        ["Connections", String(s.connections)],
+        ["Without a token", `${s.strangers} requests a minute from an address`],
+      ]);
+    }
+    return { root, update };
+  }
+
+  function entranceRefusals(refused) {
+    const all = Object.entries(refused);
+    return h("span", { class: all.length ? "danger-text" : "muted",
+      title: all.map(([why, count]) => `${ENTRANCE_REFUSALS[why] || why}: ${count}`).join("\n"),
+      text: String(all.reduce((sum, [, count]) => sum + count, 0)) });
+  }
+
+  function entranceTable(data) {
+    if (!data.accounts.length) return empty("users", "No users", "Make one on the Users page.");
+    const none = { requests: 0, bytes: 0, reports: 0, together: 0, refused: {} };
+    const of = (used, limit, show = String) => h("td", { class: limit.own ? "strong" : "", title: limit.own ? "a limit of the user's own" : "everybody's limit" },
+      show(used), h("span", { class: "muted", text: ` of ${show(limit.value)}` }));
+    return h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["User", "Answered", "Requests", "Reports", "Most at once", "Refused", "Tokens", "Last there", ""].map((text) => h("th", { text })))),
+      h("tbody", {}, data.accounts.map((account) => {
+        const day = account.today || none;
+        return h("tr", { class: account.disabled ? "dim" : "" },
+          h("td", { title: account.name, text: account.login }),
+          of(day.bytes, account.limits.bytes, bytes),
+          h("td", {}, String(day.requests), h("span", { class: "muted", text: `, up to ${account.limits.requests.value} a minute` })),
+          of(day.reports, account.limits.reports),
+          h("td", {}, String(day.together), h("span", { class: "muted", text: ` of ${data.server.held}` })),
+          h("td", {}, entranceRefusals(day.refused)),
+          of(account.live_tokens, account.limits.tokens),
+          h("td", { class: "muted", text: ago(account.seen) }),
+          h("td", { class: "actions" },
+            iconButton("list", "Each token and the last 30 days", () => showEntranceDays(account)),
+            can("console.manage") ? iconButton("pencil", "The user's own limits", () => editEntranceLimits(data, account)) : null));
+      }))));
+  }
+
+  function showEntranceDays(account) {
+    const sum = (days, key) => days.reduce((total, day) => total + day[key], 0);
+    const today = (token, key) => (token.today ? token.today[key] : 0);
+    const tokens = h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Token", "Answered today", "30 days", "Requests today", "30 days", "Reports", "Refused today", "Last there"].map((text) => h("th", { text })))),
+      h("tbody", {}, account.tokens.map((token) => h("tr", { class: token.revoked ? "dim" : "" },
+        h("td", { title: token.revoked ? "revoked, or no longer this user's" : "", text: token.name || `no longer here (${token.id.slice(0, 8)})` }),
+        h("td", { text: bytes(today(token, "bytes")) }), h("td", { class: "muted", text: bytes(sum(token.days, "bytes")) }),
+        h("td", { text: String(today(token, "requests")) }), h("td", { class: "muted", text: String(sum(token.days, "requests")) }),
+        h("td", { text: String(sum(token.days, "reports")) }),
+        h("td", {}, entranceRefusals(token.today ? token.today.refused : {})),
+        h("td", { class: "muted", text: ago(token.seen) }))))));
+    dialog({
+      icon: "list", title: account.login, text: "At the public entrance: each token, then the user by day, UTC.", wide: true,
+      body: account.days.length ? h("div", { class: "stack" }, tokens, h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Day", "Answered", "Requests", "Reports", "Most at once", "Refused"].map((text) => h("th", { text })))),
+        h("tbody", {}, account.days.map((day) => h("tr", {}, h("td", { text: day.day }), h("td", { text: bytes(day.bytes) }),
+          h("td", { text: String(day.requests) }), h("td", { text: String(day.reports) }), h("td", { text: String(day.together) }),
+          h("td", {}, entranceRefusals(day.refused))))))))
+        : empty("globe", "Not there yet", "Nothing was asked in the last 30 days."),
+      actions: [{ label: "Close", kind: "primary", value: null, focus: true }],
+    });
+  }
+
+  // `account` null: everybody's values. An empty field gives the value back.
+  function editEntranceLimits(data, account) {
+    const fields = ENTRANCE_LIMITS.map((limit) => {
+      const all = data.limits[limit.key];
+      const fallback = account ? all.value : all.standard;
+      const set = account ? account.limits[limit.key].own : all.value !== all.standard;
+      const now = account ? account.limits[limit.key].value : all.value;
+      const field = textField(`entrance-${limit.key}`, limit.label, {
+        type: "number", autocomplete: "off", step: "any", value: set ? String(now / limit.unit) : "",
+        min: String(all.least / limit.unit), max: String(all.most / limit.unit),
+        placeholder: `${fallback / limit.unit} (${account ? "everybody's" : "the standard"})` });
+      return { ...limit, all, field, before: field.input.value };
+    });
+    const error = h("div", {});
+    dialog({
+      icon: "pencil", title: account ? `Limits of ${account.login}` : "Limits of every user",
+      text: `They hold from the next request. An empty field is ${account ? "everybody's value" : "the standard value"}.`,
+      body: h("div", { class: "form" }, fields.map((f) => f.field.root), error),
+      actions: [{ label: "Cancel", kind: "ghost", value: null }, { label: "Save", kind: "primary", run: async () => {
+        const limits = {};
+        for (const { key, label, unit, all, field, before } of fields) {
+          const text = field.input.value.trim();
+          // A number field gives an empty text for what is no number.
+          if (field.input.validity.badInput) { fill(error, h("div", { class: "notice", text: `${label}: not a number` })); return false; }
+          if (text === before) continue;
+          const value = text === "" ? null : Math.round(Number(text) * unit);
+          if (value !== null && !(value >= all.least && value <= all.most)) {
+            fill(error, h("div", { class: "notice", text: `${label}: from ${all.least / unit} to ${all.most / unit}` }));
+            return false;
+          }
+          limits[key] = value;
+        }
+        if (!Object.keys(limits).length) return null;
+        try {
+          const saved = await call("POST", "/admin/api/entrance/limits", { ...(account ? { account: account.id } : {}), limits });
+          toast("Saved", "ok");
+          refresh();
+          return saved;
+        } catch (failure) {
+          fill(error, h("div", { class: "notice", text: failure.message }));
+          return false;
+        }
+      } }],
+    });
+  }
 
   function mountStatus() {
     const uptime = tile("clock", "Uptime");

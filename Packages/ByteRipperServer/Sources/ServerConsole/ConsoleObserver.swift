@@ -31,14 +31,14 @@ enum ConsoleObserver {
     }
 
     /// `/admin/api/events`: a `reason` is kept only for the kinds whose reason
-    /// is a word of the server's own or a document's file, so that a kind added
+    /// is a word of the server's own, a document's file or a limit's number, so that a kind added
     /// later says nothing here until it is named.
     static func events(_ answer: Data) -> Data {
         guard case .object(var members)? = try? JSONValue.parse(answer) else {
             return Data(#"{"events":[],"last":0}"#.utf8)
         }
         members["events"] = rows(members["events"]) { event in
-            guard !["lease_release", "document_add", "document_delete"].contains(event["kind"]?.stringValue) else { return }
+            guard !["lease_release", "document_add", "document_delete", "entrance_limit"].contains(event["kind"]?.stringValue) else { return }
             event["reason"] = nil
         }
         return JSONValue.object(members).encoded()

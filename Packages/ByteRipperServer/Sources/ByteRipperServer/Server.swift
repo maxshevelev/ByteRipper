@@ -39,6 +39,9 @@ public final class Server {
     /// console's Activity page: kept with the store, nil without the CAS role.
     public private(set) var events: ActivityLog?
     private var backups: Task<Void, Never>?
+    /// What accounts used at the public entrance, and what they may.
+    private var entrance: EntranceBook?
+    private var counts: Task<Void, Never>?
     /// The build this run started as, once its start is written down, so its
     /// stop is too, under the same version: an install replaced while it ran
     /// is the next run's, not this one's.
@@ -213,6 +216,9 @@ public final class Server {
         router.merge(MCPOverHTTP(server: agentServer, reading: readingServer, activity: socket.activity,
                                  remote: configuration.remoteMCP).routes())
 
+        let book = EntranceBook(database: database, log: log)
+        entrance = book
+
         // The console, on every address behind the admin token, and only
         // under this server's own names (decision 19).
         let console: Console
@@ -226,6 +232,11 @@ public final class Server {
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
                                   events: events.map { [log] in Self.consoleEvents($0, say: log) },
                                   catalog: ghidra.map { GhidraRoutes.consoleCatalog($0) },
+                                  entrance: ConsoleEntrance(book: book, isOpen: configuration.publicSocket != nil,
+                                                            server: PublicEntrance.own()) { [events, log] whose, by, what in
+                                      events?.append(.init(kind: ActivityLog.Kind.entranceLimit, name: whose, by: by, reason: what))
+                                      log("public entrance: \(by) changed the limits of \(whose): \(what)")
+                                  },
                                   summary: cas.map { Self.consoleSummary($0.store) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
@@ -269,8 +280,9 @@ public final class Server {
             do {
                 try PublicEntrance.prepareFolder(of: path)
                 let http = PublicEntrance.server(
-                    socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens),
-                    tokens: tokens, log: log)
+                    socket: path, router: try PublicEntrance.router(cas: cas, all: router, ghidra: ghidra, tokens: tokens,
+                                                                       book: book),
+                    tokens: tokens, book: book, log: log)
                 try await http.start()
                 servers.append(http)
             } catch {
@@ -282,6 +294,7 @@ public final class Server {
         log("console at http://\(Self.hostForURL(configuration.listens[0].host)):\(first)/admin")
         noteStart()
         keepBackup(of: tokens.database)
+        keepCounts(of: book)
         if !registry.rows.isEmpty { log("documents: opening \(registry.rows.count)") }
         opening = Task { [log] in
             do {
@@ -331,6 +344,17 @@ public final class Server {
         return GhidraHost.typeArchives(store: ContentStore.typeArchiveBits.filter {
             (try? cas?.store.typeArchive(bits: $0)?.current) != nil
         }).map { .init(name: $0.name, present: $0.present, absence: $0.absence) }
+    }
+
+    /// What the accounts used at the public entrance, written once a minute
+    /// rather than with each request; the rest at the stop.
+    private func keepCounts(of book: EntranceBook) {
+        counts = Task.detached(priority: .utility) { [log] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
+                do { try book.flush() } catch { log("the entrance's counts are not written yet: \(error)") }
+            }
+        }
     }
 
     /// `server-backup.db` beside the database, made anew at the start and every
@@ -478,6 +502,8 @@ public final class Server {
     public func stop() {
         backups?.cancel()
         backups = nil
+        counts?.cancel()
+        counts = nil
         if let build = ranAs, let events {
             events.append(.init(kind: ActivityLog.Kind.serverStop, version: build.version, commit: build.commit,
                                 pid: getpid()))
@@ -492,5 +518,7 @@ public final class Server {
         catalogueWatcher = nil
         // What `last_used` collected: one write at stop, none per request.
         try? tokens?.flush()
+        do { try entrance?.flush() } catch { log("the entrance's last counts are lost: \(error)") }
+        entrance = nil
     }
 }

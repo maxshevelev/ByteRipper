@@ -592,6 +592,72 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertNotNil(whole?["tokens_file"])
     }
 
+    /// The numbers of each token beside the account's; a revoked one keeps its own.
+    func testWhatEachTokenUsed() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = try ServerSchema.open(in: folder), authorizer = try ServerAuthorizer(database: database)
+        let ada = try authorizer.accounts.add(login: "ada", name: "", role: .user, level: .read, temporaryPassword: "correct horse")
+        let book = EntranceBook(database: database)
+        let made = try ["mac", "bench"].map { try authorizer.tokens.add(name: $0, rights: [.casRead], account: ada).token }
+        for (token, bytes) in zip(made, [10, 32]) { book.count(ada.id, token: token.id) { $0.bytes += bytes } }
+        try authorizer.tokens.revoke(made[1].id)
+        let usage = try Console.usage(of: ada.id, in: book, tokens: authorizer.tokens)
+        XCTAssertEqual(usage["today"]?["bytes"], 42)
+        let rows = Dictionary(uniqueKeysWithValues: (usage["tokens"]?.arrayValue ?? []).map { ($0["name"]?.stringValue ?? "?", $0) })
+        XCTAssertEqual(rows["ada/mac"]?["today"]?["bytes"], 10)
+        XCTAssertEqual(rows["ada/bench"]?["today"]?["bytes"], 32)
+        XCTAssertEqual([rows["ada/mac"]?["revoked"], rows["ada/bench"]?["revoked"]], [false, true])
+        XCTAssertEqual(try Console.usage(of: "another", in: book, tokens: authorizer.tokens)["tokens"], [])
+    }
+
+    /// What accounts use at the public entrance, and its limits: everybody of
+    /// the console reads them, `console.manage` changes them, and the activity
+    /// says who did.
+    func testTheEntrancesLimitsAreChangedByAnAdministrator() async throws {
+        let max = try await signIn()
+        func person(_ login: String, _ role: String) async throws -> (id: String, signed: Signed) {
+            let made = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": login, "role": role])
+            let temporary = try XCTUnwrap(made.body?["password"]?.stringValue)
+            let first = try await signIn(login, temporary)
+            return (try XCTUnwrap(made.body?["account"]?["id"]?.stringValue),
+                    try signed(by: try await call("POST", "/admin/api/password", signed: first,
+                                                  json: ["old": temporary, "new": Self.password]).response))
+        }
+        let olga = try await person("olga", "observer"), ada = try await person("ada", "user")
+        func set(_ json: [String: Any], _ signed: Signed? = nil) async throws -> Int {
+            try await call("POST", "/admin/api/entrance/limits", signed: signed ?? max, json: json).status
+        }
+        let mine: [String: Any] = ["account": ada.id, "limits": ["bytes": 1_073_741_824, "reports": 40]]
+        let refused = [try await set(mine, olga.signed), try await set(mine, ada.signed),
+                       try await call("GET", "/admin/api/entrance", signed: ada.signed).status]
+        XCTAssertEqual(refused, [403, 403, 403])
+        let wrong: [[String: Any]] = [["limits": ["bytes": 0]], ["limits": ["bytes": "many"]], ["limits": ["memory": 5]], ["limits": [String: Int]()],
+                                  ["account": ada.id, "limits": ["reports": 40, "requests": 1_000_000]]]
+        for json in wrong {
+            let status = try await set(json)
+            XCTAssertEqual(status, 400, "\(json)")
+        }
+        let nobody = try await set(["account": "everybody", "limits": ["reports": 40]])
+        XCTAssertEqual(nobody, 404)
+        let taken = [try await set(mine), try await set(["limits": ["requests": 600]])]
+        XCTAssertEqual(taken, [200, 200])
+        let page = try await call("GET", "/admin/api/entrance", signed: olga.signed).body
+        XCTAssertEqual(page?["open"], false)
+        XCTAssertEqual(page?["limits"]?["requests"]?["value"], 600)
+        let row = page?["accounts"]?.arrayValue?.first { $0["login"] == "ada" }
+        XCTAssertEqual(row?["limits"]?["bytes"], ["value": 1_073_741_824, "own": true])
+        XCTAssertEqual(row?["limits"]?["requests"], ["value": 600, "own": false])
+        let back = try await set(["account": ada.id, "limits": ["bytes": NSNull()]])
+        XCTAssertEqual(back, 200)
+        let events = try await call("GET", "/admin/api/events", signed: olga.signed).body?["events"]?.arrayValue?
+            .filter { $0["kind"] == "entrance_limit" } ?? []
+        XCTAssertEqual(events.map { $0["name"] }, ["ada", "everybody", "ada"])
+        XCTAssertEqual(events.first?["reason"], "bytes 524288000 → 1073741824, reports 20 → 40")
+        XCTAssertEqual(events.last?["reason"], "bytes 1073741824 → 524288000 (everybody's)")
+        XCTAssertNotNil(events.first?["by"]?.stringValue)
+    }
+
     /// A REST client is a row per token; the console's own reads are not.
     /// The status names what the server holds.
     func testActivityAndStatus() async throws {

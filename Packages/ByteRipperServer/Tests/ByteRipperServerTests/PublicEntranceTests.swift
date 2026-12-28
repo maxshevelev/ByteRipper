@@ -17,6 +17,7 @@ final class PublicEntranceTests: XCTestCase {
     private var all: HTTPRouter!
     private var entrance: HTTPRouter!
     private var host: GhidraHost!
+    private var book: EntranceBook!
 
     override func setUpWithError() throws {
         // Short: a socket's path has 108 bytes.
@@ -33,11 +34,13 @@ final class PublicEntranceTests: XCTestCase {
         all = cas.routes()
         all.merge(GhidraRoutes.routes(host: host, published: {}))
         all.add("GET", "/admin/login", access: .open) { _ in .json(["page": true]) }
-        entrance = try PublicEntrance.router(cas: cas, all: all, ghidra: host, tokens: authorizer.tokens)
+        book = EntranceBook(database: database)
+        entrance = try PublicEntrance.router(cas: cas, all: all, ghidra: host, tokens: authorizer.tokens, book: book)
     }
 
     override func tearDown() {
         authorizer = nil
+        book = nil
         host = nil
         try? FileManager.default.removeItem(at: directory)
     }
@@ -73,7 +76,7 @@ final class PublicEntranceTests: XCTestCase {
     func testATokenIsAnAccountsAndNoAdministrators() async throws {
         final class Lines: @unchecked Sendable { var all: [String] = [] }
         let lines = Lines()
-        let door = PublicAuthorizer(tokens: authorizer.tokens, limits: EntranceLimits()) { lines.all.append($0) }
+        let door = PublicAuthorizer(tokens: authorizer.tokens, limits: EntranceLimits(book: book)) { lines.all.append($0) }
         func enter(_ secret: String?) throws -> HTTPPrincipal {
             try door.principal(for: HTTPRequest(method: "GET", path: "/cas/v1/hello", query: [:],
                                                 headers: secret.map { ["authorization": "Bearer \($0)"] } ?? [:], body: Data()))
@@ -201,7 +204,7 @@ final class PublicEntranceTests: XCTestCase {
                              body: try JSONEncoder().encode(IssueBook.Report(tool: "t", expected: "e"))).status.code
         }
         var last = ""
-        for _ in 0..<(PublicEntrance.openReports - 1) {
+        for _ in 0..<(self.book.limit(.openReports, of: ada.id) - 1) {
             last = try await book.report(.init(tool: "t", expected: "e"), by: "token ada/one").id
         }
         let taken = try await report(entrance, secrets[1])
@@ -211,6 +214,11 @@ final class PublicEntranceTests: XCTestCase {
         for id in [last, try await book.list()[1].id] { _ = try await book.setStatus(id, .noChange, by: "root", note: "no") }
         let again = try await report(entrance, secrets[0]), full = try await report(entrance, secrets[1])
         XCTAssertEqual([again, full], [200, 429])
+        XCTAssertEqual(self.book.today(of: ada.id)?.used.refused, ["open_reports": 2])
+        XCTAssertEqual(self.book.today(of: ada.id)?.tokens.count, 2)
+        try self.book.set([.openReports: 101], for: ada.id)
+        let more = try await report(entrance, secrets[1])
+        XCTAssertEqual(more, 200)
     }
 
     func testTheSenderIsOneAddress() {
@@ -256,7 +264,7 @@ final class PublicEntranceTests: XCTestCase {
     /// on one connection, each judged by itself.
     func testOverTheSocket() async throws {
         let path = directory.appendingPathComponent("p.sock")
-        let server = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, log: { _ in })
+        let server = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, book: book, log: { _ in })
         try await server.start()
         defer { server.stop() }
         let mode = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
@@ -292,20 +300,20 @@ final class PublicEntranceTests: XCTestCase {
 
         // The limits, as a client meets them.
         var sizes = EntranceLimits.Sizes()
-        (sizes.requests, sizes.strangers) = (2, 1)
+        (sizes.held, sizes.strangers) = (0, 1)
         let strict = PublicEntrance.server(socket: directory.appendingPathComponent("s.sock"), router: entrance,
-                                           tokens: authorizer.tokens, limits: EntranceLimits(sizes), log: { _ in })
+                                           tokens: authorizer.tokens, book: book, limits: EntranceLimits(sizes, book: book), log: { _ in })
         try await strict.start()
         defer { strict.stop() }
         let known = "GET /cas/v1/hello HTTP/1.1\r\n\(from)\(ada)", stranger = "GET /cas/v1/hello HTTP/1.1\r\n\(from)"
         let wire = [stranger, stranger, known, known, known].map { $0 + "\r\n" }.joined()
         let limited = await Self.talk(directory.appendingPathComponent("s.sock").path, wire, answers: 5)
         XCTAssertEqual(limited.components(separatedBy: "HTTP/1.1 ").dropFirst().compactMap { Int($0.prefix(3)) },
-                       [401, 429, 200, 200, 429], limited)
+                       [401, 429, 429, 429, 429], limited)
         XCTAssertTrue(limited.contains("retry-after:"), limited)
 
         // Started again over the socket a killed run left behind.
-        let second = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, log: { _ in })
+        let second = PublicEntrance.server(socket: path, router: entrance, tokens: authorizer.tokens, book: book, log: { _ in })
         try await second.start()
         second.stop()
     }

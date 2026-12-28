@@ -1051,6 +1051,7 @@ dialog:focus, dialog:focus-visible { outline: none; }
 .muted { color: var(--muted); }
 .ok-text { color: var(--ok); }
 .danger-text { color: var(--danger); }
+td.strong { font-weight: 600; }
 .section-title { margin: 6px 0 -6px; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
 
 details.revoked summary { cursor: pointer; padding: 14px 20px; color: var(--muted); font-weight: 600; list-style: none; }

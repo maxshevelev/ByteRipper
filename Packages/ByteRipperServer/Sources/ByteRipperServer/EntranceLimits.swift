@@ -1,17 +1,18 @@
 import Foundation
 import HTTPService
+import ServerAuth
 
 /// What the public entrance lets one sender and one account take, and all of
 /// them together. An account's limits are its own whatever number of tokens it
 /// has, and nothing a stranger does at its address counts against it.
 ///
-/// Kept in memory, in tables of bounded size: a restart starts them anew.
+/// Kept in memory, in tables of bounded size: a restart starts them anew. What
+/// an account used of its day, and the limits an administrator may change, are
+/// the `EntranceBook`'s.
 final class EntranceLimits: HTTPGate, @unchecked Sendable {
     struct Sizes: Equatable {
         /// Requests without a token of ours, from one address in a minute.
         var strangers = 30
-        /// Requests of one account in a minute.
-        var requests = 1200
         /// Calls of one account from their headers to the end of their
         /// answers. An app reads from as many threads as its Mac has cores,
         /// and a released one takes a refusal for a failure: the calls beyond
@@ -30,10 +31,6 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         var waits = 4
         /// Calls of all accounts held at once.
         var together = 200
-        /// Bytes answered to one account in a day.
-        var bytes = 500 << 20
-        /// Reports of one account in a day.
-        var reports = 20
         /// Addresses remembered.
         var addresses = 10_000
     }
@@ -42,9 +39,6 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
 
     private struct Account {
         var minute = Window(length: 60)
-        var day = Window(length: 86_400)
-        var reports = 0
-        var bytes = 0
         var held: [Kind: Int] = [:]
         var working = 0
         /// Bytes of answers being made, by what they may come to, and of
@@ -70,6 +64,7 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     }
 
     let sizes: Sizes
+    private let book: EntranceBook
     private let now: @Sendable () -> TimeInterval
     private let lock = NSLock()
     private var accounts: [String: Account] = [:]
@@ -84,9 +79,10 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     private var swept = -TimeInterval.infinity
     private let log: @Sendable (String) -> Void
 
-    init(_ sizes: Sizes = Sizes(), now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+    init(_ sizes: Sizes = Sizes(), book: EntranceBook, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.sizes = sizes
+        self.book = book
         self.now = now
         self.log = log
     }
@@ -160,7 +156,8 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
             if account.refused.turn(time), before > 1 {
                 lines.append("account \(HTTPServer.loggable(id)): \(before) requests refused in a minute")
             }
-            guard let refusal = admit(request, to: &account, at: time) else { return nil }
+            guard let (why, refusal) = admit(request, of: id, to: &account, at: time) else { return nil }
+            book.count(id, token: request.principal?.id ?? "") { $0.refuse(why) }
             account.refused.count += 1
             if account.refused.count == 1 {
                 lines.append("account \(HTTPServer.loggable(id)): refused, \(refusal.message)")
@@ -169,32 +166,38 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
         }
     }
 
-    private func admit(_ request: HTTPRequest, to account: inout Account, at time: TimeInterval) -> HTTPError? {
+    private func admit(_ request: HTTPRequest, of id: String, to account: inout Account,
+                       at time: TimeInterval) -> (EntranceBook.Refusal, HTTPError)? {
         let kind = Self.kind(of: request)
         _ = account.minute.turn(time)
-        if account.day.turn(time) { (account.bytes, account.reports) = (0, 0) }
         account.minute.count += 1
-        guard account.minute.count <= sizes.requests else {
-            return HTTPError(.tooManyRequests, "more than \(sizes.requests) requests in a minute", retryAfter: account.minute.left(time))
+        let token = request.principal?.id ?? ""
+        let today = book.count(id, token: token) { $0.requests += 1 }
+        let requests = book.limit(.requests, of: id), bytes = book.limit(.bytes, of: id)
+        guard account.minute.count <= requests else {
+            return (.requests, HTTPError(.tooManyRequests, "more than \(requests) requests in a minute", retryAfter: account.minute.left(time)))
         }
-        guard account.bytes < sizes.bytes else {
-            return HTTPError(.tooManyRequests, "this account has read its \(sizes.bytes >> 20) MB of the day", retryAfter: account.day.left(time))
+        guard today.used.bytes < bytes else {
+            return (.bytes, HTTPError(.tooManyRequests, "this account has read its \(bytes >> 20) MB of the day", retryAfter: book.left))
         }
         guard account.held[kind, default: 0] < (kind == .call ? sizes.held : sizes.waits) else {
-            return HTTPError(.tooManyRequests, "too many calls of this account run at once", retryAfter: 5)
+            return (.held, HTTPError(.tooManyRequests, "too many calls of this account run at once", retryAfter: 5))
         }
         // The waits of an open app cost nothing while they wait, and must
         // not keep the calls of others out.
         if kind == .call, accounts.values.reduce(0, { $0 + $1.held[.call, default: 0] }) >= sizes.together {
-            return HTTPError(.unavailable, "the server is busy", retryAfter: 5)
+            return (.together, HTTPError(.unavailable, "the server is busy", retryAfter: 5))
         }
         if Self.isReport(request) {
-            guard account.reports < sizes.reports else {
-                return HTTPError(.tooManyRequests, "more than \(sizes.reports) reports in a day", retryAfter: account.day.left(time))
+            let reports = book.limit(.reports, of: id)
+            guard today.used.reports < reports else {
+                return (.reports, HTTPError(.tooManyRequests, "more than \(reports) reports in a day", retryAfter: book.left))
             }
-            account.reports += 1
+            book.count(id, token: token) { $0.reports += 1 }
         }
-        account.held[kind, default: 0] += 1
+        let held = account.held[kind, default: 0] + 1
+        account.held[kind] = held
+        if kind == .call, held > today.together { book.count(id, token: token, together: held) }
         return nil
     }
 
@@ -210,6 +213,7 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
                 finish(need, with: response.body.count, for: id)
                 return response
             }
+            book.count(id, token: request.principal?.id ?? "") { $0.refuse(.turn) }
             response = .error(HTTPError(.unavailable, "the calls before this one take too long", retryAfter: 5))
         } else {
             response = await work()
@@ -302,9 +306,9 @@ final class EntranceLimits: HTTPGate, @unchecked Sendable {
     func leave(_ request: HTTPRequest, sent bytes: Int) {
         guard let id = request.principal?.account else { return }
         let kind = Self.kind(of: request)
+        book.count(id, token: request.principal?.id ?? "") { $0.bytes += bytes }
         let started = lock.withLock {
             accounts[id]?.held[kind, default: 1] -= 1
-            accounts[id]?.bytes += bytes
             hold(-bytes, for: id)
             return start()
         }

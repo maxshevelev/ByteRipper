@@ -19,6 +19,12 @@ final class ScratchDirectory: @unchecked Sendable {
     func cleanedUp() { try? FileManager.default.removeItem(at: url) }
 }
 
+private final class LockedCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var count = 0
+    func add() { lock.withLock { count += 1 } }
+}
+
 final class TokenStoreTests: XCTestCase {
     private var scratch: ScratchDirectory!
     private var store: TokenStore!
@@ -35,6 +41,56 @@ final class TokenStoreTests: XCTestCase {
 
     private func accounts() throws -> AccountStore {
         try AccountStore(database: try ServerSchema.open(in: scratch.url), rounds: 10)
+    }
+
+    /// At most five live tokens of an account, or what an administrator set. No
+    /// token is taken away by it, and one of nobody's is not counted.
+    func testAnAccountsLiveTokensHaveALimit() throws {
+        let people = try accounts(), book = EntranceBook(database: store.database)
+        func person(_ login: String) throws -> AccountStore.Account {
+            try people.add(login: login, name: "", role: .user, level: .read, temporaryPassword: "correct horse")
+        }
+        let ada = try person("ada"), bob = try person("bob")
+        func add(_ name: String, _ account: AccountStore.Account?) throws -> TokenStore.Token {
+            try store.add(name: name, rights: [.casRead], account: account).token
+        }
+        let five = try (1...5).map { try add("mac\($0)", ada) }
+        assertFails(.tooMany(5), try add("mac6", ada))
+        _ = try store.rotate(five[0].id)
+        XCTAssertNoThrow(try store.give(five[0].id, to: ada.id))
+        let nobodys = try (1...6).map { try add("old\($0)", nil) }
+        assertFails(.tooMany(5), try store.give(nobodys[0].id, to: ada.id))
+        try store.revoke(nobodys[1].id)
+        XCTAssertNoThrow(try store.give(nobodys[1].id, to: ada.id), "a revoked one takes no room")
+        try store.revoke(five[0].id)
+        _ = try add("mac6", ada)
+        assertFails(.tooMany(5), try add("mac7", ada))
+
+        // The account's own number, everybody's, and one lowered below what is there.
+        try book.set([.tokens: 6], for: ada.id)
+        _ = try add("mac7", ada)
+        try book.set([.tokens: 1], for: nil)
+        _ = try add("mac", bob)
+        assertFails(.tooMany(1), try add("bench", bob))
+        try book.set([.tokens: 2], for: ada.id)
+        assertFails(.tooMany(2), try add("mac8", ada))
+        XCTAssertEqual(try store.tokens(of: ada.id).filter { !$0.revoked }.count, 6)
+        let kept = try store.rotate(five[1].id)
+        XCTAssertNotNil(try store.principal(for: kept))
+    }
+
+    /// Two that ask at once, each on a connection of its own as two processes
+    /// have, make one token where there is room for one.
+    func testTwoAtOnceMakeOneToken() throws {
+        let ada = try accounts().add(login: "ada", name: "", role: .user, level: .read, temporaryPassword: "correct horse")
+        for index in 1...4 { _ = try store.add(name: "mac\(index)", rights: [.casRead], account: ada) }
+        let stores = try (0..<2).map { _ in TokenStore(database: try ServerSchema.open(in: scratch.url)) }
+        let made = LockedCount()
+        DispatchQueue.concurrentPerform(iterations: 8) { index in
+            if (try? stores[index % 2].add(name: "more\(index)", rights: [.casRead], account: ada)) != nil { made.add() }
+        }
+        XCTAssertEqual(made.count, 1)
+        XCTAssertEqual(try store.tokens(of: ada.id).count, 5)
     }
 
     private func assertFails<T>(_ failure: TokenStore.Failure, _ body: @autoclosure () throws -> T,

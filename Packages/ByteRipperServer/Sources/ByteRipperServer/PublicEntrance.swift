@@ -47,33 +47,45 @@ enum PublicEntrance {
     /// (`CASService.agentTools`), so no tool is listed that answers 404.
     static let rights: Set<HTTPRight> = [.casRead]
 
+    /// The last stop: the proxy's connections are everybody's.
+    static let connections = 512
+
+    /// The limits that protect the server, as the console names them.
+    static func own(_ sizes: EntranceLimits.Sizes = .init()) -> [String: Int] {
+        ["held": sizes.held, "working": sizes.working, "waits": sizes.waits, "together": sizes.together,
+         "memory": sizes.memory, "account_memory": sizes.accountMemory, "indexes": sizes.indexes,
+         "strangers": sizes.strangers, "connections": connections]
+    }
+
     /// No body here is longer: a list of names, a question, a report.
     static let maxBodyBytes = 1 << 20
 
-    /// Reports of one account that may be open at once; those of a day are
-    /// counted in `EntranceLimits`.
-    static let openReports = 100
-
     /// `all` is what the server serves inside; the store's routes are made anew,
     /// without the modules' own images, and a report's with its limit.
-    static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore) throws -> HTTPRouter {
+    static func router(cas: CASService, all: HTTPRouter, ghidra host: GhidraHost?, tokens: TokenStore,
+                       book: EntranceBook) throws -> HTTPRouter {
         var router = cas.routes(moduleBytes: false)
         if let host {
             router.add("POST", "\(GhidraRoutes.prefix)/issues", maxBodyBytes: 256 << 10, access: .token) { request in
                 guard let account = request.principal?.account else {
                     throw HTTPError(.unauthorized, "a token of this server is required")
                 }
-                return try await GhidraRoutes.report(request, to: host, limit: .init(
-                    count: openReports, reporters: try Console.holders(of: account, in: tokens)))
+                do {
+                    return try await GhidraRoutes.report(request, to: host, limit: .init(
+                        count: book.limit(.openReports, of: account), reporters: try Console.holders(of: account, in: tokens)))
+                } catch let error as HTTPError where error.status.code == 429 {
+                    book.count(account, token: request.principal?.id ?? "") { $0.refuse(.openReports) }
+                    throw error
+                }
             }
         }
         router.merge(all)
         return try router.only(routes)
     }
 
-    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, limits given: EntranceLimits? = nil,
+    static func server(socket: URL, router: HTTPRouter, tokens: TokenStore, book: EntranceBook, limits given: EntranceLimits? = nil,
                        log: @escaping @Sendable (String) -> Void) -> HTTPServer {
-        let limits = given ?? EntranceLimits(log: { log("public \($0)") })
+        let limits = given ?? EntranceLimits(book: book, log: { log("public \($0)") })
         var configuration = HTTPServer.Configuration(
             authorizer: PublicAuthorizer(tokens: tokens, limits: limits, log: log), maxBodyBytes: maxBodyBytes,
             log: { log("public \($0)") },
@@ -84,8 +96,7 @@ enum PublicEntrance {
         configuration.gate = limits
         configuration.patience.send = 60
         configuration.patience.wholeBody = 60
-        // The last stop: the proxy's connections are everybody's.
-        configuration.connections = 512
+        configuration.connections = connections
         return HTTPServer(configuration: configuration, router: router)
     }
 

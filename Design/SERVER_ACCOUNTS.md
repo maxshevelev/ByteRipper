@@ -348,7 +348,21 @@ reaches the part of the site that is about them.
 - A person signed in at the public entrance sees the same numbers of their own
   account, today and the last 30 days, with the limits in force and when the
   day's count begins anew (the person, 2026-12-28). Never another account's, nor
-  how many accounts there are. It belongs to the first version of the site there.
+  how many accounts there are.
+- A person makes the tokens of their account themselves, one for each of their
+  devices, and names them by the device (the person, 2026-12-28); an
+  administrator is not needed for it. A token has no more than the account's
+  level (§3). The limits are the account's, over all its tokens; the usage is
+  counted for each token too, so that the person and an administrator see which
+  device does what, and a revoked token keeps its numbers.
+- An account has at most 5 live tokens (the person, 2026-12-28), wherever they
+  are made. An administrator changes the number for everybody or for one account,
+  as the other limits. A revoked token does not count, and renewing one makes no
+  further one. An account that has more already, or whose number is lowered,
+  keeps its tokens and makes no new one until it is below the number.
+- So the site at the public entrance is there when the service opens, not after
+  it: sign-in and the first change of the password, the account's tokens, its
+  usage, its profile, its issues and tickets.
 - The public card (§8), once built, is served at the public entrance.
 - A module's own bytes are not given at the public entrance, whatever the
   account's level: a person reads the analysis beside a dump of their own (the

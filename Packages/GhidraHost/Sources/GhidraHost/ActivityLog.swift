@@ -75,6 +75,9 @@ public final class ActivityLog: @unchecked Sendable {
         /// document's, `by` the token's, `reason` its id, file and bytes.
         public static let documentAdd = "document_add"
         public static let documentDelete = "document_delete"
+        /// Limits of the public entrance changed: `name` is the account's login
+        /// or `everybody`, `reason` the values before and after.
+        public static let entranceLimit = "entrance_limit"
     }
 
     public let database: Database

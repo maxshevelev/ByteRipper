@@ -36,6 +36,8 @@ public struct Console: Sendable {
     public let events: ConsoleEvents?
     /// The catalogue of reviewed firmware: nil without a Ghidra role.
     public let catalog: ConsoleCatalog?
+    /// What accounts use at the public entrance: nil in a test's console.
+    public let entrance: ConsoleEntrance?
     /// The summary of a module's description, made on the server with
     /// ModuleSummary so the console computes nothing. Nil without a store.
     public let summary: (@Sendable (_ module: String) async throws -> Data)?
@@ -46,6 +48,7 @@ public struct Console: Sendable {
                 gate: SignInGate = SignInGate(), rest: RESTActivity, mcp: ServerActivity?,
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
                 tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil, catalog: ConsoleCatalog? = nil,
+                entrance: ConsoleEntrance? = nil,
                 summary: (@Sendable (_ module: String) async throws -> Data)? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
@@ -62,6 +65,7 @@ public struct Console: Sendable {
         self.tickets = tickets
         self.events = events
         self.catalog = catalog
+        self.entrance = entrance
         self.summary = summary
         self.log = log
         assets = try ConsoleAssets.load()
@@ -71,6 +75,7 @@ public struct Console: Sendable {
     /// `/admin/*page` would answer the API's GETs too.
     public static let pages = ["/admin", "/admin/login", "/admin/documents", "/admin/activity",
                                "/admin/tokens", "/admin/accounts", "/admin/issues", "/admin/tickets", "/admin/catalogue",
+                               "/admin/entrance",
                                "/admin/configuration", "/admin/status"]
 
     private static func note(_ row: DocumentRegistry.Row, deleted: Bool, by request: HTTPRequest, in events: ConsoleEvents?) {
@@ -111,6 +116,10 @@ public struct Console: Sendable {
         }
 
         addAccountRoutes { method, path, door, maxBodyBytes, handler in
+            add(method, path, door, maxBodyBytes: maxBodyBytes, handler)
+        }
+
+        addEntranceRoutes { method, path, door, maxBodyBytes, handler in
             add(method, path, door, maxBodyBytes: maxBodyBytes, handler)
         }
 
@@ -544,6 +553,7 @@ public struct Console: Sendable {
     private static func refusal(_ error: Error) -> Error {
         switch error {
         case TokenStore.Failure.duplicateName, TokenStore.Failure.nameOfAnother, TokenStore.Failure.lastAdminToken,
+             TokenStore.Failure.tooMany,
              AccountStore.Failure.loginTaken, AccountStore.Failure.lastAdministrator,
              AccountStore.Failure.hasAdministrator: return HTTPError(.conflict, "\(error)")
         case TokenStore.Failure.rightsBeyondAccount: return HTTPError(.forbidden, "\(error)")

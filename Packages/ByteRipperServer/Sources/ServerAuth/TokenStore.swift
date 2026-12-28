@@ -40,6 +40,7 @@ public final class TokenStore: @unchecked Sendable {
         case slashInName
         case rightsBeyondAccount([HTTPRight])
         case nameOfAnother(String)
+        case tooMany(Int)
         case lastAdminToken(String)
 
         public var description: String {
@@ -66,6 +67,8 @@ public final class TokenStore: @unchecked Sendable {
             case .nameOfAnother(let name):
                 return "another account has had a token named \(name), and its reports and tickets go by that name: "
                     + "take another name"
+            case .tooMany(let most):
+                return "an account has at most \(most) live tokens: revoke one to make room"
             case .lastAdminToken(let name):
                 return "\(name) is the last admin token and there is no administrator: make the administrator's "
                     + "account first, or nobody could open the console"
@@ -166,6 +169,7 @@ public final class TokenStore: @unchecked Sendable {
         do {
             try database.transaction {
                 guard try !isAnothers(full, than: account?.id) else { throw Failure.nameOfAnother(full) }
+                if let account { try checkRoom(in: account.id) }
                 try insert(token)
             }
         } catch let failure as Database.Failure where failure.isConstraint {
@@ -205,6 +209,7 @@ public final class TokenStore: @unchecked Sendable {
             guard try !isAnothers(token.name, than: account, besides: token.id) else {
                 throw Failure.nameOfAnother(token.name)
             }
+            if !token.revoked, token.account != account { try checkRoom(in: account) }
             let had = try hasAdmin()
             try database.run("UPDATE token SET account = ? WHERE id = ?", [.text(account), .text(token.id)])
             guard try !had || hasAdmin() else { throw Failure.lastAdminToken(token.name) }
@@ -235,6 +240,15 @@ public final class TokenStore: @unchecked Sendable {
     }
 
     // MARK: - Inside
+
+    /// Refused where the account has all the live tokens it may, or more: those
+    /// it keeps. Called in the transaction that adds one.
+    private func checkRoom(in account: String) throws {
+        let most = try EntranceBook.limit(.tokens, of: account, in: database)
+        let live = try database.rows("SELECT count(*) AS n FROM token WHERE account = ? AND revoked = 0", [.text(account)])
+            .first?.int("n") ?? 0
+        guard live < Int64(most) else { throw Failure.tooMany(most) }
+    }
 
     /// Whether an account other than `account` has, or had, a token so named.
     private func isAnothers(_ name: String, than account: String?, besides id: String = "") throws -> Bool {
