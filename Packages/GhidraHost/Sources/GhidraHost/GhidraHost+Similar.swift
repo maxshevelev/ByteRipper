@@ -77,7 +77,7 @@ extension GhidraHost {
         }
         let (sourceSide, sourceRevision) = try await side(source, sourceState, isSource: true)
         let (targetSide, targetRevision) = try await side(target, targetState, isSource: false)
-        let spaces = SimilarMatch.Spaces(ram: Int(family.ram.lowerBound)..<Int(family.ram.upperBound),
+        let spaces = SimilarMatch.Spaces(ram: Self.ecRAM(sourceState, family), targetRAM: Self.ecRAM(targetState, family),
                                          registers: Int(family.registers.lowerBound)..<Int(family.registers.upperBound))
         let started = Date()
         // The matching is CPU work of seconds: off the host's actor.

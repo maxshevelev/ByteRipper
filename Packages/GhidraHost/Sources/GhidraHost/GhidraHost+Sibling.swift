@@ -472,9 +472,9 @@ extension GhidraHost {
         }
         pairs.identity = [Int(family.registers.lowerBound)..<Int(family.registers.upperBound)]
         pairs.boardRegisters = family.boardRegisters.map { Int($0.lowerBound)..<Int($0.upperBound) }
-        pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), Int(family.ram.lowerBound)..<Int(family.ram.upperBound)]
+        let ram = Self.ecRAM(sourceState, family)
+        pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), ram]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
-        let ram = Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
         var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:], sourceBodies: [Int: Set<Int>] = [:]
         for function in artifact.functions where !function.external {
             let entry = Int(function.entry.value)

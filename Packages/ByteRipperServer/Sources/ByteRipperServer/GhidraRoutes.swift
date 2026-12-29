@@ -252,6 +252,8 @@ enum GhidraRoutes {
                                                          phase: state.module.phase, reviewed: state.reviewed,
                                                          published: state.published))
             var merged = (try? JSONSerialization.jsonObject(with: hello)) as? [String: Any] ?? [:]
+            // An EC module's RAM block, and a warning where it is assumed (W11).
+            for (key, value) in GhidraHost.ecCreated(state) { merged[key] = value }
             if origin != nil {
                 merged["catalog"] = try catalog.map { try JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) } ?? NSNull()
             }
@@ -281,7 +283,9 @@ enum GhidraRoutes {
             }
             if call == "unpublished" { return HTTPResponse(.ok, headers: ["content-type": "application/json"],
                                                            body: hidingPaths(inPublishOf: data)) }
-            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+            // `ghidra_create` by `module` reads this one: it says the RAM too.
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"],
+                                body: call == "hello" ? await host.withECRAM(data, of: module) : data)
         }
 
         router.add("POST", "\(prefix)/modules/:module/write/*call", access: .rights([.ghidraUse])) { request in

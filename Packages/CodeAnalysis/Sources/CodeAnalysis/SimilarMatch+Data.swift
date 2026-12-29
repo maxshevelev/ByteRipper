@@ -29,7 +29,7 @@ extension SimilarMatch.Matcher {
     /// Whether a pair of references can be one datum at all.
     func comparable(_ x: Int, _ y: Int) -> Bool {
         x < spaces.registers.lowerBound && y < spaces.registers.lowerBound && a[x] == nil && b[y] == nil
-            && spaces.ram.contains(x) == spaces.ram.contains(y)
+            && spaces.ram.contains(x) == spaces.targetRAM.contains(y)
     }
 
     func votes() -> [Int: [Int: Set<Int>]] {
@@ -54,7 +54,8 @@ extension SimilarMatch.Matcher {
             }
             for item in used(p).intersection(used(q)) {
                 let address = Int(item[0])!
-                guard address < spaces.registers.lowerBound, a[address] == nil else { continue }
+                guard a[address] == nil, address < spaces.registers.lowerBound,
+                      spaces.ram.contains(address) == spaces.targetRAM.contains(address) else { continue }
                 votes[address, default: [:]][address, default: []].insert(x)
             }
             // A reference whose operation and role occur once in each body.

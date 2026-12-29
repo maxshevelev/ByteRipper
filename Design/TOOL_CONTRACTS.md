@@ -2081,6 +2081,39 @@ rename was tried and not kept. A slot the function only hands to another by its 
 variable. A local the decompiler named after a parameter it is passed to (`Buffer_00`) is
 `named: false`, since no review named it, and no gap, since the name says something.
 
+**W11. An NDS32 EC module's `ram` block lies where its reset code puts the data RAM**, not at one
+address for the chip family. The reset code is read up to its call of `main`: the stack pointer and gp
+it sets, and the constant addresses it stores through.
+- Where the stack pointer lies in the family's range above its start, or at its end, the block is the family's range
+  (0x80000–0x83000).
+- Elsewhere the block ends at the stack pointer, or past it at the end of a run the reset code clears or
+  copies to from below it (a loop guarded by the run's length), and begins at the lowest of gp and the addresses
+  stored through that lie below it. An address inside the bytes the module was read from, in the
+  flash a host update rewrites, or at the registers says nothing of the RAM and is not counted. A
+  stack pointer at the registers gives no range, and neither does one over 1 MB.
+- Where that gives no range, the block is the family's, and `warnings` has `ec_ram_assumed`, with what
+  could not be read.
+- Where it gives one but leaves it open, `warnings` has `ec_ram_uncertain`, with the reason: a store
+  whose address was not read, a beginning only gp gives, a cleared run whose length was not read, or an address the reset code uses outside the
+  block.
+
+The answer of `ghidra_create` gives the block as `ram`: `start`, `end`, and `from`, `reset_code` or
+`family`; the same, and the same warning, when the module is opened again by `module`. A module made
+before this records no range and answers none. RAM past that end, or
+below the lowest address the reset code shows, is not known from it, and the block does not claim it: an
+access just outside `ram` is reported (`ghidra_report_issue`), and is no evidence of a register or of a
+bad pointer. The module's record keeps the range, and every rule that asks whether an address is the module's RAM (a
+sibling's pairs, a similar match, the `.data` copy's target) asks this range, for each of two modules
+its own. A module made before this has the family's range, also in `ghidra_ec_reapply`. The `.data` copy is
+part of the image's extent, so an image whose copy goes to a RAM elsewhere is, made
+again, a module with another SHA-256. An existing block is not moved. A module made with a wrong one, on which nothing was written, is let go (`ghidra_forget`, by §2.1) and
+created again; one written on or published keeps its block, and letting it go follows §2.1 too.
+
+**W12. An ITE image is told by the fixed bytes of its signature block**: A5 six times, AA at 12, 55 55 at
+14, with the reset jump at 0; or by that jump and the text `ITE EC-V` at 0x50. The other bytes of the
+block differ from image to image and are not asked. Where
+the UEFI tree shows an EC image of a family these tools know, `ghidra_create` takes it.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

@@ -168,6 +168,25 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
     /// instruction that does (`FlashRef_<address>` in the program). Optional:
     /// a module created before it was recorded reads without it.
     public var refsPastExtent: [FlashRef]?
+    /// The program's data RAM and what gave it. Nil in a module made before
+    /// it was recorded: the family's range then.
+    public var ram: RAM?
+
+    public struct RAM: Codable, Equatable, Sendable {
+        public var start: Int
+        public var end: Int
+        /// `reset_code`, or `family` where the reset code did not say.
+        public var from: String
+        /// What the reset code leaves open about the range, in words.
+        public var doubt: String?
+
+        public init(start: Int, end: Int, from: String, doubt: String? = nil) {
+            self.start = start
+            self.end = end
+            self.from = from
+            self.doubt = doubt
+        }
+    }
 
     public struct FlashRef: Codable, Equatable, Sendable {
         public var address: Int
@@ -181,7 +200,7 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
 
     public init(family: String, extent: Int, extentSource: String, sliceSize: Int, rawSHA256: String,
                 masked: [Masked], chipRead: Bool, hostUpdateSize: Int?, signature: String?,
-                refsPastExtent: [FlashRef]? = nil) {
+                refsPastExtent: [FlashRef]? = nil, ram: RAM? = nil) {
         self.family = family
         self.extent = extent
         self.extentSource = extentSource
@@ -192,6 +211,7 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
         self.hostUpdateSize = hostUpdateSize
         self.signature = signature
         self.refsPastExtent = refsPastExtent
+        self.ram = ram
     }
 
     public init(from decoder: Decoder) throws {
@@ -207,6 +227,7 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
         signature = try container.decodeIfPresent(String.self, forKey: .signature)
             ?? container.decodeIfPresent(String.self, forKey: .version)
         refsPastExtent = try container.decodeIfPresent([FlashRef].self, forKey: .refsPastExtent)
+        ram = try container.decodeIfPresent(RAM.self, forKey: .ram)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -221,10 +242,11 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
         try container.encodeIfPresent(hostUpdateSize, forKey: .hostUpdateSize)
         try container.encodeIfPresent(signature, forKey: .signature)
         try container.encodeIfPresent(refsPastExtent, forKey: .refsPastExtent)
+        try container.encodeIfPresent(ram, forKey: .ram)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case family, extent, masked, signature
+        case family, extent, masked, signature, ram
         /// The field's name before the signature was told from a version.
         case version
         case refsPastExtent = "refs_past_extent"

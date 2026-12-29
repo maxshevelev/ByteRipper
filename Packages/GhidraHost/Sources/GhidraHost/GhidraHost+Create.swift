@@ -267,6 +267,31 @@ extension GhidraHost {
         return ECChipFamily.all.first { $0.id == id }
     }
 
+    /// The data RAM of an EC module's program: what its creation recorded,
+    /// else the family's (TOOL_CONTRACTS §18 W11).
+    static func ecRAM(_ state: ProjectState, _ family: ECChipFamily) -> Range<Int> {
+        if let ram = state.module.ec?.ram, ram.start < ram.end { return ram.start..<ram.end }
+        return Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
+    }
+
+    /// What `ghidra_create` says of an EC module's RAM beside the owner's
+    /// hello: where the block lies, and a warning where the reset code gave no
+    /// place, or left the range open (W11). Nothing for a module
+    /// that records none.
+    public static func ecCreated(_ state: ProjectState) -> [String: Any] {
+        guard let ec = state.module.ec, let ram = ec.ram else { return [:] }
+        let start = String(format: "0x%X", ram.start), end = String(format: "0x%X", ram.end)
+        var said: [String: Any] = ["ram": ["start": start, "end": end, "from": ram.from]]
+        if let doubt = ram.doubt {
+            let assumed = ram.from == ECDataRAM.Source.family.rawValue
+            said["warnings"] = [["code": assumed ? "ec_ram_assumed" : "ec_ram_uncertain",
+                                 "text": "the `ram` block \(start)-\(end) is "
+                                     + (assumed ? "the chip family's usual place" : "read from the reset code, but not surely whole")
+                                     + ": \(doubt). Compare it with the addresses the code uses before you review"]]
+        }
+        return said
+    }
+
     /// Labels a probe of one firmware found and the code does not derive:
     /// by the module's identity, so they never land on another image. The
     /// per-pin descriptor tables of `ITE8380-EC-V0.00` (strides 0x2C and
@@ -359,7 +384,9 @@ extension GhidraHost {
             sliceSize: firmware.sliceSize, rawSHA256: firmware.rawSHA256,
             masked: firmware.masked.map { .init(offset: $0.offset, actual: Int($0.actual), normalised: Int($0.normalised)) },
             chipRead: firmware.chipRead, hostUpdateSize: family.hostUpdateSize, signature: firmware.version,
-            refsPastExtent: references)
+            refsPastExtent: references,
+            ram: .init(start: Int(firmware.ram.range.lowerBound), end: Int(firmware.ram.range.upperBound),
+                       from: firmware.ram.source.rawValue, doubt: firmware.ram.doubt))
         let state = ProjectState(
             schema: 1, project: UUID().uuidString.lowercased(),
             module: .init(sha256: digest.hex, size: firmware.extent, name: name, kind: "EC", phase: nil,
@@ -474,7 +501,7 @@ extension GhidraHost {
         input.merge([
             "family": family.id,
             "flash_base": family.flashBase,
-            "ram": [family.ram.lowerBound, family.ram.upperBound],
+            "ram": [firmware.ram.range.lowerBound, firmware.ram.range.upperBound],
             "regs": [family.registers.lowerBound, family.registers.upperBound],
             "signature": family.signatureForm(of: firmware.image) == 2 ? family.textSignatureOffset : family.signatureOffset,
             "version": family.signatureForm(of: firmware.image) == 2 ? family.textSignatureOffset : family.versionOffset,

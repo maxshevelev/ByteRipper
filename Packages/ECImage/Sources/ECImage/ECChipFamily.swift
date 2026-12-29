@@ -39,7 +39,8 @@ public struct ECChipFamily: Equatable, Sendable {
     public let rewrittenBytes: [Int: UInt8]
     /// The address the flash executes at.
     public let flashBase: UInt64
-    /// The data RAM and the register window.
+    /// The data RAM where the family's images put it, and the register
+    /// window. An image's own RAM is `ECFirmware.ram`: its reset code says.
     public let ram: Range<UInt64>
     public let registers: Range<UInt64>
     /// The registers the EC writes a flash address into to read or write its
@@ -120,7 +121,9 @@ public struct ECChipFamily: Equatable, Sendable {
         signatureOffset: 0x80,
         // The seventh byte is A5 in the IT8227E images and A4 in an IT8380
         // image (Legion 5 Pro NM-D711): a configuration byte, not the mark.
-        signature: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, nil, nil, nil, nil, 0x5A, 0x5A, 0xAA, nil, 0x55, 0x55],
+        // The eleventh and twelfth are 5A 5A in all but one of the NDS32
+        // images seen: `ITE5508-COMPAL01` (LOQ 17IRX10 LA-O393P) has 9C 6E.
+        signature: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, nil, nil, nil, nil, nil, nil, 0xAA, nil, 0x55, 0x55],
         textSignatureOffset: 0x50,
         textSignature: Array("ITE EC-V".utf8),
         // The BIOS's EC flash routine writes 0x2C000 bytes from SPI 0x21000.
@@ -167,7 +170,9 @@ public struct ECChipFamily: Equatable, Sendable {
         architecture: .i8051,
         resetOpcode: 0x02,
         signatureOffset: 0x40,
-        signature: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, nil, nil, nil, nil, 0x5A, 0x5A, 0xAA, nil, 0x55, 0x55],
+        // Three of the images seen have other bytes than 5A 5A at 10
+        // (UEFI_IMAGE_FORMAT §9).
+        signature: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, nil, nil, nil, nil, nil, nil, 0xAA, nil, 0x55, 0x55],
         textSignatureOffset: 0x50,
         textSignature: Array("ITE EC-V".utf8),
         hostUpdateSize: nil,

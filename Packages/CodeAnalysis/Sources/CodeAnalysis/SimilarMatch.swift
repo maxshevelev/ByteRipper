@@ -63,10 +63,13 @@ public enum SimilarMatch {
     /// place in both firmwares.
     public struct Spaces: Sendable {
         public let ram: Range<Int>
+        /// The target's RAM, where its image puts it elsewhere.
+        public let targetRAM: Range<Int>
         public let registers: Range<Int>
 
-        public init(ram: Range<Int>, registers: Range<Int>) {
+        public init(ram: Range<Int>, targetRAM: Range<Int>? = nil, registers: Range<Int>) {
             self.ram = ram
+            self.targetRAM = targetRAM ?? ram
             self.registers = registers
         }
     }
@@ -190,7 +193,7 @@ extension SimilarMatch {
     static let dataTypes: Set<String> = ["READ", "WRITE", "DATA", "PARAM"]
     static let formsAddress: Set<String> = ["ori", "addi", "addi333", "addi45"]
 
-    static func bodies(_ functions: [Function], spaces: Spaces) -> [Int: Body] {
+    static func bodies(_ functions: [Function], ram space: Range<Int>, spaces: Spaces) -> [Int: Body] {
         let entries = Set(functions.map(\.entry))
         var out: [Int: Body] = [:]
         for function in functions {
@@ -206,7 +209,7 @@ extension SimilarMatch {
                         calls.append(to)
                     } else if to >= spaces.registers.lowerBound {
                         if type != "DATA" { registers[Key(address: to, type: type), default: 0] += 1 }
-                    } else if spaces.ram.contains(to) {
+                    } else if space.contains(to) {
                         if type == "READ" || type == "WRITE" { ram[Key(address: to, type: type), default: 0] += 1 }
                     } else if dataTypes.contains(type) && !entries.contains(to) {
                         images.insert(to)
@@ -442,8 +445,8 @@ extension SimilarMatch {
             self.target = target
             self.spaces = spaces
             self.options = options
-            a = SimilarMatch.bodies(source.functions, spaces: spaces)
-            b = SimilarMatch.bodies(target.functions, spaces: spaces)
+            a = SimilarMatch.bodies(source.functions, ram: spaces.ram, spaces: spaces)
+            b = SimilarMatch.bodies(target.functions, ram: spaces.targetRAM, spaces: spaces)
             aOrder = a.keys.sorted()
             bOrder = b.keys.sorted()
         }
@@ -741,7 +744,7 @@ extension SimilarMatch {
             var moved = false
             for (p, q) in zip(a[x]!.instructions, b[y]!.instructions) {
                 guard p.references.count == q.references.count else { return .similar }
-                for (r, s) in zip(p.references, q.references) where spaces.ram.contains(r.to) || spaces.ram.contains(s.to) {
+                for (r, s) in zip(p.references, q.references) where spaces.ram.contains(r.to) || spaces.targetRAM.contains(s.to) {
                     if r.to == s.to { continue }
                     guard data[r.to]?.0 == s.to else { return .similar }
                     moved = true

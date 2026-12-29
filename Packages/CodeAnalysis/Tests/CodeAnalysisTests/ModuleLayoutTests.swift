@@ -40,8 +40,15 @@ final class ModuleLayoutTests: XCTestCase {
         XCTAssertFalse(layout.is64Bit)
         XCTAssertEqual(layout.fileOffset(for: CodeAddress(0x1F0)), 0x1F0)
         XCTAssertNil(layout.fileOffset(for: CodeAddress(0x200)))
+        // ITE5508-COMPAL01's bytes at 10 and 11 of the block.
+        data.replaceSubrange(0x8A..<0x8C, with: [0x9C, 0x6E])
+        XCTAssertEqual(try ModuleLayout(module: data).format, .flat)
         data[0x83] = 0
         XCTAssertThrowsError(try ModuleLayout(module: data))
+        // An 8051 image told by its text alone.
+        data[0] = 0x02
+        data.replaceSubrange(0x50..<0x58, with: Array("ITE EC-V".utf8))
+        XCTAssertEqual(try ModuleLayout(module: data).format, .flat)
     }
 
     func testATEImageMapsAnAddressToItsBody() throws {

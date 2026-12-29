@@ -195,6 +195,212 @@ final class ECFirmwareTests: XCTestCase {
     }
 }
 
+/// Where the data RAM is, read from the reset code (TOOL_CONTRACTS §18 W11).
+/// The code is laid instruction by instruction, as the ITE5508 boot image's
+/// reset code sets gp and sp and clears its RAM.
+final class ECDataRAMTests: XCTestCase {
+    private func sethi(_ rt: Int, _ value: UInt32) -> [UInt8] { word(0x23 << 25 | UInt32(rt) << 20 | value >> 12) }
+    private func ori(_ rt: Int, _ value: UInt32) -> [UInt8] {
+        word(0x2C << 25 | UInt32(rt) << 20 | UInt32(rt) << 15 | value & 0xFFF)
+    }
+    private func word(_ w: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: w >> $0) } }
+    private func load(_ rt: Int, _ value: UInt32) -> [UInt8] { sethi(rt, value) + ori(rt, value) }
+
+    /// An image whose reset code sets the registers given, clears a byte at
+    /// `cleared`, copies `copy` bytes from 0x600 to `target`, calls main at
+    /// 0x400 and stops.
+    private func image(gp: UInt32?, sp: UInt32?, cleared: UInt32? = nil, code more: [UInt8] = [],
+                       copy: (length: UInt32, target: UInt32)? = nil) -> Data {
+        var data = Data(repeating: 0xFF, count: 0x8000)
+        data.replaceSubrange(0..<4, with: [0x48, 0x00, 0x00, 0x80])   // j 0x100
+        data.replaceSubrange(0x80..<0x90, with: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0x85, 0xB5, 0x85, 0x12,
+                                                 0x5A, 0x5A, 0xAA, 0x00, 0x55, 0x55])
+        data.replaceSubrange(0x90..<0xA0, with: Array("ITE5508-SB-V0.04".utf8))
+        var code: [UInt8] = []
+        if let gp { code += load(29, gp) }
+        if let sp { code += load(31, sp) }
+        if let cleared { code += load(0, cleared) + [0xAE, 0x80] }           // sbi333 a2,[a0]
+        code += more
+        if let copy {
+            code += load(1, copy.length) + [0x4E, 0x12, 0x00, 0x02]          // beqz a1
+            code += load(0, 0x600) + load(2, copy.target) + [0xA6, 0xC0, 0xAE, 0xD0]   // lbi333, sbi333
+        }
+        let at = UInt32(0x100 + code.count)
+        code += word(0x49 << 24 | ((0x400 - at) / 2) & 0xFFFFFF) + [0xD5, 0x00]        // jal 0x400; j8 .
+        data.replaceSubrange(0x100..<(0x100 + code.count), with: code)
+        return data
+    }
+
+    func testTheResetCodePutsTheRAM() throws {
+        let firmware = try ECFirmware(slice: image(gp: 0x100000, sp: 0x10F800, cleared: 0x102000))
+        XCTAssertEqual(firmware.startup?.main, 0x400)
+        XCTAssertEqual(firmware.ram, .init(range: 0x100000..<0x10F800, source: .resetCode))
+    }
+
+    /// gp may point into the middle of the RAM: what the code clears is lower.
+    func testTheRAMBeginsAtTheLowestAddressStoredThrough() throws {
+        let firmware = try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800, cleared: 0x101000))
+        XCTAssertEqual(firmware.ram.range, 0x101000..<0x10F800)
+    }
+
+    func testAStackInTheFamilysRangeIsTheFamilysRAM() throws {
+        for sp: UInt32 in [0x83000, 0x82000] {
+            let firmware = try ECFirmware(slice: image(gp: 0x80000, sp: sp, cleared: 0x80100))
+            XCTAssertEqual(firmware.ram, .init(range: 0x80000..<0x83000, source: .resetCode))
+        }
+    }
+
+    /// No stack pointer, one in the image, one in the flash past a short
+    /// slice, one at the registers, and a range no EC has: the family's, and said to be assumed.
+    func testAnUnreadableRAMIsTheFamilysAndSaysSo() throws {
+        for (gp, sp) in [(0x100000, nil), (nil, 0x10F800), (0x1000, 0x4000), (0x20000, 0x28000),
+                         (0x2BFFC, 0x40000), (0x100000, 0xF01000),
+                         (0x100000, 0x400000)] as [(UInt32?, UInt32?)] {
+            let firmware = try ECFirmware(slice: image(gp: gp, sp: sp))
+            XCTAssertEqual(firmware.ram.range, 0x80000..<0x83000, "\(String(describing: sp))")
+            XCTAssertEqual(firmware.ram.source, .family)
+            XCTAssertNotNil(firmware.ram.doubt)
+        }
+    }
+
+    /// Start-up code clears `.bss` with stores that move their base or write
+    /// several words; gp in the middle of the RAM must not begin the block.
+    func testEveryKindOfStoreGivesTheBeginning() throws {
+        let base = load(0, 0x101000)
+        let stores: [(String, [UInt8])] = [
+            ("swi.bi", word(0x0E << 25 | 2 << 20 | 0 << 15 | 1)),
+            ("sw.bi", word(0x1C << 25 | 2 << 20 | 0 << 15 | 3 << 10 | 0x0E)),
+            ("smw.bim", word(0x1D << 25 | 2 << 20 | 0 << 15 | 5 << 10 | 0x24)),
+            ("swi333.bi", [0x80 | 0x15 << 1, 2 << 6 | 0 << 3 | 1]),
+            ("swi450", [0x80 | 0x1B << 1 | 0, 2 << 5 | 0])]
+        for (name, store) in stores {
+            let ram = try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800, code: base + store)).ram
+            XCTAssertEqual(ram, .init(range: 0x101000..<0x10F800, source: .resetCode), name)
+        }
+        // gp-relative: swi.gp [gp - 0x3000].
+        let gp = word(0x1E << 25 | 2 << 20 | 7 << 17 | UInt32(bitPattern: -0x3000 >> 2) & 0x1FFFF)
+        XCTAssertEqual(try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800, code: gp)).ram.range, 0x101000..<0x10F800)
+    }
+
+    /// What the reset code leaves open is said, not passed for read.
+    func testARangeLeftOpenSaysWhy() throws {
+        // Only gp gives the beginning.
+        XCTAssertNotNil(try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800)).ram.doubt)
+        // A register overwritten by an instruction not decoded holds no
+        // address any more: `add r0,r1,r1`, then a store through r0.
+        let stale = load(0, 0x101000) + word(0x20 << 25 | 0 << 20 | 1 << 15 | 1 << 10) + [0xAE, 0x80]
+        let lost = try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800, code: stale)).ram
+        XCTAssertEqual(lost.range, 0x104000..<0x10F800)
+        XCTAssertNotNil(lost.doubt)
+        // A store above the stack pointer: there is RAM the block has not.
+        XCTAssertNotNil(try ECFirmware(slice: image(gp: 0x100000, sp: 0x101000, cleared: 0x102000)).ram.doubt)
+        XCTAssertNotNil(try ECFirmware(slice: image(gp: 0x80000, sp: 0x82000, cleared: 0x84000)).ram.doubt)
+        // A store into the image takes nothing from a good stack and gp.
+        let inside = load(1, 0x2000) + [0xAE, 0x88]                               // sbi333 a2,[a1]
+        XCTAssertEqual(try ECFirmware(slice: image(gp: 0x104000, sp: 0x10F800, cleared: 0x101000, code: inside)).ram,
+                       .init(range: 0x101000..<0x10F800, source: .resetCode))
+    }
+
+    /// The reset code clears a run of a length it gives, and the run ends past
+    /// the stack pointer: the RAM reaches there (ITE5508-COMPAL01).
+    func testARunClearedPastTheStackPointerEndsTheRAM() throws {
+        var clear: [UInt8] = load(1, 0x10000)
+        clear += [0x4E, 0x12, 0x00, 0x0A] as [UInt8]                              // beqz a1
+        clear += load(0, 0x80000)
+        clear += [0xAE, 0x80] as [UInt8]                                          // sbi333 a2,[a0]
+        let long = try ECFirmware(slice: image(gp: 0x80000, sp: 0x8F800, code: clear))
+        XCTAssertEqual(long.ram, .init(range: 0x80000..<0x90000, source: .resetCode))
+        // In the family's range such a run is a doubt, not another block.
+        let family = try ECFirmware(slice: image(gp: 0x80000, sp: 0x83000, code: clear))
+        XCTAssertEqual(family.ram.range, 0x80000..<0x83000)
+        XCTAssertNotNil(family.ram.doubt)
+    }
+
+    /// The run is the guard's length at the guard, whatever stores it and
+    /// however the loop closes; it ends with the loop.
+    func testARunIsMeasuredAtItsGuardAndEndsWithTheLoop() throws {
+        let guarded: [UInt8] = load(1, 0x10000) + load(0, 0x80000) + ([0x4E, 0x12, 0x00, 0x0A] as [UInt8])
+        let less: [UInt8] = word(0x28 << 25 | 1 << 20 | 1 << 15 | 0x7FFF)         // addi a1,a1,-1
+        let bne: [UInt8] = word(0x26 << 25 | 0 << 20 | 2 << 15 | 1 << 14 | 0x3FFD)
+        let later: [UInt8] = load(0, 0x8F000) + ([0xAE, 0x80] as [UInt8])
+        let swiBi: [UInt8] = word(0x0E << 25 | 2 << 20 | 1)
+        var loops: [(String, [UInt8])] = []
+        loops.append(("closed by bne", guarded + ([0xAE, 0x80] as [UInt8]) + bne + later))
+        loops.append(("counted before the store", guarded + less + ([0xAE, 0x80] as [UInt8])))
+        loops.append(("swi.bi", guarded + swiBi))
+        for (name, code) in loops {
+            let ram = try ECFirmware(slice: image(gp: 0x80000, sp: 0x8F800, code: code)).ram
+            XCTAssertEqual(ram, .init(range: 0x80000..<0x90000, source: .resetCode), name)
+        }
+        // A guard whose value is not known is a doubt.
+        let unknown: [UInt8] = load(0, 0x80000) + ([0x4E, 0x32, 0x00, 0x0A] as [UInt8]) + swiBi
+        XCTAssertNotNil(try ECFirmware(slice: image(gp: 0x80000, sp: 0x8F800, code: unknown)).ram.doubt)
+    }
+
+    /// The bytes of the signature block that differ between images are not
+    /// asked: `ITE5508-COMPAL01` has 9C 6E where the others have 5A 5A.
+    func testAnotherImagesSignatureBytesAreTaken() throws {
+        var data = image(gp: 0x100000, sp: 0x10F800, cleared: 0x102000)
+        data.replaceSubrange(0x86..<0x90, with: [0xA4, 0xB5, 0x85, 0x12, 0x9C, 0x6E, 0xAA, 0x2D, 0x55, 0x55])
+        XCTAssertTrue(ECFirmware.isEC(data))
+        XCTAssertEqual(try ECFirmware(slice: data).family, .iteNDS32)
+        data[0x8C] = 0xAB
+        XCTAssertFalse(ECFirmware.isEC(data))
+    }
+
+    /// `sethi sp; addi sp,sp` builds one constant; a later `addi sp` is the
+    /// stack's own use. A nop, which is a shift of r0 by none, forgets
+    /// nothing.
+    func testTheStackPointersOwnConstantAndANop() throws {
+        let built = sethi(31, 0x10F000) + sethi(5, 0x1000) + word(0x28 << 25 | 31 << 20 | 31 << 15 | 0x800)
+        let used = word(0x28 << 25 | 31 << 20 | 31 << 15 | 0x7FF0)
+        let clear = load(0, 0x101000)
+        for nop in [[0x92, 0x00], [0x40, 0x00, 0x00, 0x09]] as [[UInt8]] {
+            let code = built + clear + nop + word(0x0E << 25 | 2 << 20 | 1) + used
+            XCTAssertEqual(try ECFirmware(slice: image(gp: 0x104000, sp: nil, code: code)).ram,
+                           .init(range: 0x101000..<0x10F800, source: .resetCode))
+        }
+    }
+
+    /// The copy, and with it the extent and the identity, is found as before
+    /// the RAM was read: a copy by a store the old reading did not know
+    /// stays unread.
+    func testTheIdentityDoesNotTurnOnTheNewStores() throws {
+        var copy: [UInt8] = load(1, 0x10)
+        copy += [0x4E, 0x12, 0x00, 0x02] as [UInt8]                               // beqz a1
+        copy += load(0, 0x600)
+        copy += load(2, 0x80100)
+        copy += [0xA6, 0xC0] as [UInt8]                                           // lbi333 a3,[a0]
+        copy += word(0x0E << 25 | 3 << 20 | 2 << 15 | 1)                          // swi.bi a3,[a2],4
+        let firmware = try ECFirmware(slice: image(gp: 0x80000, sp: 0x83000, code: copy))
+        XCTAssertNil(firmware.startup?.dataSource)
+        XCTAssertEqual(firmware.extentSource, .heuristic)
+    }
+
+    /// A program made earlier keeps its blocks: the range given is taken, and
+    /// the identity does not turn on it.
+    func testARecordedRangeIsTaken() throws {
+        let slice = image(gp: 0x100000, sp: 0x10F800, copy: (0x10, 0x102000))
+        let kept = try ECFirmware(slice: slice, ram: 0x80000..<0x83000), read = try ECFirmware(slice: slice)
+        XCTAssertEqual(kept.ram.range, 0x80000..<0x83000)
+        XCTAssertEqual(kept.sha256, read.sha256)
+    }
+
+    /// The `.data` copy goes to the RAM the reset code names, and its end is
+    /// the image's.
+    func testADataCopyIntoThatRAMIsRead() throws {
+        let firmware = try ECFirmware(slice: image(gp: 0x100000, sp: 0x10F800, copy: (0x10, 0x102000)))
+        XCTAssertEqual(firmware.startup?.dataSource, 0x600)
+        XCTAssertEqual(firmware.startup?.dataTarget, 0x102000)
+        XCTAssertEqual(firmware.extent, 0x610)
+        XCTAssertEqual(firmware.extentSource, .crt0)
+        // A copy of no bytes is none.
+        let empty = try ECFirmware(slice: image(gp: 0x100000, sp: 0x10F800, copy: (0, 0x102000)))
+        XCTAssertNil(empty.startup?.dataSource)
+        XCTAssertEqual(empty.ram.range, 0x100000..<0x10F800)
+    }
+}
+
 /// A jump whose offset reaches below zero is no target, not a crash.
 final class NDS32JumpBelowZeroTests: XCTestCase {
     func testAJumpBelowZeroIsNotATarget() {

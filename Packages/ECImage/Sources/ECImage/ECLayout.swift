@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Only structure, nothing semantic: what a handler does is the review's.
 /// A part that cannot be read is left out, never guessed.
-public struct ECLayout: Codable, Equatable, Sendable {
+public struct ECLayout: Encodable, Equatable, Sendable {
     public struct Vector: Codable, Equatable, Sendable {
         public let index: Int
         public let target: UInt64

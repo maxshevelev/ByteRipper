@@ -31,6 +31,40 @@ final class SimilarMatchTests: XCTestCase {
         XCTAssertEqual(SimilarMatch.Matcher.operation("lbi a1,[a0 + 0x0]"), "lbi")
     }
 
+    /// The whole match over two RAM places: the datum is paired and the
+    /// functions that differ by it alone are `ram`.
+    func testADatumIsPairedAcrossTwoRAMs() {
+        func twin(_ entry: Int, _ address: Int, _ register: Int) -> SimilarMatch.Function {
+            SimilarMatch.Function(entry: entry, instructions: [
+                I(address: entry, text: "push25 s0,0x0", references: []),
+                I(address: entry + 4, text: "lbi a1,[a0 + 0x0]", references: [R(to: register, type: "READ")]),
+                I(address: entry + 8, text: "sbi a1,[a0 + 0x0]", references: [R(to: address, type: "WRITE")]),
+                I(address: entry + 12, text: "movi a0,0x\(String(entry, radix: 16))", references: []),
+                I(address: entry + 16, text: "pop25 s0,0x0", references: [])])
+        }
+        let result = SimilarMatch.match(
+            source: .init(functions: [twin(0x100, 0x80100, 0xF01000), twin(0x200, 0x80100, 0xF01004)], image: [], extent: 0),
+            target: .init(functions: [twin(0x100, 0x100100, 0xF01000), twin(0x200, 0x100100, 0xF01004)], image: [], extent: 0),
+            spaces: .init(ram: 0x80000..<0x83000, targetRAM: 0x100000..<0x10F800, registers: 0xF00000..<0xF10000))
+        XCTAssertEqual(result.data.map { [$0.source, $0.target, $0.votes] }, [[0x80100, 0x100100, 2]])
+        XCTAssertEqual(result.functions.map(\.level), [.ram, .ram])
+    }
+
+    /// Two firmwares may have their RAM at different places (TOOL_CONTRACTS
+    /// §18 W11): each side's references are read by its own.
+    func testEachSideHasItsOwnRAM() {
+        let one = body(0x1000, registers: [], ram: [0x80010], constant: 0x55)
+        let other = body(0x2000, registers: [], ram: [0x100010], constant: 0x55)
+        let apart = SimilarMatch.Spaces(ram: 0x80000..<0x83000, targetRAM: 0x100000..<0x10F800,
+                                        registers: 0xF00000..<0xF10000)
+        let source = SimilarMatch.bodies([one], ram: apart.ram, spaces: apart)
+        let target = SimilarMatch.bodies([other], ram: apart.targetRAM, spaces: apart)
+        XCTAssertEqual(source[0x1000]?.ram.count, 1)
+        XCTAssertEqual(target[0x2000]?.ram.count, 1)
+        XCTAssertEqual(SimilarMatch.bodies([other], ram: apart.ram, spaces: apart)[0x2000]?.ram.count, 0)
+        XCTAssertEqual(spaces.targetRAM, spaces.ram)
+    }
+
     /// A body that reads and writes registers and RAM, so it has features.
     func body(_ entry: Int, registers: [Int], ram: [Int], constant: Int, calls: [Int] = [], padding: Int = 0) -> SimilarMatch.Function {
         var instructions: [I] = []

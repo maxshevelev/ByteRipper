@@ -208,13 +208,18 @@ public struct ModuleLayout: Equatable, Sendable {
     /// banked code is addressed by its offset in the image, so the one flat
     /// section is right for it too.
     static func isECFlash(_ bytes: [UInt8]) -> Bool {
+        // The other bytes of the block differ between images.
         func signature(at base: Int) -> Bool {
             bytes.count > base + 0x10 && bytes[base..<(base + 6)].allSatisfy { $0 == 0xA5 }
-                && bytes[base + 0xA] == 0x5A && bytes[base + 0xB] == 0x5A && bytes[base + 0xC] == 0xAA
+                && bytes[base + 0xC] == 0xAA
                 && bytes[base + 0xE] == 0x55 && bytes[base + 0xF] == 0x55
         }
         guard let first = bytes.first else { return false }
-        return first == 0x48 && signature(at: 0x80) || first == 0x02 && signature(at: 0x40)
+        guard first == 0x48 || first == 0x02 else { return false }
+        // The second form: the text the BIOS's flash routine also takes.
+        let text = Array("ITE EC-V".utf8)
+        return signature(at: first == 0x48 ? 0x80 : 0x40)
+            || bytes.count >= 0x50 + text.count && bytes[0x50..<(0x50 + text.count)].elementsEqual(text)
     }
 
     private static func parseTE(_ bytes: [UInt8]) throws -> Parsed {

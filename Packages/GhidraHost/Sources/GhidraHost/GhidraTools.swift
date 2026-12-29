@@ -405,7 +405,8 @@ public enum GhidraTools {
                 object["library"] = openSummary(plan)
             }
         } catch {
-            object["warnings"] = [["code": GhidraHost.PublishWarning.Code.librarySettle.rawValue, "text": "\(error)"]]
+            object["warnings"] = (object["warnings"] as? [[String: Any]] ?? [])
+                + [["code": GhidraHost.PublishWarning.Code.librarySettle.rawValue, "text": "\(error)"]]
         }
         if let ticket = try? await backend.tickets(.init(action: .read, module: module.hex)),
            let review = reviewSummary(ticket) {

@@ -131,7 +131,11 @@ extension GhidraHost {
             slice.append(Data(repeating: 0xFF, count: facts.sliceSize - slice.count))
         }
         do {
-            return try ECFirmware(slice: slice)
+            // The program's own blocks: a module made with another range
+            // keeps it, and what counts as flash ends where its RAM begins.
+            let family = ECChipFamily.all.first { $0.id == facts.family }
+            let recorded = facts.ram.flatMap { $0.start >= 0 && $0.start < $0.end ? UInt64($0.start)..<UInt64($0.end) : nil }
+            return try ECFirmware(slice: slice, ram: recorded ?? family?.ram)
         } catch {
             throw GhidraHostError(.project, "the program's image is no EC firmware image: \(error)", status: 422)
         }

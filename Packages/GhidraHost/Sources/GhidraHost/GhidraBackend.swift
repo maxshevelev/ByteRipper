@@ -307,7 +307,7 @@ extension GhidraHost: GhidraBackend {
         let state = try await create(module: image, name: name, source: .init(document: document, node: node),
                                      patience: makingPatience)
         let module = Self.moduleDigest(of: image)
-        let hello = try await read(module, "/v1/hello")
+        let hello = Self.merging(try await read(module, "/v1/hello"), Self.ecCreated(state))
         guard let origin else { return hello }
         let catalog = await recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
         return Self.merging(hello, ["catalog": catalog ?? NSNull()])
@@ -329,7 +329,14 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func openModule(_ module: SHA256Digest) async throws -> Data {
-        try await read(module, "/v1/hello")
+        withECRAM(try await read(module, "/v1/hello"), of: module)
+    }
+
+    /// An owner's hello with an EC module's RAM block beside it (W11).
+    public func withECRAM(_ hello: Data, of module: SHA256Digest) -> Data {
+        guard let state = try? project(module).state() else { return hello }
+        let said = Self.ecCreated(state)
+        return said.isEmpty ? hello : Self.merging(hello, said)
     }
 
     public func readCall(_ module: SHA256Digest, _ call: String, query: [String: String]) async throws -> Data {

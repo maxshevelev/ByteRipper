@@ -16,7 +16,7 @@ interrupts and the host interface. Those take the place of UEFI interfaces.
 different or added for an EC. Where they disagree, this file wins:
 
 - a peripheral register is named by its label from the register map (E8),
-  never by an equate as N9 says; the EC's RAM (0x80000 and up on NDS32,
+  never by an equate as N9 says; the EC's RAM (0x80000 and up on most NDS32 images,
   DATA/IDATA and XDATA on an 8051) is the module's own data, not an address
   outside the image;
 - groups follow rule 9 below, not what rule 3, V16 and X9 say of shared things.
@@ -52,7 +52,7 @@ Open the module with `ghidra_create {document, node}` on the EC image node. The 
 | range | block |
 |---|---|
 | 0x000000–extent | `flash`: vectors 0x00–0x67, `Signature` 0x80, `VersionString` 0x90, code, rodata, `DataInitSource` |
-| 0x080000–0x083000 | `ram`: .data (`DataInitTarget`), .bss, the stack (SP starts at 0x83000) |
+| 0x080000–0x083000 | `ram`: .data (`DataInitTarget`), .bss, the stack (SP starts at 0x83000). An image whose reset code puts its RAM elsewhere has the block there (0x100000–0x10F800 in the ITE5508 boot image seen; 0x80000–0x90000 in ITE5508-COMPAL01, with the stack at 0x8F800, below the RAM's end): `ram` in the answer of `ghidra_create`, also by `module`. Compare the block with the addresses the code uses before you review, above all with the warning `ec_ram_assumed` or `ec_ram_uncertain`; an access just outside it is reported, not taken for a register |
 | 0xF00000–0xF10000 | `regs`: the EC registers, labelled from the map, volatile |
 
 Named in advance:

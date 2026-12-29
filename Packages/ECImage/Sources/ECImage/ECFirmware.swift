@@ -43,6 +43,8 @@ public struct ECFirmware: Equatable, Sendable {
     public let image: Data
     /// What the reset code does, when it was read.
     public let startup: ECStartup?
+    /// The image's data RAM (TOOL_CONTRACTS §18 W11).
+    public let ram: ECDataRAM
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case notEC
@@ -62,7 +64,9 @@ public struct ECFirmware: Equatable, Sendable {
 
     public static func isEC(_ data: Data) -> Bool { ECChipFamily.family(of: data) != nil }
 
-    public init(slice data: Data) throws {
+    /// - Parameter recorded: the data RAM of a program made earlier, whose
+    ///   blocks stand as they were laid; nil reads it from the image.
+    public init(slice data: Data, ram recorded: Range<UInt64>? = nil) throws {
         let data = Data(data)   // zero-based indices
         guard let family = ECChipFamily.family(of: data) else { throw Failure.notEC }
         self.family = family
@@ -86,6 +90,11 @@ public struct ECFirmware: Equatable, Sendable {
         }
         self.extent = extent
         self.startup = startup
+        // An 8051's XDATA is where the family says: nothing is read for it.
+        ram = recorded.map { ECDataRAM(range: $0, source: .family) } ?? startup?.ram
+            ?? (family.architecture == .nds32
+                ? .assumed(family, "the first vector is no jump into the image: the reset code was not read")
+                : ECDataRAM(range: family.ram, source: .family))
 
         // Past the image: erased in a BIOS copy; in a chip read, the EC's
         // run-time data and nothing between.
@@ -168,7 +177,7 @@ public struct ECFirmware: Equatable, Sendable {
         let base = Int(family.flashBase)
         // Past the slice too: a chip's flash may be longer than what was read
         // of it, and ends before the data RAM.
-        let target = (base + extent)..<max(base + sliceSize, Int(family.ram.lowerBound))
+        let target = (base + extent)..<max(base + sliceSize, Int(ram.range.lowerBound))
         let end = startup?.dataSource.map { min(Int($0), extent) } ?? extent
         var constants = NDS32.Constants()
         var found = Set<[Int]>()
@@ -330,9 +339,91 @@ public struct ECFirmware: Equatable, Sendable {
     }
 }
 
+/// Where an image's data RAM lies, and what says so.
+public struct ECDataRAM: Equatable, Sendable {
+    public enum Source: String, Codable, Sendable {
+        /// The stack pointer, gp and the stores of the reset code.
+        case resetCode = "reset_code"
+        /// The chip family's place, the reset code giving none.
+        case family
+    }
+
+    public let range: Range<UInt64>
+    public let source: Source
+    /// Why the family's place was taken, or what the reset code leaves open
+    /// about the range it gives. Nil when nothing is.
+    public let doubt: String?
+
+    public init(range: Range<UInt64>, source: Source, doubt: String? = nil) {
+        self.range = range
+        self.source = source
+        self.doubt = doubt
+    }
+
+    /// The longest range taken for a RAM: more is no EC's.
+    static let longest: UInt64 = 0x100000
+
+    static func assumed(_ family: ECChipFamily, _ why: String) -> ECDataRAM {
+        ECDataRAM(range: family.ram, source: .family, doubt: why)
+    }
+
+    /// The rule of TOOL_CONTRACTS §18 W11. `stored` are the constant
+    /// addresses the reset code stores through; `unplaced` says it has a
+    /// store whose address was not read; `runs` are the stretches it clears
+    /// or copies to, whose length it says; `unmeasured`, that it has one
+    /// whose length was not read.
+    static func read(stack: UInt64?, globalPointer: UInt64?, stored: [UInt64], runs: [Range<UInt64>] = [],
+                     unplaced: Bool, unmeasured: Bool = false, imageEnd: UInt64,
+                     family: ECChipFamily) -> ECDataRAM {
+        guard let stack else { return assumed(family, "the reset code sets no stack pointer that can be read") }
+        // What lies in the flash or at the registers says nothing of the RAM:
+        // past the chip's flash too, which a short slice does not reach the end of.
+        let flashEnd = max(imageEnd, family.flashBase + UInt64(family.hostUpdateSize ?? 0))
+        func mayBeRAM(_ address: UInt64) -> Bool { address >= flashEnd && address < family.registers.lowerBound }
+        let written = stored.filter(mayBeRAM)
+        let places = written + [globalPointer].compactMap { $0 }.filter(mayBeRAM)
+        if stack > family.ram.lowerBound, stack <= family.ram.upperBound {
+            let outside = places.first { !family.ram.contains($0) }
+                ?? runs.first { family.ram.contains($0.lowerBound) && $0.upperBound > family.ram.upperBound }?.upperBound
+            return ECDataRAM(range: family.ram, source: .resetCode, doubt: outside.map {
+                "the reset code also uses \(hex($0)), outside the block"
+            })
+        }
+        guard stack <= family.registers.lowerBound else {
+            return assumed(family, "the stack pointer \(hex(stack)) lies at the registers")
+        }
+        guard let start = places.filter({ $0 < stack }).min() else {
+            return assumed(family, "nothing the reset code sets or writes below the stack pointer \(hex(stack)) "
+                           + "says where the RAM begins")
+        }
+        // A run that begins below the stack pointer and ends past it: the
+        // stack is not the RAM's end.
+        let end = runs.filter { $0.lowerBound >= start && $0.lowerBound < stack && $0.upperBound <= family.registers.lowerBound }
+            .map(\.upperBound).reduce(stack, max)
+        guard end - start <= longest else {
+            return assumed(family, "\(hex(start)) to \(hex(end)) is longer than any EC's RAM")
+        }
+        let doubt: String?
+        if let above = places.first(where: { $0 >= end }) {
+            doubt = "the reset code also uses \(hex(above)), past the block's end"
+        } else if unplaced {
+            doubt = "the reset code has a store whose address was not read: the RAM may begin lower"
+        } else if unmeasured {
+            doubt = "the reset code clears or copies a run whose length was not read: the RAM may reach further"
+        } else if !written.contains(where: { $0 < stack }) {
+            doubt = "only gp gives the block's beginning: the RAM may begin lower"
+        } else {
+            doubt = nil
+        }
+        return ECDataRAM(range: start..<end, source: .resetCode, doubt: doubt)
+    }
+
+    private static func hex(_ value: UInt64) -> String { "0x" + String(value, radix: 16, uppercase: true) }
+}
+
 /// What the reset code does, read from its instructions: the `.data` copy
 /// (source, target, length) and the call it ends in, `main`.
-public struct ECStartup: Codable, Equatable, Sendable {
+public struct ECStartup: Encodable, Equatable, Sendable {
     public let resetEntry: UInt64
     public let dataSource: UInt64?
     public let dataTarget: UInt64?
@@ -342,6 +433,13 @@ public struct ECStartup: Codable, Equatable, Sendable {
     /// What the reset code leaves in `gp` (r29) when it calls `main`: the
     /// base the code addresses its globals from. Nil when it sets none.
     public let globalPointer: UInt64?
+    /// The data RAM, by the stack pointer it sets, gp and what it stores
+    /// through. Not part of the layout's JSON: the pass gets it as `ram`.
+    let ram: ECDataRAM
+
+    private enum CodingKeys: String, CodingKey {
+        case resetEntry, dataSource, dataTarget, dataLength, main, globalPointer
+    }
 
     public var dataSourceEnd: Int? {
         guard let dataSource, let dataLength else { return nil }
@@ -353,20 +451,46 @@ public struct ECStartup: Codable, Equatable, Sendable {
         guard let first = NDS32.decode(data, at: 0), case let .jump(reset) = first.op,
               reset < UInt64(data.count) else { return nil }
         resetEntry = reset
+        // Two readings of one walk. `constants` and `copied` find the `.data`
+        // copy as they always have: the image's extent and so its identity
+        // rest on it. `careful` and `stored` are for the RAM alone: every
+        // store counts, and no constant outlives a write to its register.
         var constants = NDS32.Constants()
+        var careful = NDS32.Constants()
+        var copied: [UInt64] = []
+        var builtStack = false
         var tested: Int?
         var source: UInt64?
-        var target: UInt64?
         var length: UInt64?
         var lastCall: UInt64?
         var main: UInt64?
         var gp: UInt32?
+        var sp: UInt32?, ramPointer: UInt32?
+        var stored: [UInt64] = []
+        var afterSource = 0
+        var unplaced = false
+        // The value a loop is guarded by (`beqz`), its run's length in
+        // bytes, until the first store after it: that begins the run.
+        // `.some(nil)` is a guard whose value is not known.
+        var guardLength: UInt32??
+        var unmeasured = false
+        var runs: [Range<UInt64>] = []
+        func store(_ at: UInt64) {
+            stored.append(at)
+            guard let run = guardLength else { return }
+            guardLength = nil
+            guard let count = run else { unmeasured = true; return }
+            if count > 0, UInt64(count) <= ECDataRAM.longest, at < UInt64(UInt32.max) {
+                runs.append(at..<(at + UInt64(count)))
+            }
+        }
         var offset = Int(reset)
         for _ in 0..<400 {
             guard let instruction = NDS32.decode(data, at: offset) else { break }
             switch instruction.op {
             case let .branchZero(rt, true):
                 tested = rt
+                guardLength = .some(careful[rt])
             case let .load(_, ra, imm, _) where source == nil:
                 // The first load from a constant address in the image, past
                 // the vectors: the copy's source, its length the register the
@@ -376,12 +500,17 @@ public struct ECStartup: Codable, Equatable, Sendable {
                     if at >= 0x100, at < UInt64(data.count), let tested, let count = constants[tested], count > 0 {
                         source = at
                         length = UInt64(count)
+                        afterSource = copied.count
                     }
                 }
-            case let .store(_, ra, imm, _) where source != nil && target == nil:
+            case let .store(_, ra, imm, _):
                 if let base = constants[ra] {
-                    let at = UInt64(truncatingIfNeeded: Int64(base) + Int64(imm))
-                    if family.ram.contains(at) { target = at }
+                    copied.append(UInt64(truncatingIfNeeded: Int64(base) + Int64(imm)))
+                }
+                if let base = careful[ra] {
+                    store(UInt64(truncatingIfNeeded: Int64(base) + Int64(imm)))
+                } else {
+                    unplaced = unplaced || ra != NDS32.stackPointer
                 }
             case let .call(callee):
                 lastCall = callee
@@ -392,11 +521,56 @@ public struct ECStartup: Codable, Equatable, Sendable {
             default:
                 break
             }
+            switch instruction.op {
+            case .other:
+                let effects = NDS32.effects(data, at: offset)
+                switch effects.store {
+                case .at(NDS32.stackPointer, _), nil: break
+                case let .at(base, imm):
+                    if let base = careful[base] {
+                        store(UInt64(truncatingIfNeeded: Int64(base) + Int64(imm)))
+                    } else {
+                        unplaced = true
+                    }
+                case .somewhere: unplaced = true
+                }
+                // The stack's own use moves sp, not where it began.
+                careful.forget(effects.writes.filter { $0 != NDS32.stackPointer })
+                if effects.branches { guardLength = nil }
+                if case .at(NDS32.stackPointer, _) = effects.store { builtStack = false }
+            case .add(NDS32.stackPointer, NDS32.stackPointer, _) where !builtStack:
+                break
+            case .call, .callRegister:
+                // What a callee need not keep: r0-r5 and r15-r27.
+                careful.forget(Array(0...5) + Array(15...27))
+            default:
+                careful.step(instruction.op)
+            }
+            // `sethi sp` and the `ori` or `addi` after it are one constant,
+            // until the stack is used.
+            switch instruction.op {
+            case .constant(NDS32.stackPointer, _), .move(NDS32.stackPointer, _): builtStack = true
+            case .add(NDS32.stackPointer, _, _), .store(_, NDS32.stackPointer, _, _): builtStack = false
+            case .call, .callRegister:
+                builtStack = false
+                guardLength = nil
+            case .jump, .jumpRegister, .branchZero(_, false): guardLength = nil
+            default: break
+            }
             constants.step(instruction.op)
             if main != nil { break }
             gp = constants[NDS32.globalPointer]
+            sp = careful[NDS32.stackPointer]
+            ramPointer = careful[NDS32.globalPointer]
             offset += instruction.length
         }
+        // Without main the walk ran past the reset code: what it left in the
+        // registers is not the reset code's.
+        let ram = main == nil ? .assumed(family, "the reset code was not followed to its call of main")
+            : ECDataRAM.read(stack: sp.map(UInt64.init), globalPointer: ramPointer.map(UInt64.init), stored: stored,
+                             runs: runs, unplaced: unplaced, unmeasured: unmeasured, imageEnd: UInt64(data.count), family: family)
+        self.ram = ram
+        let target = source == nil ? nil : copied[afterSource...].first(where: ram.range.contains)
         if let source, let length, Int(source + length) <= data.count, target != nil {
             dataSource = source
             dataTarget = target
