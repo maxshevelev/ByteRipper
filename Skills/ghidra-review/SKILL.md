@@ -288,6 +288,7 @@ module follows a function from its C alone. Every review applies eight rules.
 
   Say uncertainty plainly: "(inference)", "(not confirmed by the code)", "(datasheet value, not verified)". "Checked in the boardview" and "checked on a real board" stay: they tell a technician how far to trust a row.
   Why: three EC modules held one unit's bytes, file names, people's names and about 70 remarks on the review itself, and their public texts were held back until new revisions cleaned them.
+  A module's name (`name` in `ghidra_create`) follows the same rule: a UEFI module keeps the name the firmware gives it; an EC module's name gives the chip, the model and the board only, e.g. `IT8227E EC (Legion 5 Pro NM-D711)`. No person, customer, file or date.
   Reports, answers to them and ticket remarks (`ghidra_report_issue`, `ghidra_ticket_remark`, `ghidra_ticket_reply`) may be read from outside too: they may speak of the review, but hold no name of a person and no file path. The server takes out tokens' names and paths; a person's name written as text it cannot find.
 
 ### Rules 5 and 6 in practice
@@ -378,6 +379,12 @@ intermediate state and is reported as one.
   Why: a module was closed with seven library bodies never proposed; "not proposed" in a report is a remark to resolve.
 - **X9.** Every function, global variable, type and enum of the module's own subsystems is in a group with a description (`ghidra_groups`); what stays outside is what several subsystems share. A narrow follow-up to a closed module (X1a) does not require X9; closed modules are not reopened for it.
   Why: the Code tab reads a module by its groups; an ungrouped thing there has no subsystem and no explanation beside it.
+- **X10.** A repaired tool is checked and confirmed; the report does not close by itself. Read `ghidra_issues` (`limit: 20`; a long list is over the answer's size) when a review starts, before `ghidra_done`, and when the server's build has changed. For each report at `awaiting_confirmation`:
+  - its last `history` note says what to try. Where a read, a dry run or this module's ordinary work shows it, try it now and answer with `ghidra_issue_confirm`: `works: true`, or `works: false` with the call and what came back. The `note` says what was tried and on which build;
+  - where it needs a write this review does not make, leave it and name it in the report with the step that will show it. Never write to a module only to test a fix, and never confirm from the maintainers' note alone;
+  - at `waiting_for_data`, send what the note asks with `ghidra_report_issue`, naming the id.
+  A reviewer working under a lead tries and reports; the lead confirms. The lead puts the waiting reports that a module's work can show into that module's brief.
+  Why: on 2026-12-29 13 of the 35 newest reports waited for confirmation, some for four days, though the fixes were installed: only the lead's role text named the step.
 
 ## 5. Library functions
 
