@@ -11,16 +11,7 @@ import ToolModuleKit
         let detail: String
     }
 
-    /// Above the names of a floating header.
-    static let floatingTop: CGFloat = 4
-
-    /// Where the wheel goes: a header that floats is no part of the list under
-    /// it. Nil in the list itself.
-    weak var scrollTarget: NSScrollView?
-
-    /// `inset` is kept on either side, over the header's own background, where
-    /// it lies on the rows. Nil in the list itself.
-    init(parameter: String, columns: [Column], nameWidth: CGFloat, inset: CGFloat? = nil) {
+    init(parameter: String, columns: [Column], nameWidth: CGFloat) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -38,14 +29,10 @@ import ToolModuleKit
         line.translatesAutoresizingMaskIntoConstraints = false
         [names, parameterName, line].forEach(addSubview)
 
-        let side = inset ?? 0
-        // A closed panel is narrower than the two insets.
-        let trailing = names.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -side)
-        trailing.priority = .required - 1
         NSLayoutConstraint.activate([
-            names.topAnchor.constraint(equalTo: topAnchor, constant: inset == nil ? 0 : Self.floatingTop),
-            names.leadingAnchor.constraint(equalTo: leadingAnchor, constant: side),
-            trailing,
+            names.topAnchor.constraint(equalTo: topAnchor),
+            names.leadingAnchor.constraint(equalTo: leadingAnchor),
+            names.trailingAnchor.constraint(equalTo: trailingAnchor),
             parameterName.leadingAnchor.constraint(equalTo: names.leadingAnchor),
             // The name column: what was asked for, and never over half the row.
             parameterName.trailingAnchor.constraint(lessThanOrEqualTo: names.leadingAnchor, constant: nameWidth),
@@ -56,29 +43,14 @@ import ToolModuleKit
             line.trailingAnchor.constraint(equalTo: names.trailingAnchor),
             line.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        isFloating = inset != nil
-        // The same names a second time, for the eye only.
-        if isFloating { setAccessibilityHidden(true) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    private var isFloating = false
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard isFloating else { return }
-        NSColor.textBackgroundColor.setFill()
-        bounds.fill()
-    }
-
     /// Names for the columns, not a row: nothing in them is selected.
     override func hitTest(_ point: NSPoint) -> NSView? {
         super.hitTest(point) == nil ? nil : self
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        if let scrollTarget { scrollTarget.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
     }
 
     private static var detailFont: NSFont { .systemFont(ofSize: max(ToolPanelFont.size - 2, 9)) }

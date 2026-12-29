@@ -130,7 +130,7 @@ import ToolModuleKit
     /// The Configuration tab: the same rows, one block per configuration file.
     private let configurationScroll = ToolDetailScroll()
     private weak var configurationHeader: MEAConfigurationHeader?
-    private weak var floatingConfigurationHeader: MEAConfigurationHeader?
+    private weak var floatingConfigurationTop: MEAConfigurationFloatingTop?
     private let splitter = ALSplitView()
     private let noticeLabel = NSTextField(labelWithString: "")
     private let retryButton = NSButton(title: L("Try Again"), target: nil, action: nil)
@@ -256,10 +256,13 @@ import ToolModuleKit
         contentBox.addSubview(placeholder)
         contentBox.addSubview(summaryScroll)
         contentBox.addSubview(configurationScroll)
+        // Scrolled, and as high as the panel has become.
         configurationScroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(updateFloatingConfigurationHeader),
-            name: NSView.boundsDidChangeNotification, object: configurationScroll.contentView)
+        configurationScroll.contentView.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(updateFloatingConfigurationTop),
+                                                   name: name, object: configurationScroll.contentView)
+        }
         contentBox.addSubview(splitter)
         // The empty tab's own margins are breakable: a collapsed panel is not
         // 32 points wide, and a required pair there is one AppKit strikes out
@@ -576,7 +579,7 @@ import ToolModuleKit
         splitter.isHidden = !showTree
         summaryScroll.isHidden = !showSummary
         configurationScroll.isHidden = !showConfiguration
-        updateFloatingConfigurationHeader()
+        updateFloatingConfigurationTop()
         if !showConfiguration { closeSettingHelp() }
         placeholder.isHidden = showSummary || showTree || showConfiguration
         // Nothing to copy and nothing to picture until the summary is up.
@@ -967,7 +970,7 @@ import ToolModuleKit
         closeSettingHelp()
         let stack = configurationScroll.content
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        floatingConfigurationHeader?.removeFromSuperview()
+        floatingConfigurationTop?.removeFromSuperview()
         configurationScroll.placeholder.isHidden = true
 
         let columns = configurationColumns
@@ -979,11 +982,6 @@ import ToolModuleKit
             notices.append(MEAText.configurationOEMMissing(hasIntelColumn: columns.fitc,
                                                            in: Localization.appLanguage))
         }
-        if !notices.isEmpty {
-            let banner = ToolNoticeBanner(notices)
-            place(banner, in: stack)
-            stack.setCustomSpacing(12, after: banner)
-        }
         let nameWidth = ToolFieldList.nameWidth(
             for: configurationBlocks.flatMap { $0.rows.map(\.name) },
             // Every name has to fit beside the `?` on the rows that carry one,
@@ -991,7 +989,7 @@ import ToolModuleKit
             reservingHelp: configurationBlocks.contains { block in
                 block.rows.contains { $0.help != nil }
             })
-        placeConfigurationHeader(columns, nameWidth: nameWidth, in: stack)
+        placeConfigurationTop(notices, columns, nameWidth: nameWidth, in: stack)
         for (index, block) in configurationBlocks.enumerated() {
             // The first block sits right under the column names, which is a
             // nearer relation than the next block is to the one before it.
@@ -1121,48 +1119,55 @@ import ToolModuleKit
         return heading
     }
 
-    /// The tab's column names, in the list and once more over it for as long as
-    /// the ones in the list are scrolled out of sight.
-    private func placeConfigurationHeader(_ columns: ConfigurationColumns, nameWidth: CGFloat,
-                                          in stack: NSStackView) {
-        let parameter = MEAText.configurationParameter(in: Localization.appLanguage)
-        let header = MEAConfigurationHeader(parameter: parameter, columns: columns.names, nameWidth: nameWidth)
-        place(header, in: stack)
+    /// The tab's top: the warnings and the column names, in the list and once
+    /// more over it for as long as the rows are scrolled.
+    private func placeConfigurationTop(_ notices: [String], _ columns: ConfigurationColumns, nameWidth: CGFloat,
+                                       in stack: NSStackView) {
+        func banner() -> ToolNoticeBanner? { notices.isEmpty ? nil : ToolNoticeBanner(notices) }
+        func header() -> MEAConfigurationHeader {
+            MEAConfigurationHeader(parameter: MEAText.configurationParameter(in: Localization.appLanguage),
+                                   columns: columns.names, nameWidth: nameWidth)
+        }
+        let listBanner = banner()
+        if let listBanner {
+            place(listBanner, in: stack)
+            stack.setCustomSpacing(MEAConfigurationFloatingTop.bannerSpacing, after: listBanner)
+        }
+        let inList = header()
+        place(inList, in: stack)
 
-        let floating = MEAConfigurationHeader(parameter: parameter, columns: columns.names, nameWidth: nameWidth,
-                                              inset: ToolDetailScroll.sideInset)
-        floating.scrollTarget = configurationScroll
+        let overBanner = banner()
+        let floating = MEAConfigurationFloatingTop(banner: overBanner, header: header(), over: configurationScroll)
         floating.isHidden = true
         contentBox.addSubview(floating, positioned: .above, relativeTo: configurationScroll)
-        let visible = configurationScroll.contentView
-        NSLayoutConstraint.activate([
-            floating.topAnchor.constraint(equalTo: visible.topAnchor),
-            floating.leadingAnchor.constraint(equalTo: visible.leadingAnchor),
-            floating.trailingAnchor.constraint(equalTo: visible.trailingAnchor),
-        ])
-        configurationHeader = header
-        floatingConfigurationHeader = floating
+        floating.pin()
+        configurationHeader = inList
+        floatingConfigurationTop = floating
         // Laid out anew: rebuilt, or as wide as the panel has become.
-        for view in [header, floating] {
+        for view in [listBanner, inList, overBanner, floating].compactMap({ $0 as NSView? }) {
             view.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
-                self, selector: #selector(updateFloatingConfigurationHeader),
+                self, selector: #selector(updateFloatingConfigurationTop),
                 name: NSView.frameDidChangeNotification, object: view)
         }
     }
 
-    /// The floating names are up from where the list's own would leave the
-    /// place they stand in.
-    @objc private func updateFloatingConfigurationHeader() {
-        guard let header = configurationHeader, let floating = floatingConfigurationHeader else { return }
+    /// The floating top is up from where the list's own column names would
+    /// leave the place they have in it.
+    @objc private func updateFloatingConfigurationTop() {
+        guard let header = configurationHeader, let floating = floatingConfigurationTop else { return }
         let visible = configurationScroll.contentView
-        let isInSight = visible.convert(header.bounds, from: header).minY
-            >= visible.bounds.minY + MEAConfigurationHeader.floatingTop
+        let names = floating.fitNames()
+        // Half a point: the two are laid out apart, and rounded.
+        let isInSight = visible.convert(header.bounds, from: header).minY - visible.bounds.minY >= names - 0.5
         let hides = configurationScroll.isHidden || isInSight
         if floating.isHidden != hides { floating.isHidden = hides }
-        // The scroller begins under the names that lie over it.
+        // The scroller begins under what lies over the rows.
         let covered = hides ? 0 : floating.frame.height
         if configurationScroll.scrollerInsets.top != covered { configurationScroll.scrollerInsets.top = covered }
+        // A page is what is seen of the rows, not what is covered of them, and
+        // a row cut off at its end is whole on the next.
+        configurationScroll.verticalPageScroll = covered + ToolPanelFont.rowHeight
     }
 
     /// One value cell of a row. Where the two copies of a file disagree, the

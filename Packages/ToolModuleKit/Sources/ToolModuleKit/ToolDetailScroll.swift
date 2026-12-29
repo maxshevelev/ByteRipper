@@ -91,6 +91,8 @@ import Localization
 
     /// Between the rows and the list's side edges.
     public static let sideInset: CGFloat = 10
+    /// Above the first row.
+    public static let topInset: CGFloat = 8
 
     /// What the rows on screen describe, so a refill can tell a different
     /// subject from the same one re-read. Nil while the placeholder is up.
@@ -230,7 +232,7 @@ import Localization
             ),
             fitsTheClip,
 
-            content.topAnchor.constraint(equalTo: document.topAnchor, constant: 8),
+            content.topAnchor.constraint(equalTo: document.topAnchor, constant: Self.topInset),
             // What never gives: the rows stay inside the list.
             content.leadingAnchor.constraint(greaterThanOrEqualTo: document.leadingAnchor),
             content.trailingAnchor.constraint(lessThanOrEqualTo: document.trailingAnchor),

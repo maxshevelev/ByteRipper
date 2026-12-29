@@ -609,12 +609,13 @@ final class MEAToolFlowTests: XCTestCase {
                        "a finished analysis is not still analyzing: \(landed)")
     }
 
-    /// The Configuration tab's column names stay in sight: the list's own, or
-    /// once those are scrolled away the same ones over the list, on the same
-    /// columns. Another tab takes them with it.
-    func testTheConfigurationColumnNamesStayInSight() throws {
+    /// The Configuration tab's warnings and column names stay in sight: the
+    /// list's own, or once the rows are scrolled the same ones at the same
+    /// place over them. In a low panel the names alone, and another tab takes
+    /// all of it away.
+    func testTheConfigurationTopStaysInSight() throws {
         let controller = MEAToolViewController()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = controller.view
@@ -623,7 +624,8 @@ final class MEAToolFlowTests: XCTestCase {
         let rows = (0 ..< 60).map {
             MEAConfigurationRow(name: "Setting \($0)", identifier: "s\($0)", fitc: "No", mfs: "Yes")
         }
-        controller.showConfiguration([.init(alias: "A", detail: "/a, 1 byte", rows: rows)])
+        controller.showConfiguration([.init(alias: "A", detail: "/a, 1 byte", rows: rows)],
+                                     isOEMMissing: true, isIntelForeign: true)
         let tabs = try XCTUnwrap(descendants(of: controller.view, NSSegmentedControl.self).first)
         func show(tab: Int) {
             tabs.selectedSegment = tab
@@ -632,48 +634,82 @@ final class MEAToolFlowTests: XCTestCase {
         }
         show(tab: 1)
 
-        let headers = descendants(of: controller.view, MEAConfigurationHeader.self)
-        let inList = try XCTUnwrap(headers.first { $0.enclosingScrollView != nil })
-        let floating = try XCTUnwrap(headers.first { $0.enclosingScrollView == nil })
-        let scroll = try XCTUnwrap(inList.enclosingScrollView)
-        XCTAssertEqual(headers.count, 2)
-        XCTAssertTrue(floating.isHidden)
-
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: 400))
-        window.layoutIfNeeded()
-        XCTAssertFalse(floating.isHidden)
-        let clip = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
-        let frame = floating.convert(floating.bounds, to: nil)
-        XCTAssertEqual(frame.maxY, clip.maxY, accuracy: 0.5)
-        XCTAssertEqual(frame.width, clip.width, accuracy: 0.5)
-        XCTAssertEqual(scroll.scrollerInsets.top, frame.height, accuracy: 0.5)
-        let columns = try headers.map { header -> NSRect in
-            let row = try XCTUnwrap(descendants(of: header, ToolFieldRow.self).first)
-            return row.convert(row.bounds, to: nil)
+        func place(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
+        func top() throws -> MEAConfigurationFloatingTop {
+            try XCTUnwrap(descendants(of: controller.view, MEAConfigurationFloatingTop.self).first)
         }
-        XCTAssertEqual(columns[0].minX, columns[1].minX, accuracy: 0.5)
-        XCTAssertEqual(columns[0].width, columns[1].width, accuracy: 0.5)
+        let floating = try top()
+        let scroll = try XCTUnwrap(descendants(of: controller.view, MEAConfigurationHeader.self)
+            .compactMap(\.enclosingScrollView).first)
+        let content = try XCTUnwrap(scroll.documentView)
+        XCTAssertTrue(floating.isHidden)
+        let listBanner = try place(XCTUnwrap(descendants(of: content, ToolNoticeBanner.self).first))
+        let listNames = try place(XCTUnwrap(descendants(of: content, ToolFieldRow.self).first))
+
+        // From the first point on, and nothing has moved.
+        for offset in [1.0, 400] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            window.layoutIfNeeded()
+            XCTAssertFalse(floating.isHidden)
+            let banner = try XCTUnwrap(floating.banner)
+            XCTAssertFalse(banner.isHidden)
+            let names = try place(XCTUnwrap(descendants(of: floating, ToolFieldRow.self).first))
+            for (shown, own) in [(place(banner), listBanner), (names, listNames)] {
+                XCTAssertEqual(shown.minX, own.minX, accuracy: 0.5)
+                XCTAssertEqual(shown.minY, own.minY, accuracy: 0.5)
+                XCTAssertEqual(shown.size.width, own.size.width, accuracy: 0.5)
+            }
+            XCTAssertEqual(place(floating).width, place(scroll.contentView).width, accuracy: 0.5)
+            XCTAssertEqual(scroll.scrollerInsets.top, floating.frame.height, accuracy: 0.5)
+        }
+
+        // A page on, the first row that was not seen whole is.
+        func uncovered() -> NSRect {
+            var seen = scroll.contentView.bounds
+            seen.origin.y += floating.frame.height
+            seen.size.height -= floating.frame.height
+            return seen
+        }
+        let next = try XCTUnwrap(descendants(of: content, ToolFieldRow.self)
+            .map { scroll.contentView.convert($0.bounds, from: $0) }
+            .first { $0.maxY > uncovered().maxY })
+        let before = scroll.contentView.bounds.minY
+        scroll.pageDown(nil)
+        let paged = Date() + 5
+        while scroll.contentView.bounds.minY < before + 50, Date() < paged {
+            RunLoop.main.run(until: Date() + 0.05)
+        }
+        RunLoop.main.run(until: Date() + 0.4)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, before + 50)
+        XCTAssertTrue(uncovered().contains(next), "\(next) is not in \(uncovered())")
 
         show(tab: 2)
         XCTAssertTrue(floating.isHidden)
         show(tab: 1)
         XCTAssertFalse(floating.isHidden)
 
-        // Narrow enough for the names' second lines to wrap.
-        let height = floating.frame.height
-        window.setContentSize(NSSize(width: 260, height: 300))
-        window.layoutIfNeeded()
-        XCTAssertFalse(floating.isHidden)
-        XCTAssertGreaterThan(floating.frame.height, height)
-        XCTAssertEqual(scroll.scrollerInsets.top, floating.frame.height, accuracy: 0.5)
+        // Too low for both, then high enough again.
+        let whole = floating.frame.height
+        for (height, both) in [(250.0, false), (500, true)] {
+            window.setContentSize(NSSize(width: 600, height: height))
+            window.layoutIfNeeded()
+            XCTAssertFalse(floating.isHidden)
+            XCTAssertEqual(floating.banner?.isHidden, !both)
+            XCTAssertEqual(floating.frame.height == whole, both)
+            XCTAssertEqual(scroll.scrollerInsets.top, floating.frame.height, accuracy: 0.5)
+        }
 
-        // Another type size builds the list and its names anew.
+        // Narrower, where the words wrap, and another type size, which builds
+        // the list and its top anew.
+        window.setContentSize(NSSize(width: 400, height: 900))
+        window.layoutIfNeeded()
+        XCTAssertGreaterThan(floating.frame.height, whole)
+        XCTAssertEqual(scroll.scrollerInsets.top, floating.frame.height, accuracy: 0.5)
         let size = ToolPanelFont.size
         defer { zoom(to: size) }
         zoom(to: size + 4)
         window.layoutIfNeeded()
-        let rebuilt = try XCTUnwrap(descendants(of: controller.view, MEAConfigurationHeader.self)
-            .first { $0.enclosingScrollView == nil })
+        let rebuilt = try top()
         XCTAssertFalse(rebuilt === floating)
         XCTAssertFalse(rebuilt.isHidden)
         XCTAssertEqual(scroll.scrollerInsets.top, rebuilt.frame.height, accuracy: 0.5)
