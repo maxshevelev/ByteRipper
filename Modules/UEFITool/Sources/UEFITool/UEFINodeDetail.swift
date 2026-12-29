@@ -1330,6 +1330,8 @@ public enum UEFIDetail {
         case .ite(let identification):
             fields.append(.init(L("Vendor", in: language), "ITE"))
             fields.append(.init("ITE identification", identification))
+        case .ene:
+            fields.append(.init(L("Vendor", in: language), "ENE"))
         case .phcm:
             // Microchip's format, which says nothing of whose chip it is:
             // the format is named, the vendor is not.

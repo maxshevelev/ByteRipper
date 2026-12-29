@@ -5,7 +5,8 @@ import LocalizedText
 
 /// An embedded controller's firmware image, recognised by what it carries
 /// (`UEFI_IMAGE_FORMAT.md` §9): an ITE image by the signature block and
-/// identification near its start (`ITEFirmware`), any other by the `PHCM`
+/// identification near its start (`ITEFirmware`), an ENE image by its code
+/// (`ECImage.ECPageCalls`), any other by the `PHCM`
 /// header it opens with — the format Microchip's MEC boot ROM reads, which
 /// does not say whose chip the image is for.
 ///
@@ -23,6 +24,9 @@ public struct ECImage: Equatable, Sendable {
     public enum Vendor: Equatable, Sendable {
         /// The identification the image carries, such as `ITE8380-EC-V1.43`.
         case ite(identification: String)
+        /// An ENE 8051 image (`ECImage.ECChipFamily.ene8051`), by the name it
+        /// carries or its series, and where its last page ends.
+        case ene(name: String, slot: UInt64)
         /// A `PHCM` header: Microchip's MEC format, but not only Microchip's
         /// chips' — `SPI_EF6018_128Mbit.*` carries one on a board whose two
         /// controllers are both ITE's. No string in the image names the chip
@@ -42,28 +46,49 @@ public struct ECImage: Equatable, Sendable {
     public var name: String {
         switch vendor {
         case .ite(let identification): return identification
+        case .ene(let name, _): return name
         case .phcm: return "PHCM image"
         }
     }
 
-    /// Whether the image is ITE's: the one vendor told by a signature long
-    /// enough to be believed away from a block's start.
-    var isITE: Bool {
-        if case .ite = vendor { return true }
-        return false
-    }
+    /// Whether what tells the image is long enough to be believed away from
+    /// a block's start: ITE's signature, or ENE's code; not a `PHCM` dword.
+    var isTrustedInside: Bool { vendor != .phcm }
 
     /// `PHCM`, `MCHP` reversed: the header Microchip's MEC boot ROM reads.
     static let phcmSignature: UInt32 = 0x4D43_4850
     static let step: UInt64 = 0x1000
 
-    /// The image starting at `start`, or nil when none does.
-    static func image(at start: UInt64, limit: UInt64, in reader: ImageReader) -> Vendor? {
+    /// How many places of one block may look like an ENE image and be none
+    /// before no more are read whole: a file can be made of such places.
+    static let refusalLimit = 16
+    /// How many earlier images one is compared with for being a copy.
+    static let originalsLimit = 16
+
+    /// The image starting at `start`, or nil when none does. `refused` counts
+    /// the places read whole that held none.
+    static func image(at start: UInt64, limit: UInt64, in reader: ImageReader, refused: inout Int) -> Vendor? {
         if reader.uint32(at: start) == phcmSignature { return .phcm }
         if let ite = ITEFirmware.read(at: start, limit: limit, in: reader) {
             return .ite(identification: ite.identification)
         }
-        return nil
+        return ene(at: start, limit: limit, in: reader, refused: &refused)
+    }
+
+    /// An ENE image at `start`. Few bytes are read where there is none: the
+    /// reset vector, the build record and the interrupts' places come first.
+    private static func ene(at start: UInt64, limit: UInt64, in reader: ImageReader, refused: inout Int) -> Vendor? {
+        guard refused < refusalLimit, limit > start + 0x8100, let first = reader.bytes(at: start, count: 1)?.first, first == 0x02 || first == 0x80,
+              let record = reader.bytes(at: start + 0x0F82, count: 4), record[0] == 0, record[1] == 0, record[3] == 0x20,
+              let vectors = reader.bytes(at: start + 0x8003, count: 249),
+              stride(from: 0, to: 249, by: 8).filter({ vectors[$0] == 0x02 }).count >= 16,
+              let bytes = reader.bytes(at: start, count: min(limit - start, UInt64(ECPageCalls.slotLimit)))
+        else { return nil }
+        guard let image = ECFirmware.pagedImage(Data(bytes)) else {
+            refused += 1
+            return nil
+        }
+        return .ene(name: (image.name ?? image.series).map { "ENE \($0)" } ?? "ENE", slot: UInt64(image.slotEnd))
     }
 
     /// The signatures a directory of AMD's PSP opens with: the PSP's and the
@@ -76,10 +101,13 @@ public struct ECImage: Equatable, Sendable {
     public static func all(in range: Range<UInt64>, reader: ImageReader, emptyByte: UInt8 = 0xFF) -> [ECImage] {
         var starts: [(UInt64, Vendor)] = []
         var directories: [UInt64] = []
-        var at = range.lowerBound
+        var at = range.lowerBound, refused = 0
+        // An ENE image says where it ends: no other starts before that.
+        var taken = at
         while at < range.upperBound {
-            if let vendor = image(at: at, limit: range.upperBound, in: reader) {
+            if at >= taken, let vendor = image(at: at, limit: range.upperBound, in: reader, refused: &refused) {
                 starts.append((at, vendor))
+                if case .ene(_, let slot) = vendor { taken = at + slot }
             } else if let signature = reader.uint32(at: at), amdDirectorySignatures.contains(signature) {
                 directories.append(at)
             }
@@ -88,7 +116,8 @@ public struct ECImage: Equatable, Sendable {
         var images: [ECImage] = []
         for (index, found) in starts.enumerated() {
             let next = index + 1 < starts.count ? starts[index + 1].0 : range.upperBound
-            let end = min(next, directories.first { $0 > found.0 } ?? next)
+            var end = min(next, directories.first { $0 > found.0 } ?? next)
+            if case .ene(_, let slot) = found.1 { end = min(end, found.0 + slot) }
             let written = lastWritten(in: found.0..<end, reader: reader, emptyByte: emptyByte) - found.0
             var image = ECImage(vendor: found.1, start: found.0, written: written)
             if let original = image.copied(from: images, reader: reader) {
@@ -119,9 +148,10 @@ public struct ECImage: Equatable, Sendable {
     }
 
     /// The earlier image whose whole bytes this one begins with, if any — of
-    /// the same vendor, and no longer than what this one has written.
+    /// the same vendor, and no longer than what this one has written. A copy
+    /// is no original, and only the first `originalsLimit` are looked at.
     func copied(from earlier: [ECImage], reader: ImageReader) -> ECImage? {
-        earlier.first { original in
+        earlier.lazy.filter { $0.copyOf == nil }.prefix(Self.originalsLimit).first { original in
             original.vendor == vendor && original.written > 0 && original.written <= written
                 && reader.bytes(at: start, count: original.written) == reader.bytes(original.range)
         }
@@ -166,8 +196,14 @@ extension Parser {
         // its entry says — the firmware's own statement of its slot, erased
         // tail and all; anything else is measured as a row would be. With
         // several images the entry is the region's size and no one image's,
-        // so the rows below are measured by their bytes.
-        guard images.count > 1 || first.start != node.body.lowerBound else {
+        // so the rows below are measured by their bytes. An ENE image says
+        // where it ends: a longer block that holds more is not that image.
+        var holdsMore = false
+        if case .ene(_, let slot) = first.vendor, first.start + slot < node.body.upperBound {
+            let after = (first.start + slot)..<node.body.upperBound
+            holdsMore = ECImage.lastWritten(in: after, reader: reader, emptyByte: emptyByte) > after.lowerBound
+        }
+        guard images.count > 1 || holdsMore || first.start != node.body.lowerBound else {
             read.name = "\(base) (\(first.name))"
             read.namedImageLength = node.kind == .flashDeviceMapRegion
                 ? UInt64(node.body.count)
@@ -291,7 +327,7 @@ extension Parser {
         }
     }
 
-    /// Padding that holds an ITE image further in than its start, with the
+    /// Padding that holds an ITE or ENE image further in than its start, with the
     /// image as a row inside it: the padding before, the EC firmware, the
     /// padding after. The padding stays what the structures around it made
     /// it, and keeps its name — the EC firmware is one part of it, and what
@@ -299,11 +335,11 @@ extension Parser {
     /// padding is like this — the PSP's directories and their blobs, then the
     /// EC image, with nothing to announce any of them to the raw-area scan.
     /// The image's row is named the way padding opening on one is, and ends
-    /// where the last image's bytes do. Only ITE's signature is trusted this
-    /// far from a start: a `PHCM` dword is four bytes, which data turns up.
-    /// Nil when there is no ITE image inside.
+    /// where the last image's bytes do. Only ITE's signature and ENE's code are
+    /// trusted this far from a start: a `PHCM` dword is four bytes, which data
+    /// turns up. Nil when there is no such image inside.
     func cuttingECFirmware(outOf node: UEFINode, emptyByte: UInt8) -> UEFINode? {
-        let images = ECImage.all(in: node.body, reader: reader, emptyByte: emptyByte).filter(\.isITE)
+        let images = ECImage.all(in: node.body, reader: reader, emptyByte: emptyByte).filter(\.isTrustedInside)
         guard let first = images.first, let last = images.last,
               first.start > node.body.lowerBound
         else { return nil }

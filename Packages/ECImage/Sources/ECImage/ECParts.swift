@@ -45,9 +45,11 @@ extension ECFirmware {
         }
         let textForm = family.signatureForm(of: image) == 2
         let signatureStart = min(textForm ? family.textSignatureOffset : family.signatureOffset, extent)
-        let signatureEnd = min(textForm ? family.textSignatureOffset + family.versionLength
+        // An ENE image's name stands elsewhere: its signature is the build record.
+        let signatureEnd = family.banking?.pages != nil ? min(0x0F90, extent) : min(textForm ? family.textSignatureOffset + family.versionLength
                                         : family.versionOffset + family.versionLength, extent)
-        add(.vectors, 0, signatureStart)
+        // A header further in stands among the code: what precedes it is code.
+        add(signatureStart > 0x100 ? .code : .vectors, 0, signatureStart)
         add(.signature, signatureStart, signatureEnd)
         if extentSource == .crt0, let source = startup?.dataSource, Int(source) >= signatureEnd {
             add(.code, signatureEnd, Int(source))
@@ -55,11 +57,15 @@ extension ECFirmware {
         } else {
             add(.code, signatureEnd, extent)
         }
+        // What follows an image that says where it ends is no part of it,
+        // unless it is erased.
+        let end = min(family.slotEnd ?? sliceSize, sliceSize)
         if chipRead {
-            add(.free, extent, min(family.runtimeAreaStart, sliceSize))
-            add(.runtimeData, family.runtimeAreaStart, sliceSize)
+            add(.free, extent, min(family.runtimeAreaStart, end))
+            add(.runtimeData, family.runtimeAreaStart, end)
+            if afterImage == nil { add(.free, end, sliceSize) }
         } else {
-            add(.free, extent, sliceSize)
+            add(.free, extent, afterImage == nil ? sliceSize : end)
         }
         return parts
     }

@@ -51,6 +51,24 @@ final class ModuleLayoutTests: XCTestCase {
         XCTAssertEqual(try ModuleLayout(module: data).format, .flat)
     }
 
+    /// An ENE image, told by its build record and its interrupts' places
+    /// (`ECImage.ECPageCalls`); without either it is no module.
+    func testAnENEImageIsFlatFromZero() throws {
+        var data = Data(repeating: 0xFF, count: 0x9000)
+        data[0] = 0x02
+        data.replaceSubrange(0x0F82..<0x0F86, with: [0x00, 0x00, 0x06, 0x20])
+        for number in 0..<16 { data[0x8003 + 8 * number] = 0x02 }
+        XCTAssertEqual(try ModuleLayout(module: data).format, .flat)
+        data[0] = 0x80
+        XCTAssertEqual(try ModuleLayout(module: data).format, .flat)
+        var few = data
+        few[0x8003] = 0x22
+        XCTAssertThrowsError(try ModuleLayout(module: few))
+        data[0x0F85] = 0x19
+        XCTAssertThrowsError(try ModuleLayout(module: data))
+        XCTAssertThrowsError(try ModuleLayout(module: data.prefix(0x1000)))
+    }
+
     func testATEImageMapsAnAddressToItsBody() throws {
         var module = teImage(sections: [
             TestSection(name: ".text", virtualAddress: 0x1000, virtualSize: 0x40,

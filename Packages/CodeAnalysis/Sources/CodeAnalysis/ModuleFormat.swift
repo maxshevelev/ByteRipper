@@ -148,8 +148,10 @@ public enum ModuleFormat {
                   let functions = object["functions"] as? [[String: Any]] else { return nil }
             self.object = object
             self.functions = functions
-            let language = (object["program"] as? [String: Any])?["language"] as? String
-            foreign = index.foreign(to: language.flatMap(LibraryIndex.languageGroup), groups: groups)
+            let program = object["program"] as? [String: Any]
+            let language = program?["language"] as? String
+            foreign = index.foreign(to: language.flatMap(LibraryIndex.languageGroup), groups: groups,
+                                    ecFamily: (program?["address_map"] as? [String: Any])?["family"] as? String)
             targets = Self.thunkTargets(functions)
             absolute = LibraryCode.address((object["program"] as? [String: Any])?["image_base"]).map { $0 >= 0x10000 } ?? false
             entries = Set(functions.compactMap { LibraryCode.address($0["entry"]) })

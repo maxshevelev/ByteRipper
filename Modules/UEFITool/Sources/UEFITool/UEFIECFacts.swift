@@ -18,8 +18,14 @@ public enum UEFIECFacts {
     public static func rows(of firmware: ECFirmware, in language: AppLanguage) -> [Row] {
         var rows: [Row] = []
         rows.append(Row(label: L("Family", in: language), value: firmware.family.title))
-        rows.append(Row(label: L("ITE signature", in: language),
-                        value: firmware.version ?? L("Not stated", in: language)))
+        if let build = firmware.buildRecord {
+            rows.append(Row(label: L("Name", in: language), value: firmware.version ?? L("Not stated", in: language)))
+            rows.append(Row(label: L("Chip series", in: language), value: build.series ?? L("Not stated", in: language)))
+            rows.append(Row(label: L("Build date", in: language), value: build.date))
+        } else {
+            rows.append(Row(label: L("ITE signature", in: language),
+                            value: firmware.version ?? L("Not stated", in: language)))
+        }
         let source = firmware.extentSource == .crt0
             ? L("from the start-up code", in: language)
             : L("last written byte", in: language)

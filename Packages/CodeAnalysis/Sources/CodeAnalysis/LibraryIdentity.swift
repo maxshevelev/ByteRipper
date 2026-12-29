@@ -123,12 +123,21 @@ extension LibraryIndex {
     /// The entries made from modules of another language than `group`: the same
     /// bytes are then other registers and another convention (`CpuPause`,
     /// `AsmReadCr0`). One whose modules' language is not known is not counted.
-    public func foreign(to group: String?, groups: [SHA256Digest: String]) -> Set<String> {
-        guard let group else { return [] }
-        return Set(entries.filter { _, entry in
+    /// An ITE chip's routine is foreign to another maker's image of the same
+    /// core: the address in it is another register there (§18 W13).
+    public func foreign(to group: String?, groups: [SHA256Digest: String], ecFamily: String? = nil) -> Set<String> {
+        let ites = ecFamily.map { !Self.takes(kind: "ite", ecFamily: $0) } ?? false
+            ? Set(entries.filter { $0.value.kind == "ite" }.keys) : []
+        guard let group else { return ites }
+        return ites.union(entries.filter { _, entry in
             (entry.language ?? ([entry.source.module] + entry.variants.map(\.module)).lazy.compactMap { groups[$0] }.first)
                 .map { $0 != group } ?? false
         }.keys)
+    }
+
+    /// Whether an EC module of `ecFamily` may hold a function of `kind`.
+    public static func takes(kind: String, ecFamily: String) -> Bool {
+        kind != "ite" || ecFamily.hasPrefix("ite-")
     }
 
     /// The entry of every function (§7.2). `calls` gives what an entry's body

@@ -271,6 +271,11 @@ extension GhidraHost {
             guard !candidates.isEmpty || !remove.isEmpty else {
                 throw GhidraHostError(.refused, "name the functions: `functions`, each with its `kind`, or `remove`", status: 400)
             }
+            if let family = (try? project(module).state()).flatMap(Self.ecFamily),
+               let other = candidates.first(where: { !LibraryIndex.takes(kind: $0.kind, ecFamily: family.id) }) {
+                throw GhidraHostError(.refused, "\(other.address): `\(other.kind)` is a routine of ITE's chips, and this module "
+                    + "is of family \(family.id): its functions are `toolchain` or the module's own (§18 W13)", status: 400)
+            }
             // A candidate is a function new to the registry. One it holds already
             // is bound to its entry, and a change to it offers itself at a publish.
             if !candidates.isEmpty {
@@ -701,7 +706,8 @@ extension GhidraHost {
         for each in named.union([module]) where groups[each] == nil {
             groups[each] = moduleGroup(each).flatMap { Self.languageGroups[$0] }
         }
-        return index.foreign(to: groups[module], groups: groups)
+        let family = (try? project(module).state()).flatMap(Self.ecFamily)?.id
+        return index.foreign(to: groups[module], groups: groups, ecFamily: family)
     }
 
     private static let languageGroups = ["Ia32": "x86:32", "X64": "x86:64", "Nds32": "NDS32:32", "I8051": "8051:16"]

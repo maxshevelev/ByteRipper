@@ -20,7 +20,11 @@ final class AnalysisProfileTests: XCTestCase {
         XCTAssertNil(AnalysisProfile.derive(kind: nil, ecFamily: nil))
         XCTAssertNil(AnalysisProfile.derive(kind: "ELF", ecFamily: nil))
         XCTAssertNil(AnalysisProfile.derive(kind: "EC", ecFamily: nil))
-        XCTAssertNil(AnalysisProfile.derive(kind: "EC", ecFamily: "ene-8051"))
+        XCTAssertNil(AnalysisProfile.derive(kind: "EC", ecFamily: "ene-8052"))
+        XCTAssertEqual(AnalysisProfile.derive(kind: "EC", ecFamily: "ene-8051"), .ecEne8051)
+        XCTAssertEqual(AnalysisProfile.ecEne8051.libraryKinds, ["toolchain"], "ITE's routines are not offered")
+        XCTAssertFalse(AnalysisProfile.ecEne8051.references.contains { $0.contains("it83xx") })
+        XCTAssertEqual(AnalysisProfile.ecEne8051.records, AnalysisProfile.ecIte8051.records)
         XCTAssertEqual(AnalysisProfile.derive(kind: "EC", ecFamily: "ite-8051"), .ecIte8051)
         // The EC family alone does not make a PE module an EC one.
         XCTAssertEqual(AnalysisProfile.derive(kind: "PE32", ecFamily: "ite-nds32"), .uefi)
@@ -28,7 +32,7 @@ final class AnalysisProfileTests: XCTestCase {
 
     func testTheCatalogue() {
         let catalogue = AnalysisProfile.catalogue
-        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@2"])
+        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@2", "ec-ene-8051@1"])
         XCTAssertEqual(Set(catalogue.map(\.id)).count, catalogue.count)
         for profile in catalogue {
             XCTAssertEqual(Set(profile.records.map(\.id)).count, profile.records.count, profile.id)

@@ -202,7 +202,7 @@ public struct ModuleLayout: Equatable, Sendable {
 
     /// An ITE EC image (module kind `EC`): the reset vector's NDS32 `j` at 0
     /// and the signature's six 0xA5 at 0x80, or an 8051's `LJMP` at 0 and
-    /// the signature at 0x40. `ECImage.ECChipFamily` is the whole rule;
+    /// the signature at 0x40; or an ENE 8051 image. `ECImage.ECChipFamily` is the whole rule;
     /// CodeAnalysis links nothing but the system, so this is the part of it
     /// a layout needs, and its tests hold the two together. An 8051 image's
     /// banked code is addressed by its offset in the image, so the one flat
@@ -215,6 +215,11 @@ public struct ModuleLayout: Equatable, Sendable {
                 && bytes[base + 0xE] == 0x55 && bytes[base + 0xF] == 0x55
         }
         guard let first = bytes.first else { return false }
+        // An ENE image: the build record, and half of the interrupts' places.
+        if first == 0x02 || first == 0x80, bytes.count >= 0x0F90, bytes[0x0F82] == 0, bytes[0x0F83] == 0, bytes[0x0F85] == 0x20,
+           (0..<32).filter({ 0x8003 + 8 * $0 < bytes.count && bytes[0x8003 + 8 * $0] == 0x02 }).count >= 16 {
+            return true
+        }
         guard first == 0x48 || first == 0x02 else { return false }
         // The second form: the text the BIOS's flash routine also takes.
         let text = Array("ITE EC-V".utf8)

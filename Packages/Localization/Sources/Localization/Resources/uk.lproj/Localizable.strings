@@ -368,6 +368,7 @@
 "Checksum written, in the Top Swap backup's table too." = "Контрольну суму записано, зокрема й у таблиці резервної копії Top Swap.";
 "Checksum written." = "Контрольну суму записано.";
 "Chip" = "Чип пам’яті";
+"Chip series" = "Серія мікросхеми";
 "Chipset" = "Чипсет";
 "Chipset Initialization" = "Ініціалізація чипсета";
 "Choose File…" = "Вибрати файл…";

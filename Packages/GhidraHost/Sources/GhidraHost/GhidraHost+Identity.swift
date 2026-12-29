@@ -333,7 +333,7 @@ extension GhidraHost {
         switch reason {
         case .otherBody: "its body is not one the entry holds"
         case .takenOut: "the entry was taken out of the registry"
-        case .otherLanguage: "the entry is of another processor or width"
+        case .otherLanguage: "the entry is of another processor or width, or of another maker's chip"
         case .declined: "the review declined the entry for this function"
         case .markedOther: "it is marked with another entry"
         case .referenceBytes, .global, .call: said(reason, of: id, names: names, index: index)?.why ?? "the facts differ"

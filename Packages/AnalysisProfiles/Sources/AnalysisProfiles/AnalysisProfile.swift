@@ -490,6 +490,7 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
         if uefiKinds.contains(kind) { return uefi }
         if kind == "EC", ecFamily == "ite-nds32" { return ecIteNds32 }
         if kind == "EC", ecFamily == "ite-8051" { return ecIte8051 }
+        if kind == "EC", ecFamily == "ene-8051" { return ecEne8051 }
         return nil
     }
 
@@ -500,7 +501,7 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
 
     // MARK: - The catalogue
 
-    public static let catalogue: [AnalysisProfile] = [uefi, ecIteNds32, ecIte8051]
+    public static let catalogue: [AnalysisProfile] = [uefi, ecIteNds32, ecIte8051, ecEne8051]
 
     /// Every PE32 or TE module: today's review, unchanged.
     public static let uefi = AnalysisProfile(
@@ -608,6 +609,17 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
                                BuiltInVisibility(.postCodes, shown: false),
                                BuiltInVisibility(.strings, shown: false),
                                BuiltInVisibility(.statusCodes, shown: false)]))
+
+    /// An ENE EC firmware (904x, 905x, 9800): the ITE 8051 profile, less
+    /// what is ITE's own, its register map and its library routines.
+    public static let ecEne8051: AnalysisProfile = {
+        let ite = ecIte8051
+        return AnalysisProfile(
+            id: "ec-ene-8051", version: 1, title: "ENE EC firmware (8051)", skill: ite.skill,
+            typeGroups: ite.typeGroups, libraryKinds: ["toolchain"],
+            references: ite.references.filter { !$0.contains("it83xx") },
+            records: ite.records, gates: ite.gates, inapplicableTools: ite.inapplicableTools, panel: ite.panel)
+    }()
 
     /// The six records of an EC review, each a table (the EC reviewer's
     /// schema, 2026-11-27). A field marked required in the schema is

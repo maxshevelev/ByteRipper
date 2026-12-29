@@ -1721,7 +1721,7 @@ also ends before the first 4 KiB boundary after it that opens a PSP or BIOS
 directory (`$PSP`, `$PL2`, `$BHD`, `$BL2`): read to its last written byte
 before the next image only, the G733PYV's ran to `0x8FA000` and took the
 microcode with it.
-Only ITE is trusted away from a start: a `PHCM` dword is four bytes. The
+ITE and ENE are trusted away from a start; a `PHCM` dword is four bytes, and is not. The
 node keeps that image's length in `namedImageLength`, and the panel puts its
 size in KiB beside the image's name. An EC Firmware region of the Insyde map
 that holds that one image is as long as its entry says: the entry is the
@@ -1743,7 +1743,8 @@ second MEC image; the last-byte rule is what keeps an ITE8380 image whole,
 which has 40 KiB of erased bytes inside and data at the end of its slot. On the
 dumps at hand: `CSME 16`'s EC region is `ITE5507-SB`, `ITE8380-EC` and a copy;
 the Dell's EC region is a 4 KiB block of data, a MEC image, another MEC image
-and its copy, then the log. ENE images are not recognised yet (#5).
+and its copy, then the log. An ENE image (`ene-8051`)
+is told by its code and ends with its last page; the rule is TOOL_CONTRACTS §18 W13.
 
 **What the FIT names** is read out of padding (`FITComponents.swift`): the
 table itself, the Startup ACM (type 2), the Boot Guard Key Manifest (`0x0B`)

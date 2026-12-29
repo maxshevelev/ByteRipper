@@ -16,7 +16,8 @@ import UEFIImage
 public enum UEFICatalogWalk {
     /// Raised when what the walk finds changes: compositions are compared
     /// only at one walk version (CATALOG "Composition").
-    public static let version = 1
+    /// 2: an ENE image is found (TOOL_CONTRACTS §18 W13).
+    public static let version = 2
 
     public struct Result: Equatable, Sendable {
         public var composition: CatalogComposition

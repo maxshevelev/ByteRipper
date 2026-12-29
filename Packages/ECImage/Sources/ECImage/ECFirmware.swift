@@ -45,15 +45,35 @@ public struct ECFirmware: Equatable, Sendable {
     public let startup: ECStartup?
     /// The image's data RAM (TOOL_CONTRACTS §18 W11).
     public let ram: ECDataRAM
+    /// The calls across code pages and the interrupt vectors, for a family
+    /// whose code selects its pages through XDATA; nil for every other.
+    public let pageCalls: ECPageCalls?
+    /// The written bytes of the slice past the image's last page: not known
+    /// to be the EC's, and no part of the module. Nil when there are none.
+    public let afterImage: AfterImage?
+
+    public struct AfterImage: Equatable, Sendable {
+        public let first: Int
+        public let count: Int
+    }
+
+    /// When the image was built and for which series, where it says so.
+    public let buildRecord: ECBuildRecord?
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case notEC
         case tailNotErased(firstAt: Int, extent: Int)
+        /// A call leads into the run-time area: the image is longer than the
+        /// family's limit, and its code would be cut off.
+        case codeInRuntimeArea(target: Int, from: Int)
 
         public var description: String {
             switch self {
             case .notEC:
                 return "not an EC firmware image of a known family"
+            case let .codeInRuntimeArea(target, from):
+                return String(format: "the call at 0x%X leads to 0x%X, inside the area the EC keeps its "
+                              + "run-time data in: the image's code would be cut off there", from, target)
             case let .tailNotErased(at, extent):
                 return String(format: "the slice holds bytes past the image's end (0x%X) at 0x%X, outside the "
                               + "area the EC keeps its run-time data in: neither an erased BIOS copy nor a "
@@ -63,6 +83,16 @@ public struct ECFirmware: Equatable, Sendable {
     }
 
     public static func isEC(_ data: Data) -> Bool { ECChipFamily.family(of: data) != nil }
+
+    /// An image that says where it ends, by what tells it and without the
+    /// hashes, for a search that tries many places. Nil where `init` would
+    /// refuse the bytes, and for every other family.
+    public static func pagedImage(_ data: Data) -> (name: String?, series: String?, slotEnd: Int)? {
+        guard let family = ECChipFamily.ene8051.read(data), let slotEnd = family.slotEnd,
+              let calls = ECPageCalls(data, family: family),
+              !calls.rows.contains(where: { $0.target >= family.runtimeAreaStart }) else { return nil }
+        return (family.version(of: data), ECBuildRecord(data)?.series, slotEnd)
+    }
 
     /// - Parameter recorded: the data RAM of a program made earlier, whose
     ///   blocks stand as they were laid; nil reads it from the image.
@@ -96,6 +126,12 @@ public struct ECFirmware: Equatable, Sendable {
                 ? .assumed(family, "the first vector is no jump into the image: the reset code was not read")
                 : ECDataRAM(range: family.ram, source: .family))
 
+        pageCalls = ECPageCalls(data, family: family)
+        buildRecord = pageCalls == nil ? nil : ECBuildRecord(data)
+        if let row = pageCalls?.rows.first(where: { $0.target >= family.runtimeAreaStart }) {
+            throw Failure.codeInRuntimeArea(target: row.target, from: row.at)
+        }
+
         // Past the image: erased in a BIOS copy; in a chip read, the EC's
         // run-time data and nothing between.
         var firstWritten: Int?
@@ -107,14 +143,21 @@ public struct ECFirmware: Equatable, Sendable {
             guard first >= family.runtimeAreaStart else {
                 throw Failure.tailNotErased(firstAt: first, extent: extent)
             }
-            chipRead = true
+            // Past the image's last page the bytes are not known to be the EC's.
+            chipRead = first < family.slotEnd ?? .max
         } else {
             chipRead = false
         }
 
+        let end = family.slotEnd ?? data.count
+        let written = end < data.count ? data[end...].filter { $0 != 0xFF }.count : 0
+        afterImage = written == 0 ? nil : .init(first: data[end...].firstIndex { $0 != 0xFF }!, count: written)
+
         var image = data.prefix(extent)
         var masked: [MaskedByte] = []
         for (offset, value) in family.rewrittenBytes.sorted(by: { $0.key < $1.key }) where offset < extent {
+            // Another value than the EC writes there is the image's own.
+            if let known = family.rewrittenValues, !known.contains(image[offset]) { continue }
             masked.append(MaskedByte(offset: offset, actual: image[offset], normalised: value))
             image[offset] = value
         }
@@ -126,7 +169,9 @@ public struct ECFirmware: Equatable, Sendable {
     /// The name a module gets: the version string, in the letters a module's
     /// name may have.
     public var moduleName: String {
-        let text = version ?? "EC-\(sha256.prefix(8))"
+        // A project's name is the same in all its versions: the identity tells them apart.
+        let text = version.map { family.textNamesProject ? "\($0)-\(sha256.prefix(8))" : $0 }
+            ?? (buildRecord?.series.map { "ENE-\($0)-" } ?? "EC-") + sha256.prefix(8)
         let name = String(text.unicodeScalars.map {
             CharacterSet.alphanumerics.contains($0) && $0.isASCII || "._-".unicodeScalars.contains($0)
                 ? Character($0) : "-"

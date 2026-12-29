@@ -254,6 +254,7 @@ enum GhidraRoutes {
             var merged = (try? JSONSerialization.jsonObject(with: hello)) as? [String: Any] ?? [:]
             // An EC module's RAM block, and a warning where it is assumed (W11).
             for (key, value) in GhidraHost.ecCreated(state) { merged[key] = value }
+            for (key, value) in GhidraHost.ecRewritten(image) { merged[key] = value }
             if origin != nil {
                 merged["catalog"] = try catalog.map { try JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) } ?? NSNull()
             }

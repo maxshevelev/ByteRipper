@@ -279,15 +279,61 @@ extension GhidraHost {
     /// place, or left the range open (W11). Nothing for a module
     /// that records none.
     public static func ecCreated(_ state: ProjectState) -> [String: Any] {
-        guard let ec = state.module.ec, let ram = ec.ram else { return [:] }
+        guard let ec = state.module.ec else { return [:] }
+        var said = ec.pages.map(pagesCreated) ?? [:]
+        guard let ram = ec.ram else { return said }
         let start = String(format: "0x%X", ram.start), end = String(format: "0x%X", ram.end)
-        var said: [String: Any] = ["ram": ["start": start, "end": end, "from": ram.from]]
+        said["ram"] = ["start": start, "end": end, "from": ram.from]
         if let doubt = ram.doubt {
             let assumed = ram.from == ECDataRAM.Source.family.rawValue
-            said["warnings"] = [["code": assumed ? "ec_ram_assumed" : "ec_ram_uncertain",
+            said["warnings"] = (said["warnings"] as? [[String: String]] ?? []) + [["code": assumed ? "ec_ram_assumed" : "ec_ram_uncertain",
                                  "text": "the `ram` block \(start)-\(end) is "
                                      + (assumed ? "the chip family's usual place" : "read from the reset code, but not surely whole")
                                      + ": \(doubt). Compare it with the addresses the code uses before you review"]]
+        }
+        return said
+    }
+
+    /// The most rows of one list `ghidra_create` answers; its count says how many there are.
+    static let pagesListed = 200
+
+    /// An ENE image's part of it (W13): the build record, and what was not read.
+    private static func pagesCreated(_ pages: ECModuleFacts.Pages) -> [String: Any] {
+        func hex(_ values: [Int]) -> [String] { values.map { String(format: "0x%X", $0) } }
+        var warnings: [[String: String]] = []
+        if !pages.farCallsPastEnd.isEmpty {
+            warnings.append(["code": "ec_image_incomplete",
+                             "text": "\(pages.farCallsPastEnd.count) calls across pages lead past the module's end "
+                                 + "(`far_calls_not_read`): the file may be cut short"])
+        }
+        if pages.runtimeArea == nil {
+            warnings.append(["code": "ec_runtime_area_unknown",
+                             "text": "the image's code does not say where the EC keeps what it writes at run time: a read of "
+                                 + "the chip and a copy in a BIOS of the same firmware may be two modules"])
+        }
+        var said: [String: Any] = [
+            "vectors_not_read": hex(pages.vectorsNotRead),
+            "far_calls_not_read": hex(Array(pages.farCallsNotRead.prefix(pagesListed))),
+            "far_calls_not_read_count": pages.farCallsNotRead.count, "window_calls_count": pages.windowCalls.count,
+            "window_calls": pages.windowCalls.prefix(pagesListed).map { ["from": String(format: "0x%X", $0.from), "to": String(format: "0x%X", $0.to)] }]
+        var build: [String: String] = [:]
+        if let date = pages.built { build["date"] = date }
+        if let series = pages.series { build["series"] = series }
+        if !build.isEmpty { said["build"] = build }
+        if !warnings.isEmpty { said["warnings"] = warnings }
+        return said
+    }
+
+    /// What the file of this call held where the EC writes its own code
+    /// (W13), also when the module stands already: of an ENE image only.
+    public static func ecRewritten(_ blob: Data) -> [String: Any] {
+        guard ECFirmware.isEC(blob), let firmware = try? ECFirmware(slice: blob), firmware.pageCalls != nil else { return [:] }
+        var said: [String: Any] = ["rewritten": firmware.masked.map {
+            ["offset": String(format: "0x%X", $0.offset), "held": String(format: "%02X", $0.actual),
+             "module": String(format: "%02X", $0.normalised)]
+        }]
+        if let after = firmware.afterImage {
+            said["after_image"] = ["from": String(format: "0x%X", after.first), "bytes": after.count]
         }
         return said
     }
@@ -356,7 +402,9 @@ extension GhidraHost {
         // which writes what it found), or the Keil switches (ApplyIte8051 `post`).
         let flashURL = work.appendingPathComponent("ec-flash.json")
         arguments += ["-postScript", pass, layoutURL.path, "post"]
-        if pass == Self.ecPass { arguments.append(flashURL.path) }
+        // ApplyItEc says what flash the code uses, ApplyIte8051 what of an ENE
+        // image's common code goes straight into the window.
+        if pass == Self.ecPass || firmware.pageCalls != nil { arguments.append(flashURL.path) }
         let log = project.folder.appendingPathComponent("analyze.log")
         let status = try await analyze(digest, install, arguments, log: log)
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
@@ -379,7 +427,7 @@ extension GhidraHost {
                 references = []
             }
         }
-        let facts = ECModuleFacts(
+        var facts = ECModuleFacts(
             family: family.id, extent: firmware.extent, extentSource: firmware.extentSource.rawValue,
             sliceSize: firmware.sliceSize, rawSHA256: firmware.rawSHA256,
             masked: firmware.masked.map { .init(offset: $0.offset, actual: Int($0.actual), normalised: Int($0.normalised)) },
@@ -387,6 +435,18 @@ extension GhidraHost {
             refsPastExtent: references,
             ram: .init(start: Int(firmware.ram.range.lowerBound), end: Int(firmware.ram.range.upperBound),
                        from: firmware.ram.source.rawValue, doubt: firmware.ram.doubt))
+        if let calls = firmware.pageCalls {
+            struct Found: Decodable { let window_calls: [ECModuleFacts.Pages.FlowInto] }
+            guard let found = try? JSONDecoder().decode(Found.self, from: Data(contentsOf: flashURL)) else {
+                throw GhidraHostError(.project, "the EC pass did not say which calls go straight into the code window "
+                                      + "(ApplyIte8051 `post`); log: \(log.path)")
+            }
+            facts.pages = .init(built: firmware.buildRecord?.date, series: firmware.buildRecord?.series,
+                                runtimeArea: family.runtimeAreaIsRead ? family.runtimeAreaStart : nil,
+                                vectorsNotRead: calls.vectorsNotRead,
+                                farCallsNotRead: (calls.rowsNotRead + calls.rowsPastImage.map(\.at)).sorted(),
+                                farCallsPastEnd: calls.rowsPastImage.map(\.at), windowCalls: found.window_calls)
+        }
         let state = ProjectState(
             schema: 1, project: UUID().uuidString.lowercased(),
             module: .init(sha256: digest.hex, size: firmware.extent, name: name, kind: "EC", phase: nil,
@@ -512,7 +572,17 @@ extension GhidraHost {
         ]) { _, new in new }
         input["layout"] = try JSONSerialization.jsonObject(with: try firmware.layout.json())
         if let chip = ecModuleChip(name) { input["module_chip"] = chip }
-        if let reference {
+        if let calls = firmware.pageCalls, let select = family.banking?.pages {
+            input["further_regs"] = family.furtherRegisters.map { [$0.lowerBound, $0.upperBound] }
+            input["version_label"] = "ProjectName"
+            input["page_calls"] = [
+                "register": select.register, "base": select.base,
+                "stubs": calls.stubs.map { ["at": $0.at, "page": $0.page, "returns_to": $0.returnsTo] },
+                "rows": calls.rows.map { ["at": $0.at, "target": $0.target] },
+                "vectors": calls.vectors.map { ["at": $0.at, "target": $0.target, "name": $0.name] as [String: Any] }
+            ] as [String: Any]
+        }
+        if let reference, family.takesITEMaps {
             input.merge(try ecMapInput(reference: reference)) { _, new in new }
         }
         return try JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .prettyPrinted])

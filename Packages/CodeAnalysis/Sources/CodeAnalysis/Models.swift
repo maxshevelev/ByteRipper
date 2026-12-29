@@ -214,6 +214,56 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
         self.ram = ram
     }
 
+    /// What the creation of an image whose code selects its flash pages could
+    /// and could not read of it (TOOL_CONTRACTS §18 W13). Addresses in the
+    /// image. Nil for every other image.
+    public var pages: Pages?
+
+    public struct Pages: Codable, Equatable, Sendable {
+        /// The build record's date and series.
+        public var built: String?
+        public var series: String?
+        /// The start of the run-time area where the code gives it.
+        public var runtimeArea: Int?
+        /// The places of interrupt vectors that hold no `LJMP`.
+        public var vectorsNotRead: [Int]
+        /// Table rows left as code; those of them past the module's end.
+        public var farCallsNotRead: [Int]
+        public var farCallsPastEnd: [Int]
+        /// Flows from the common pages straight into the window.
+        public var windowCalls: [FlowInto]
+
+        public struct FlowInto: Codable, Equatable, Sendable {
+            public var from: Int
+            public var to: Int
+
+            public init(from: Int, to: Int) {
+                self.from = from
+                self.to = to
+            }
+        }
+
+        public init(built: String?, series: String?, runtimeArea: Int?, vectorsNotRead: [Int], farCallsNotRead: [Int],
+                    farCallsPastEnd: [Int], windowCalls: [FlowInto]) {
+            self.built = built
+            self.series = series
+            self.runtimeArea = runtimeArea
+            self.vectorsNotRead = vectorsNotRead
+            self.farCallsNotRead = farCallsNotRead
+            self.farCallsPastEnd = farCallsPastEnd
+            self.windowCalls = windowCalls
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case built, series
+            case runtimeArea = "runtime_area"
+            case vectorsNotRead = "vectors_not_read"
+            case farCallsNotRead = "far_calls_not_read"
+            case farCallsPastEnd = "far_calls_past_end"
+            case windowCalls = "window_calls"
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         family = try container.decode(String.self, forKey: .family)
@@ -228,6 +278,7 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
             ?? container.decodeIfPresent(String.self, forKey: .version)
         refsPastExtent = try container.decodeIfPresent([FlashRef].self, forKey: .refsPastExtent)
         ram = try container.decodeIfPresent(RAM.self, forKey: .ram)
+        pages = try container.decodeIfPresent(Pages.self, forKey: .pages)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -243,10 +294,11 @@ public struct ECModuleFacts: Codable, Equatable, Sendable {
         try container.encodeIfPresent(signature, forKey: .signature)
         try container.encodeIfPresent(refsPastExtent, forKey: .refsPastExtent)
         try container.encodeIfPresent(ram, forKey: .ram)
+        try container.encodeIfPresent(pages, forKey: .pages)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case family, extent, masked, signature, ram
+        case family, extent, masked, signature, ram, pages
         /// The field's name before the signature was told from a version.
         case version
         case refsPastExtent = "refs_past_extent"

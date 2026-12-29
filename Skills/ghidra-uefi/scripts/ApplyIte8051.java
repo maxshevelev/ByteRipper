@@ -1,10 +1,13 @@
-// The EC pass for ITE's 8051-core ECs (module kind EC, family ite-8051):
-// an IT85xx/IT557x image made ready for a review, before Ghidra's analysis.
+// The EC pass for the 8051-core ECs (module kind EC): ITE's IT85xx/IT557x
+// (family ite-8051) and ENE's KB9542 (family ene-8051, TOOL_CONTRACTS §18
+// W13), an image made ready for a review, before Ghidra's analysis. What the
+// two do differently is in the JSON: the calls across pages and the vectors
+// `ECPageCalls` read from an ENE image (`page_calls`), the register blocks.
 //
 //   analyzeHeadless <project> <name> -import <image> -processor 8051:BE:16:default
 //       -loader BinaryLoader -loader-length <first_bank> -loader-blockName COMMON
 //       -preScript ApplyIte8051.java <ec-layout.json>
-//       -postScript ApplyIte8051.java <ec-layout.json> post
+//       -postScript ApplyIte8051.java <ec-layout.json> post [<window-calls.json>]
 //
 // The server (GhidraHost.createEC) writes the JSON: the family's banking and
 // address spaces, the image's path, and the register map of
@@ -23,7 +26,10 @@
 //   (`MOV DPTR,#target; LJMP ?B_SWITCH<n>`) as a thunk of its target in bank
 //   n — so a call across banks decompiles as a call of the target, by its
 //   name;
-// - functions at the 8051 vectors: ResetEntry, Isr_Int0, Isr_Timer0, …;
+//   ENE's stubs select a flash page through XDATA instead, and its table
+//   reaches them by AJMP (BankCall_Page<p>, BankReturn);
+// - functions at the 8051 vectors: ResetEntry, Isr_Int0, Isr_Timer0, …, or
+//   Isr_Vector<k> where the JSON puts the vectors elsewhere;
 // - labels: Signature, VersionString, the registers with data of their width
 //   and the chip's bit types, and the base types (UINT8…) an EC review uses.
 //
@@ -61,6 +67,8 @@ import ghidra.program.model.data.WordDataType;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.listing.FlowOverride;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.RefType;
@@ -89,10 +97,21 @@ public class ApplyIte8051 extends GhidraScript {
             ExportCode.addressMap = ExportCode.AddressMap.of(currentProgram);
             JsonObject cases = keilCases(currentProgram, monitor);
             println("ApplyIte8051 post: " + cases);
+            if (args.length > 2) {
+                JsonObject given = JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonObject().getAsJsonObject("banking");
+                JsonObject found = new JsonObject();
+                found.add("window_calls", windowCalls(currentProgram, given.get("window_start").getAsLong(), given.get("window_end").getAsLong()));
+                Files.writeString(Path.of(args[2]), found.toString());
+            }
             println("ApplyIte8051 post done: " + (cases.has("keil_case_sites")
                 ? cases.getAsJsonArray("keil_case_sites").size() : 0) + " case sites");
             return;
         }
+        // Ghidra takes a routine for one that never returns when the code after
+        // three of its calls reads oddly, and clears what follows every call.
+        // After a call of a Keil helper stand operands, tables and overlapping
+        // code, so it does so to C51's own runtime (§18 W14).
+        setAnalysisOption(currentProgram, "Non-Returning Functions - Discovered", "false");
         JsonObject input = JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonObject();
         image = Files.readAllBytes(Path.of(input.get("image").getAsString()));
         Memory memory = currentProgram.getMemory();
@@ -113,6 +132,7 @@ public class ApplyIte8051 extends GhidraScript {
         common.setRead(true);
         common.setWrite(false);
         common.setExecute(true);
+        int commonEnd = (int) Math.min(image.length, firstBank);
         int banks = (int) ((image.length - firstBank + windowSize - 1) / windowSize);
         Map<Integer, AddressSpace> bankSpaces = new TreeMap<>();
         JsonObject overlays = new JsonObject();
@@ -136,13 +156,11 @@ public class ApplyIte8051 extends GhidraScript {
         xram.setRead(true);
         xram.setWrite(true);
         xram.setExecute(false);
-        JsonArray regs = input.getAsJsonArray("regs");
-        MemoryBlock regBlock = memory.createUninitializedBlock("regs", xdata.getAddress(regs.get(0).getAsLong() - xdataBase),
-            regs.get(1).getAsLong() - regs.get(0).getAsLong(), false);
-        regBlock.setRead(true);
-        regBlock.setWrite(true);
-        regBlock.setExecute(false);
-        regBlock.setVolatile(true);
+        MemoryBlock regBlock = registerBlock("regs", input.getAsJsonArray("regs"));
+        if (input.has("further_regs")) {
+            int number = 1;
+            for (JsonElement each : input.getAsJsonArray("further_regs")) registerBlock("regs" + ++number, each.getAsJsonArray());
+        }
 
         // The address rule (ExportCode.AddressMap).
         JsonObject map = new JsonObject();
@@ -153,22 +171,35 @@ public class ApplyIte8051 extends GhidraScript {
         bankRule.add("overlays", overlays);
         map.add("banks", bankRule);
         map.add("spaces", spaces);
+        // Which chip's image it is, for a rule that asks (LibraryIndex.foreign).
+        if (input.has("family")) map.add("family", input.get("family"));
         currentProgram.getOptions("ByteRipper").setString("addressMap", map.toString());
 
         // The header.
         long signature = input.get("signature").getAsLong();
         long version = input.get("version").getAsLong();
         label(code.getAddress(signature), "Signature");
-        if (signature != version) data(code.getAddress(signature), new ArrayDataType(ByteDataType.dataType, 16, 1), -1);
-        label(code.getAddress(version), "VersionString");
+        if (signature != version) {
+            int length = version > signature ? (int) Math.min(16, version - signature) : 16;
+            data(code.getAddress(signature), new ArrayDataType(ByteDataType.dataType, length, 1), -1);
+        }
+        label(code.getAddress(version), input.has("version_label") ? input.get("version_label").getAsString() : "VersionString");
         int versionLength = input.has("version_length") ? input.get("version_length").getAsInt() : 0;
         if (versionLength > 0) data(code.getAddress(version), new StringDataType(), versionLength);
 
         // The vectors: an LJMP at each.
         Map<Long, List<String>> vectorTargets = new TreeMap<>();
-        for (Map.Entry<Integer, String> vector : VECTORS.entrySet()) {
+        JsonObject pageCalls = input.has("page_calls") ? input.getAsJsonObject("page_calls") : null;
+        if (pageCalls != null) {
+            for (JsonElement each : pageCalls.getAsJsonArray("vectors")) {
+                JsonObject vector = each.getAsJsonObject();
+                label(code.getAddress(vector.get("at").getAsLong()), String.format("Vector_%02X", vector.get("at").getAsLong()));
+                vectorTargets.computeIfAbsent(vector.get("target").getAsLong(), k -> new ArrayList<>()).add(vector.get("name").getAsString());
+            }
+        }
+        for (Map.Entry<Integer, String> vector : pageCalls == null ? VECTORS.entrySet() : Map.<Integer, String>of().entrySet()) {
             int at = vector.getKey();
-            if (at + 3 > firstBank || (image[at] & 0xFF) != 0x02) continue;
+            if (at + 3 > commonEnd || (image[at] & 0xFF) != 0x02) continue;
             long target = ((image[at + 1] & 0xFF) << 8) | (image[at + 2] & 0xFF);
             if (target >= firstBank) continue;
             label(code.getAddress(at), String.format("Vector_%02X", at));
@@ -186,9 +217,11 @@ public class ApplyIte8051 extends GhidraScript {
         //   {SETB|CLR} P1.0; {SETB|CLR} P1.1; [{SETB|CLR} P1.2;] RET
         // jump to DPTR in bank (P1.1, P1.0); the target's RET comes back to
         // page:old(rr) — the restore tail of the caller's bank.
+        int thunks = 0;
         Map<Long, Integer> stubs = new TreeMap<>();
+        if (pageCalls != null) thunks = pageCalls(pageCalls, windowStart, windowSize, firstBank, bankSpaces, stubs);
         int current = -1;
-        for (int a = 0; a + 20 <= firstBank; a++) {
+        for (int a = 0; pageCalls == null && a + 20 <= commonEnd; a++) {
             if ((image[a] & 0xFF) != 0xC0 || (image[a + 2] & 0xFF) != 0x74 || (image[a + 4] & 0xFF) != 0xC0
                 || (image[a + 5] & 0xFF) != 0xE0 || (image[a + 6] & 0xFF) != 0xC0 || (image[a + 7] & 0xFF) != 0x82
                 || (image[a + 8] & 0xFF) != 0xC0 || (image[a + 9] & 0xFF) != 0x83 || (image[a + 10] & 0xFF) != 0x75
@@ -216,8 +249,7 @@ public class ApplyIte8051 extends GhidraScript {
 
         // The far-call table: MOV DPTR,#target; LJMP ?B_SWITCH<n>, each
         // entry a thunk of its target in bank n.
-        int thunks = 0;
-        for (int a = 0; a + 6 <= firstBank; a++) {
+        for (int a = 0; pageCalls == null && a + 6 <= commonEnd; a++) {
             if ((image[a] & 0xFF) != 0x90 || (image[a + 3] & 0xFF) != 0x02) continue;
             long stub = ((image[a + 4] & 0xFF) << 8) | (image[a + 5] & 0xFF);
             Integer bank = stubs.get(stub);
@@ -261,6 +293,78 @@ public class ApplyIte8051 extends GhidraScript {
         println("ApplyIte8051: " + based + " base types");
         println("ApplyIte8051 done: " + banks + " banks, " + stubs.size() + " bank stubs, " + thunks + " far-call thunks, "
                 + functions + " functions, " + labels + " labels, " + registers + " registers");
+    }
+
+    private MemoryBlock registerBlock(String name, JsonArray range) throws Exception {
+        MemoryBlock block = currentProgram.getMemory().createUninitializedBlock(name,
+            xdata.getAddress(range.get(0).getAsLong() - xdataBase), range.get(1).getAsLong() - range.get(0).getAsLong(), false);
+        block.setRead(true);
+        block.setWrite(true);
+        block.setExecute(false);
+        block.setVolatile(true);
+        return block;
+    }
+
+    /**
+     * ENE's calls across pages, as `ECPageCalls` read them: the stubs and the
+     * routine they return through named, each table row a thunk of its target.
+     */
+    private int pageCalls(JsonObject calls, long windowStart, long windowSize, long firstBank,
+                          Map<Integer, AddressSpace> bankSpaces, Map<Long, Integer> stubs) throws Exception {
+        String register = String.format("XDATA 0x%04X", calls.get("register").getAsInt());
+        String base = String.format("XDATA 0x%04X", calls.get("base").getAsInt());
+        for (JsonElement each : calls.getAsJsonArray("stubs")) {
+            JsonObject stub = each.getAsJsonObject();
+            long at = stub.get("at").getAsLong(), tail = stub.get("returns_to").getAsLong();
+            int page = stub.get("page").getAsInt();
+            stubs.put(at, page);
+            function(code.getAddress(at), "BankCall_Page" + page, String.format(
+                "Selects flash page %d (the image's 0x%X) in the code window and jumps to DPTR there: %s takes the page "
+                + "%s holds, changed by a constant. It pushes the page selected before and the address of BankReturn, so "
+                + "the target's RET goes there.", page, page * windowSize, register, base));
+            if (currentProgram.getMemory().contains(code.getAddress(tail))) {
+                function(code.getAddress(tail), "BankReturn", "Selects the caller's flash page again (" + register
+                    + ") and returns to it: where the target of a call across pages returns.");
+            }
+        }
+        int thunks = 0;
+        for (JsonElement each : calls.getAsJsonArray("rows")) {
+            JsonObject row = each.getAsJsonObject();
+            long target = row.get("target").getAsLong();
+            // A page of the first four stands at its own address.
+            Address to = target < firstBank ? code.getAddress(target)
+                : bankSpaces.get((int) ((target - firstBank) / windowSize)).getAddress(windowStart + (target - firstBank) % windowSize);
+            Function callee = ensureFunction(to);
+            Function thunk = ensureFunction(code.getAddress(row.get("at").getAsLong()));
+            // The reader checked the bytes: a row that makes no thunk is a fault of this pass.
+            if (callee == null || thunk == null) {
+                throw new IllegalStateException(String.format("no thunk at 0x%X of 0x%X", row.get("at").getAsLong(), target));
+            }
+            thunk.setThunkedFunction(callee);
+            thunks++;
+        }
+        return thunks;
+    }
+
+    /**
+     * The code of the common pages that goes straight into the window, whose
+     * page there is not known: `from` and `to` of each such flow.
+     */
+    static JsonArray windowCalls(Program program, long windowStart, long windowEnd) {
+        AddressSpace code = program.getAddressFactory().getAddressSpace("CODE");
+        JsonArray calls = new JsonArray();
+        for (Instruction each : program.getListing().getInstructions(true)) {
+            Address at = each.getAddress();
+            if (!at.getAddressSpace().equals(code) || at.getOffset() >= windowStart && at.getOffset() < windowEnd) continue;
+            for (Address to : each.getFlows()) {
+                if (!to.getAddressSpace().equals(code) || to.getOffset() < windowStart || to.getOffset() >= windowEnd) continue;
+                JsonObject call = new JsonObject();
+                call.addProperty("from", at.getOffset());
+                call.addProperty("to", to.getOffset());
+                calls.add(call);
+            }
+        }
+        return calls;
     }
 
     // ---------------------------------------------------------------------

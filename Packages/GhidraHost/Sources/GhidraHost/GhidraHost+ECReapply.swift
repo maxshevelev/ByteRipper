@@ -77,7 +77,7 @@ extension GhidraHost {
         input["layout"] = try JSONSerialization.jsonObject(with: try firmware.layout.json())
         // The names: the register labels and ISR plates the pass placed,
         // refreshed from the maps as they are now (`ApplyItEc.refreshNames`).
-        if let reference = configuration.ecReference {
+        if let reference = configuration.ecReference, firmware.family.takesITEMaps {
             input.merge(try Self.ecMapInput(reference: reference)) { _, new in new }
             if let chip = Self.ecModuleChip(state.module.name) { input["module_chip"] = chip }
             input["irq_handlers"] = firmware.layout.irqHandlers.map { ["number": $0.number, "target": $0.target] }

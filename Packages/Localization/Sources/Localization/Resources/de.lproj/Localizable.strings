@@ -368,6 +368,7 @@
 "Checksum written, in the Top Swap backup's table too." = "Prüfsumme geschrieben, auch in der Tabelle der Top-Swap-Sicherung.";
 "Checksum written." = "Prüfsumme geschrieben.";
 "Chip" = "Chip";
+"Chip series" = "Chip-Serie";
 "Chipset" = "Chipsatz";
 "Chipset Initialization" = "Chipsatz-Initialisierung";
 "Choose File…" = "Datei wählen…";

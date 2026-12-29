@@ -37,6 +37,9 @@ public struct ECChipFamily: Equatable, Sendable {
     /// The bytes the EC rewrites in its own flash once it runs, by offset,
     /// with the value the identity hash takes for them.
     public let rewrittenBytes: [Int: UInt8]
+    /// The values such a byte is known to hold: one with another value is not
+    /// taken for rewritten and stays in the identity. Nil: any value.
+    public var rewrittenValues: Set<UInt8>? = nil
     /// The address the flash executes at.
     public let flashBase: UInt64
     /// The data RAM where the family's images put it, and the register
@@ -50,7 +53,13 @@ public struct ECChipFamily: Equatable, Sendable {
     /// Where, in a read of the chip, the EC keeps what it writes at run time
     /// (settings, a log): a slice whose bytes past the image are only there
     /// is a chip read, and those bytes are not the image's.
-    public let runtimeAreaStart: Int
+    public internal(set) var runtimeAreaStart: Int
+    /// Where the image's last page ends, for a family that reads its pages
+    /// from the image: what follows is not the EC's code. Nil: not known.
+    public var slotEnd: Int? = nil
+    /// Whether `runtimeAreaStart` was read from the image's own code. Where
+    /// it was not, a read of the chip and a copy in a BIOS may differ.
+    public var runtimeAreaIsRead = false
     /// The first exception vector that is a hardware interrupt level.
     public let firstInterruptVector: Int
     /// The names of the vectors before it, by index (the Andes core's).
@@ -71,14 +80,40 @@ public struct ECChipFamily: Equatable, Sendable {
     /// space name -> the base its address 0 maps to. Empty for a core with
     /// one address space (NDS32).
     public var linearSpaces: [String: UInt64] = [:]
+    /// The hardware vectors past the reset vector where they stand elsewhere
+    /// than the core's own places (an 8051's 0x03…0x2B). Nil: the core's own.
+    public var interruptVectors: InterruptVectors? = nil
+    /// What must stand before the text at `versionOffset` for it to be the
+    /// image's name: not every image of the family has one there.
+    public var nameMark: NameMark? = nil
+    /// Whether the text at `versionOffset` names the firmware's project and
+    /// not its version, so several versions carry the same one.
+    public var textNamesProject = false
+    /// Register blocks beside `registers`.
+    public var furtherRegisters: [Range<UInt64>] = []
+
+    /// Vectors at `base + index * stride`: a place that holds no `LJMP` is
+    /// no vector.
+    public struct InterruptVectors: Equatable, Sendable {
+        public let base: Int
+        public let stride: Int
+        public let count: Int
+    }
+
+    public struct NameMark: Equatable, Sendable {
+        public let offset: Int
+        public let bytes: [UInt8]
+        public let leastLength: Int
+    }
 
     public enum Architecture: String, Codable, Sendable {
         case nds32
         case i8051
     }
 
-    /// An 8051's code banking: the CODE addresses below `window` are common
-    /// and always mapped; `window` shows one bank at a time, bank n being
+    /// An 8051's code banking: the CODE addresses outside `window` are common
+    /// and always mapped, and so the image's bytes below `firstBank` stand at
+    /// their own addresses; `window` shows one bank at a time, bank n being
     /// the image's bytes from `firstBank + n * window.count`.
     ///
     /// So a banked address is written as its offset in the image — what
@@ -87,6 +122,18 @@ public struct ECChipFamily: Equatable, Sendable {
     public struct CodeBanking: Equatable, Sendable {
         public let window: Range<UInt64>
         public let firstBank: UInt64
+        /// How the code selects a page, where it does through XDATA; nil for
+        /// a core that does through its port pins (ITE's P1.0 and P1.1).
+        public var pages: Pages? = nil
+
+        /// `register` selects the page the window shows, page p being the
+        /// image's bytes from `p * window.count`; `base` holds the page
+        /// `basePage`, which the stubs count from.
+        public struct Pages: Equatable, Sendable {
+            public let register: Int
+            public let base: Int
+            public let basePage: Int
+        }
 
         /// The banks an image of `size` bytes holds.
         public func bankCount(imageSize: Int) -> Int {
@@ -194,18 +241,80 @@ public struct ECChipFamily: Equatable, Sendable {
         banking: CodeBanking(window: 0x8000..<0x10000, firstBank: 0x8000),
         linearSpaces: ["EXTMEM": 0xF00000, "INTMEM": 0xE00000, "SFR": 0xE10000, "BITS": 0xE20000])
 
-    public static let all: [ECChipFamily] = [.iteNDS32, .ite8051]
+    /// ENE's 8051 controllers (TOOL_CONTRACTS §18 W13): the series `904x`
+    /// (KB9542), `905x` and `9800`, read from eight firmwares of Dell, Acer
+    /// and MSI laptops. No document of these parts is at hand, so every value
+    /// here is what the code of all eight shows.
+    ///
+    /// CODE is common but for one 16 KB window, which shows a flash page:
+    /// 0x0000–0x3FFF, selected by XDATA 0x1001, or 0x4000–0x7FFF, by 0x1003.
+    /// The window, the pages the image has and where its run-time area
+    /// starts are read from the image (`read`). `banking`, `slotEnd` and
+    /// `runtimeAreaStart` must come from the bytes: a family found by its id
+    /// alone has the values here, which are not every image's.
+    public static let ene8051 = ECChipFamily(
+        id: "ene-8051",
+        title: "ENE (8051)",
+        language: "8051:BE:16:default",
+        architecture: .i8051,
+        resetOpcode: 0x02,
+        // The build record: two bytes the firmware writes, 00 00, a byte,
+        // the build's date in BCD and the part's series (`ECBuildRecord`).
+        signatureOffset: 0x0F82,
+        signature: [0x00, 0x00, nil, 0x20, nil, nil, nil],
+        textSignatureOffset: 0,
+        textSignature: [],
+        hostUpdateSize: nil,
+        versionOffset: 0x4006,
+        versionLength: 8,
+        rewrittenBytes: [0x0F80: 0xFF, 0x0F81: 0xFF],
+        // AA AA is what a Dell image's code writes; an Acer image's tells FF FF,
+        // 00 00 and anything else apart at reset.
+        rewrittenValues: [0xFF, 0xAA, 0x00],
+        flashBase: 0,
+        ram: 0xF0E800..<0xF0FC00,
+        registers: 0xF00000..<0xF03000,
+        flashAddressRegisters: 0xF01028..<0xF0102B,
+        runtimeAreaStart: 0x40000,
+        firstInterruptVector: 0,
+        exceptionVectors: [:],
+        // No interrupt controller is known: only an NDS32 image is read for one.
+        ivctRegister: 0,
+        ivctBias: 0,
+        banking: CodeBanking(window: 0x0000..<0x4000, firstBank: 0x10000,
+                             pages: .init(register: 0x1001, base: 0x1005, basePage: 2)),
+        linearSpaces: ["EXTMEM": 0xF00000, "INTMEM": 0xE00000, "SFR": 0xE10000, "BITS": 0xE20000],
+        interruptVectors: InterruptVectors(base: 0x8003, stride: 8, count: 32),
+        nameMark: NameMark(offset: 0x4003, bytes: [0x41, 0x00], leastLength: 4),
+        textNamesProject: true,
+        // Used like registers a few times; an ENE KB3930 has its own there.
+        furtherRegisters: [0xF0FC00..<0xF10000])
+
+    /// Whether ITE's register and interrupt maps are this family's.
+    public var takesITEMaps: Bool { id.hasPrefix("ite-") }
+
+    public static let all: [ECChipFamily] = [.iteNDS32, .ite8051, .ene8051]
 
     /// The family whose signature the bytes carry, and whose first word is
     /// the reset vector's `j`.
     public static func family(of data: Data) -> ECChipFamily? {
-        all.first { $0.matches(data) }
+        all.lazy.compactMap { $0.read(data) }.first
+    }
+
+    /// This family as `data` shows it, nil when the bytes are not of it: for
+    /// one whose pages the code selects, with the window, the last page and
+    /// the run-time area the image's own code gives.
+    func read(_ data: Data) -> ECChipFamily? {
+        guard matches(data) else { return nil }
+        return banking?.pages == nil ? self : ECPageCalls.family(self, of: data)
     }
 
     public func matches(_ data: Data) -> Bool {
         let start = data.startIndex
-        guard data.count > 0, data[start] == resetOpcode else { return false }
-        return signatureForm(of: data) != nil
+        // An ENE image may open with an `SJMP` over a few words of its maker's.
+        guard data.count > 0, data[start] == resetOpcode || banking?.pages != nil && data[start] == 0x80 else { return false }
+        guard signatureForm(of: data) != nil else { return false }
+        return banking?.pages == nil || ECBuildRecord(data) != nil
     }
 
     /// Which form of the signature the bytes carry: the bytes at
@@ -216,7 +325,7 @@ public struct ECChipFamily: Equatable, Sendable {
            signature.enumerated().allSatisfy({ $0.element == nil || data[start + signatureOffset + $0.offset] == $0.element }) {
             return 1
         }
-        if data.count >= textSignatureOffset + textSignature.count,
+        if !textSignature.isEmpty, data.count >= textSignatureOffset + textSignature.count,
            data[(start + textSignatureOffset)..<(start + textSignatureOffset + textSignature.count)].elementsEqual(textSignature) {
             return 2
         }
@@ -227,14 +336,24 @@ public struct ECChipFamily: Equatable, Sendable {
     /// byte that is not.
     public func version(of data: Data) -> String? {
         let offset = signatureForm(of: data) == 2 ? textSignatureOffset : versionOffset
+        let text = printable(data, at: offset)
+        if let mark = nameMark {
+            let at = data.startIndex + mark.offset
+            guard data.count >= mark.offset + mark.bytes.count, data[at..<(at + mark.bytes.count)].elementsEqual(mark.bytes),
+                  text.count >= mark.leastLength else { return nil }
+        }
+        return text.isEmpty ? nil : text
+    }
+
+    private func printable(_ data: Data, at offset: Int) -> String {
         let start = data.startIndex + offset
-        guard data.count >= offset + 1 else { return nil }
+        guard data.count >= offset + 1 else { return "" }
         var text = ""
         for at in start..<min(data.endIndex, start + versionLength) {
             let byte = data[at]
             guard (0x20..<0x7F).contains(byte) else { break }
             text.append(Character(UnicodeScalar(byte)))
         }
-        return text.isEmpty ? nil : text
+        return text
     }
 }

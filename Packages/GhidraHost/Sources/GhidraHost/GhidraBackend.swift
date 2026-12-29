@@ -307,7 +307,7 @@ extension GhidraHost: GhidraBackend {
         let state = try await create(module: image, name: name, source: .init(document: document, node: node),
                                      patience: makingPatience)
         let module = Self.moduleDigest(of: image)
-        let hello = Self.merging(try await read(module, "/v1/hello"), Self.ecCreated(state))
+        let hello = Self.merging(Self.merging(try await read(module, "/v1/hello"), Self.ecCreated(state)), Self.ecRewritten(image))
         guard let origin else { return hello }
         let catalog = await recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
         return Self.merging(hello, ["catalog": catalog ?? NSNull()])

@@ -43,6 +43,66 @@ final class ECImageTests: XCTestCase {
         XCTAssertTrue(region.children.allSatisfy { $0.kind != .ecImage || $0.isFixed })
     }
 
+    /// The bytes that tell an ENE image, with one call into page 4: its last
+    /// page ends at 0x14000 (`ECImageTests.ENEFirmwareTests` holds the rule).
+    private static func ene(name: String = "ABC12") -> [UInt8] {
+        var image = [UInt8](repeating: 0xFF, count: 0x14000)
+        func put(_ bytes: [UInt8], at: Int) { image.replaceSubrange(at..<(at + bytes.count), with: bytes) }
+        put([0x02, 0x0E, 0xE2], at: 0)
+        put([0, 0, 0x06, 0x20, 0x18, 0x02, 0x09] + Array("904x".utf8) + [0, 0, 0], at: 0x0F82)
+        put([0x1E, 0x18, 0x00, 0x41, 0x00, 0x0C] + Array(name.utf8) + [0, 0, 0], at: 0x4000)
+        put([0xC0, 0x82, 0xC0, 0x83, 0x90, 0x10, 0x01, 0xE0, 0xD0, 0x83, 0xD0, 0x82, 0xC0, 0xE0, 0x74, 0xA9, 0xC0, 0xE0,
+             0x74, 0xFD, 0xC0, 0xE0, 0xC0, 0x82, 0xC0, 0x83, 0x90, 0x10, 0x05, 0xE0, 0x24, 0x02, 0x90, 0x10, 0x01, 0xF0, 0x22],
+            at: 0x5026)
+        put([0x90, 0x00, 0x10, 0x01, 0x26], at: 0x5205)
+        for number in 0..<32 { put([0x02, 0x90, UInt8(number)], at: 0x8003 + 8 * number) }
+        put([0x22], at: 0x10010)
+        return image
+    }
+
+    /// An ENE image is found at a 4 KiB boundary of a block and ends no later
+    /// than its last page: what stands after it is another row.
+    func testAnENEImageIsARowOfItsOwn() {
+        let other = [UInt8](repeating: 0x01, count: 0x100)
+        for start in [0, 0x4000] {
+            let region = ecRegion(Self.block(0x20000, [(start, Self.ene()), (start + 0x14000, other)]))
+            let image = region.children.first { $0.kind == .ecImage }
+            XCTAssertEqual(image?.name, "ENE ABC12")
+            XCTAssertEqual(image?.range.lowerBound, 0x1000 + UInt64(start))
+            XCTAssertLessThanOrEqual(image?.range.upperBound ?? .max, 0x1000 + UInt64(start) + 0x14000)
+            XCTAssertEqual(region.children.filter { $0.kind == .ecImage }.count, 1)
+            XCTAssertFalse(region.children.last?.isErased ?? true, "the other bytes stay a row with data")
+        }
+        // Longer than the family's limit, by its records: no image, and no row
+        // over bytes nobody read.
+        var long = Self.ene()
+        long.replaceSubrange(0x6000..<0x6011, with: [0x75, 0xF0, 0x80, 0xA4, 0xFF, 0xE4, 0x2F, 0xFF, 0xE5, 0xF0, 0x34, 0x00,
+                                                     0xFE, 0xE4, 0x34, 0x04, 0xFD])
+        XCTAssertFalse(ecRegion(Self.block(0x20000, [(0, long)])).children.contains { $0.name.hasPrefix("ENE") })
+        // One byte short of the four signs is no image.
+        var spoilt = Self.ene()
+        spoilt[0x0F85] = 0x19
+        XCTAssertFalse(ecRegion(Self.block(0x20000, [(0, spoilt)])).children.contains { $0.name.hasPrefix("ENE") })
+    }
+
+    /// A file made of places that look like an ENE image and are none costs a
+    /// bounded number of whole reads: after `refusalLimit` no more are tried.
+    func testLookAlikesAreTriedABoundedNumberOfTimes() {
+        // At each 4 KiB: the reset, the record and the vectors, and no stub.
+        var page = [UInt8](repeating: 0x5A, count: 0x1000)
+        page[0] = 0x02
+        page.replaceSubrange(0x0F82..<0x0F89, with: [0, 0, 0x06, 0x20, 0x18, 0x02, 0x09])
+        for number in 0..<32 { page[3 + 8 * number] = 0x02 }
+        func block(_ pages: Int) -> [UInt8] {
+            // Apart, or a look-alike would find the image's stub in its own 64 KB.
+            Array(repeatElement(page, count: pages).joined()) + [UInt8](repeating: 0x5A, count: 0x20000) + Self.ene()
+        }
+        // The last eight have no page of vectors behind them, and are not read whole.
+        let few = ecRegion(block(ECImage.refusalLimit + 7)), many = ecRegion(block(ECImage.refusalLimit + 8))
+        XCTAssertTrue(few.children.contains { $0.name == "ENE ABC12" })
+        XCTAssertFalse(many.children.contains { $0.name == "ENE ABC12" })
+    }
+
     /// A copy is as long as what it copies: what follows it — a log — stays
     /// padding with data in it.
     func testACopyIsAsLongAsItsOriginal() {

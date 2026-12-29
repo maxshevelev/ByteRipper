@@ -205,6 +205,22 @@ final class LibraryIdentityTests: XCTestCase {
         XCTAssertEqual(LibraryIndex.languageGroup("x86:LE:64:default"), "x86:64")
     }
 
+    /// The same bytes in another maker's image of the same core address other
+    /// registers: a routine of ITE's chips is no entry there (§18 W13).
+    func testAnITERoutineIsForeignToAnotherMakersImage() {
+        hold(body(1), as: "ite")
+        hold(body(2), as: "keil")
+        index.entries["ite"]?.kind = "ite"
+        index.entries["keil"]?.kind = "toolchain"
+        let groups = [index.entries["ite"]!.source.module: "8051:16", index.entries["keil"]!.source.module: "8051:16"]
+        XCTAssertEqual(index.foreign(to: "8051:16", groups: groups, ecFamily: "ene-8051"), ["ite"])
+        XCTAssertEqual(index.foreign(to: "8051:16", groups: groups, ecFamily: "ite-8051"), [])
+        XCTAssertEqual(index.foreign(to: "8051:16", groups: groups), [], "an older export names no family")
+        XCTAssertEqual(index.foreign(to: nil, groups: [:], ecFamily: "ene-8051"), ["ite"])
+        XCTAssertTrue(LibraryIndex.takes(kind: "toolchain", ecFamily: "ene-8051"))
+        XCTAssertFalse(LibraryIndex.takes(kind: "ite", ecFamily: "ene-8051"))
+    }
+
     func testCalleesWithoutPlacesAreComparedAsAList() {
         let leaf = hold(body(1)), caller = hold(body(2))
         calls[caller] = .listed([leaf])

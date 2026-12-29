@@ -594,6 +594,8 @@ the function is refused until the review takes the entry's text (`take_text`) or
 older build earlier text stays in the project and is not announced. A further copy of a routine
 keeps its own name and is stored as a link. A `candidate` is not linked
 automatically: the publish answers that the entry exists.
+An entry of kind `ite` is never linked, offered or taken as a candidate in an EC module of another
+maker's chip: the address in its body is another register there (§18 W13).
 
 ### 7.5 What an offer is
 
@@ -2114,6 +2116,71 @@ created again; one written on or published keeps its block, and letting it go fo
 block differ from image to image and are not asked. Where
 the UEFI tree shows an EC image of a family these tools know, `ghidra_create` takes it.
 
+**W13. An image of an ENE 8051 controller is a module of family `ene-8051`.** The rule is read from eight
+firmwares of Dell, Acer and MSI laptops, built from 2014 to 2023 for the series `904x`, `905x` and `9800`. No document of
+these parts is at hand.
+- **What tells the family** is the code, not a maker's header: `LJMP` or `SJMP` at 0; the build record
+  at 0x0F82 (`00 00`, a byte, the date in BCD, the series as four characters, which the images of 2014 leave empty); an
+  `LJMP` in at least half of the 32 vector places; and a stub that selects a flash page (below), all through one register.
+  An image that by its calls or its records would be longer than 0x40000 is not of it either (those seen end at 0x28000). An image that lacks one of these is not of this family, and is refused, as every unknown image is: other ENE parts exist.
+  The answer of `ghidra_create` gives the record's date and series (`build`), and names no part number: the image has none.
+- **Addresses are offsets in the image**, as for `ite-8051`. Page p is the image's 16 KB from 0x4000·p. Pages 0 to 3
+  stand in the program at their own addresses, page 4+n is the overlay `BANK<n>`. One of the first four is the window that shows any page:
+  0x0000–0x3FFF where the stubs write XDATA 0x1001, 0x4000–0x7FFF where they write 0x1003. The other three are common.
+  XDATA is at 0xF00000, IDATA at 0xE00000, SFR at 0xE10000, bit addresses at 0xE20000.
+- **A call across banks is a call.** A stub, found by its code, selects the page XDATA 0x1005 holds, plus or less a
+  constant. That XDATA 0x1005 holds 2 is inferred: with it nearly every target, in every image, stands right behind a return or
+  a jump. The stub is named `BankCall_Page<p>`; the routine it makes its target return through, which selects the caller's page again,
+  `BankReturn`. Each row `MOV DPTR,#target; AJMP stub` is a thunk of its target. A row whose target lies outside the
+  window, on a common page or past the module's end, or that leads through rows back to itself, is left as code and listed in `far_calls_not_read` of
+  `ghidra_create`'s answer; for one past the module's end `warnings` has `ec_image_incomplete`: the file may be cut short.
+- **Code that goes from the common pages straight into the window** (a call, a jump, a vector's among them) shows as going to the window's own page of the
+  first four, and which page is selected there is not known. The answer lists such places (`window_calls`); a review
+  proves the page before it relies on one. Both lists show the first 200, with their counts (`far_calls_not_read_count`, `window_calls_count`).
+- **The interrupts are the `LJMP`s at 0x8003 + 8·k, k = 0…31**, named `Isr_Vector<k>`: what raises one is not
+  known. (A related part's datasheet, the KB3930's, has a bit that moves the vectors to 0x8000.) A handler of several vectors
+  has the name of the first and lists the others in its plate. A place that holds no `LJMP`, or lies past the file's end, is listed
+  (`vectors_not_read`). The 8051's own places 0x0003–0x002B are no vectors here; the code at 0 is, or leads to, `ResetEntry`.
+- **The image is the pages its code calls**, and the page its records stand in (below) where that is a later one. The module
+  is the image from 0 to its records, or to its end where they are not known, cut after the last byte that is not FF and rounded up to 4; its
+  identity is the SHA-256 of that. What follows the image is not known to be the EC's: it is no part
+  of the module and stays with the file, `ghidra_create` says from where and how many bytes are written there (`after_image`), and in a BIOS dump the
+  image's row in the UEFI tree ends before it. 0x0F80 and 0x0F81 count as
+  FF where they hold FF, AA or 00: the firmware uses them as a flag (a Dell image's code writes AA AA, an Acer image's tests for FF FF
+  and 00 00 at reset). Any other value stays, for nothing shows that it is the flag. `ghidra_create` says what the file of the call held there (`rewritten`), also where the module
+  stands already; `ghidra_bytes` gives the module's FF FF, `read` the file's own.
+- **The records the firmware writes at run time are no part of the module where its code says where they stand**: a routine that
+  computes 0x80·n plus a base gives the base (0x27000 in the Dell images, 0x1F000 in the Acer ones), and from there to the image's
+  end the bytes are the run-time area. A file with a byte there that is not FF is a chip read; one with none may be either. A row
+  whose target lies in the area refuses the image: its code would be cut off. In an image without that routine the area is not
+  known, and `ghidra_create` says so (`warnings`: `ec_runtime_area_unknown`): a chip read and a BIOS copy of one
+  firmware may then be two modules.
+- **The registers have no names from the server.** The KB3930's blocks lie elsewhere,
+  and neither its names nor ITE's stand here, from `ghidra_create`, `ghidra_ec_reapply` or the registry. A register reads by
+  its address, as ghidra-ec E8 says. The volatile blocks are XDATA 0x0000–0x2FFF and 0xFC00–0xFFFF, ranges read from
+  the code's use (bits set, cleared and tested); XDATA 0xE800–0xFBFF is RAM. An access outside
+  them is no evidence of a register or of a bad pointer.
+- **The module's name at creation** is the name the image has at 0x4006 behind `41 00` at 0x4003 (`FDQ51`, `Z5WAH`, `GH51G`), or
+  `ENE-<series>` where it has none, or `EC` where the series is empty too, and the identity's first eight digits. That name is the firmware's project, the
+  same in every version seen, so it is no version: for the catalogue (§20) the module has none. A name a
+  review gives stays, whatever is created or reapplied afterwards.
+- **The library kind of this family is `toolchain` alone.** `ite` is neither offered nor linked, at creation, by
+  `ghidra_library` or by `ghidra_library_apply`: a short body of the two families can be the same bytes, and the address in it
+  another register. A function only ENE images share stays the module's own, for `ene` is no function kind yet.
+- **The UEFI tree shows such an image**, on any 4 KiB boundary of a block it looks for an ITE image in, and in a file of its own; the shared walk
+  (§20) finds it: the walk's version is 2. In a block where 16 places looked like one and were none, no more are tried.
+
+Everything else of an 8051 module (Keil's switches and inline operands, the six records, the
+shared types `I8051`) is the same for both families.
+
+**W14. On an 8051 no routine is taken for one that never returns.** Ghidra's analyzer guesses it from
+the code after a routine's calls, and clears that code everywhere. A Keil C51 helper is followed by an
+operand or a table, so the guess fell on the compiler's own routines (a read through a generic pointer, 71
+calls in one image) and took the callers' code and the rows of calls across pages with it. The import of an
+8051 image, ITE's and ENE's, does not run that analyzer. A review marks a routine that does not return by its signature.
+A project made before stays as it is:
+a function wrongly marked there stays marked until a review clears it by the signature.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far
@@ -2433,8 +2500,8 @@ the document's bytes as read. A create with neither records no source.
 
 - **The composition** (CATALOG "Composition"). For a document the server holds, the server
   walks it once. For one open in the app, the app sends `dump_modules` with `dump_sha256` on
-  the first create from that dump: the identities of every PE32/TE and EC image in it, as
-  the shared walk (`UEFICatalogWalk`) finds them, and `walk`, the walk's version. A composition
+  the first create from that dump: the composition as the shared walk (`UEFICatalogWalk`) gives it,
+  every PE32/TE image's identity and not an EC image's, which the walk finds but leaves out (CATALOG C5), and `walk`, the walk's version. A composition
   is kept per dump and walk version. A later one for the same dump and walk version that
   differs is not taken: the create goes on, the composition kept is the first, and the
   answer's `catalog` carries the note `bad_composition`. Compositions are compared only at one

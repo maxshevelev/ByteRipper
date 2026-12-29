@@ -356,7 +356,7 @@ public enum GhidraTools {
         var properties: [String: JSONValue] = ["module": moduleProperty]
         if byImage {
             properties["image_base64"] = AgentSchema.string(
-                "Or the module's PE32/TE image — or an ITE EC firmware image, made a module of kind EC — base64, for a module that has no project yet.")
+                "Or the module's PE32/TE image — or an ITE or ENE EC firmware image, made a module of kind EC — base64, for a module that has no project yet.")
             properties["name"] = AgentSchema.string("With `image_base64`: what to call the module, e.g. \"CpuPei\".")
         }
         return AgentTool(
@@ -1947,7 +1947,7 @@ public enum GhidraTools {
                   + "that address (its # replaced: lines), a plate or a register's comment while it is word for word "
                   + "one the pass wrote; a label, plate or comment a review changed is kept and listed in `kept` (registers_renamed, registers_added, "
                   + "register_notes_refreshed, isr_plates_refreshed count the rest); "
-                  + "on an 8051 module (ite-8051) only reads every Keil switch: the table after each call of "
+                  + "on an 8051 module (ite-8051, ene-8051) only reads every Keil switch: the table after each call of "
                   + "?C?CCASE/?C?ICASE made data, its targets decoded and the call a switch in its function "
                   + "(keil_case_* in the answer); "
                   + "where gp has one value, moves the references the analysis made to the bare displacement of a "
