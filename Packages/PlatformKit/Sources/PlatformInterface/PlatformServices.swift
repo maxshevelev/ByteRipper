@@ -96,7 +96,8 @@ public protocol PlatformServices {
     static func inflate(_ data: Data) throws -> Data
 
     /// An answer taken line by line while it comes, and not once it is whole;
-    /// empty lines may be left out. Ending the reading ends the request.
+    /// empty lines may be left out. Ending the reading ends the request. No
+    /// redirect is followed (`NoRedirects`).
     static func lines(of request: URLRequest, in session: URLSession) async throws
         -> (lines: AsyncThrowingStream<String, any Error>, response: URLResponse)
 

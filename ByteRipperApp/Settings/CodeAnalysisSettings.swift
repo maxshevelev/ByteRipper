@@ -61,6 +61,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let addressLabel = NSTextField(labelWithString: L("Server:"))
         addressField.placeholderString = "http://100.64.0.7:8765"
         ControlHelp.describe(addressField, L("The analysis server's address, as http://host:port"))
+        addressField.delegate = self
         let tokenLabel = NSTextField(labelWithString: L("Token:"))
         ControlHelp.describe(tokenField, L("The token made for this Mac in the server's console"))
         let keptMark = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
@@ -289,8 +290,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     /// Reads the choice and the connection into the tab.
     func refresh() {
         guard isViewLoaded else { return }
-        tokenField.isHidden = location.hasToken
-        keptToken.isHidden = !location.hasToken
+        showToken()
         readinessCheckbox.state = CodeReadinessDisplay.showsReadiness ? .on : .off
         newMarksCheckbox.state = CodeRevisionSeen.tracksNewMarks ? .on : .off
         statusLabel.stringValue = Self.statusText(of: location.state)
@@ -302,6 +302,22 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         }
         checkReviewAgents()
     }
+
+    /// The kept token where the field above names the server it is for;
+    /// another server's has to be entered.
+    private func showToken() {
+        let kept = location.hasToken(for: addressField.stringValue)
+        tokenField.isHidden = kept
+        keptToken.isHidden = !kept
+    }
+
+    /// Types an address or a token, and a click on Connect, for a test.
+    func typeAddressForTesting(_ text: String) {
+        addressField.stringValue = text
+        showToken()
+    }
+    func typeTokenForTesting(_ text: String) { tokenField.stringValue = text }
+    func connectForTesting() { connectButton.performClick(nil) }
 
     /// One line on where the analyses are read from now.
     static func statusText(of state: CodeAnalysisLocation.State) -> String {
@@ -368,7 +384,8 @@ final class CodeAnalysisSettingsViewController: NSViewController {
 
     @objc private func connect() {
         do {
-            try location.connect(server: addressField.stringValue, token: tokenField.stringValue)
+            // What was typed while another address stood there is not for this one.
+            try location.connect(server: addressField.stringValue, token: tokenField.isHidden ? nil : tokenField.stringValue)
             tokenField.stringValue = ""
         } catch {
             return say(error)
@@ -385,4 +402,8 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         if case .unexpected(let reason) = failure { return reason }
         return failure.description
     }
+}
+
+extension CodeAnalysisSettingsViewController: NSTextFieldDelegate {
+    func controlTextDidChange(_ notification: Notification) { showToken() }
 }

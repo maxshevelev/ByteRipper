@@ -1909,6 +1909,8 @@
 "The token lacks the %1$@ right." = "Dem Token fehlt das Recht %1$@.";
 "%1$@ What this Mac has read is shown." = "%1$@ Gezeigt wird, was dieser Mac bereits gelesen hat.";
 "The token lacks the rights %1$@." = "Dem Token fehlen die Rechte %1$@.";
+"The token on this Mac was given for another address. Enter the token for this server." = "Das Token auf diesem Mac wurde für eine andere Adresse ausgestellt. Geben Sie das Token dieses Servers ein.";
+"The server redirects to another address, and the token is not sent there. Enter the server's own address." = "Der Server leitet auf eine andere Adresse weiter, und dorthin wird das Token nicht gesendet. Geben Sie die eigene Adresse des Servers ein.";
 "The server's address is not of the form http://host:port." = "Die Adresse des Servers hat nicht die Form http://host:port.";
 "The server does not accept the token." = "Der Server nimmt das Token nicht an.";
 "The server does not answer: %1$@" = "Der Server antwortet nicht: %1$@";

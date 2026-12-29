@@ -115,16 +115,20 @@ public enum CASCommand {
     /// The served store's client. The token is the file named, or the one
     /// `BYTERIPPER_SERVER_TOKEN_FILE` names, or the server's default
     /// (`…/ByteRipper/Server/token`) when it exists — the place a laptop keeps
-    /// the token it was given, too.
-    static func remote(_ server: String, tokenFile: String?) throws -> RemoteStore {
+    /// the token it was given, too. That one goes to the address it was given
+    /// for alone; a file that was named goes where the caller says.
+    static func remote(_ server: String, tokenFile: String?, kept: URL? = nil) throws -> RemoteStore {
         guard let url = URL(string: server), let scheme = url.scheme,
               ["http", "https"].contains(scheme), url.host != nil else {
             throw Usage(description: "--server takes http://<host>:<port>, not \(server)")
         }
-        let file = tokenFile.map { URL(fileURLWithPath: $0) }
-            ?? ProcessInfo.processInfo.environment["BYTERIPPER_SERVER_TOKEN_FILE"].map { URL(fileURLWithPath: $0) }
-            ?? CodeAnalysisPaths.defaultRoot.deletingLastPathComponent()
-                .appendingPathComponent("Server/token")
+        let named = (tokenFile ?? ProcessInfo.processInfo.environment["BYTERIPPER_SERVER_TOKEN_FILE"]).map { URL(fileURLWithPath: $0) }
+        let kept = KeptServerToken(file: kept ?? CodeAnalysisPaths.defaultRoot.deletingLastPathComponent()
+            .appendingPathComponent("Server/token"))
+        let file = named ?? kept.file
+        if named == nil, FileManager.default.fileExists(atPath: file.path), let address = try kept.address(), !kept.isFor(url) {
+            throw CodeAnalysisError.io("the token kept on this machine is for \(address), not for \(server): name another with --token-file")
+        }
         var token: String?
         if FileManager.default.fileExists(atPath: file.path) {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else {

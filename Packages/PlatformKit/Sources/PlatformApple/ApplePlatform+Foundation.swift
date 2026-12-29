@@ -13,7 +13,7 @@ extension ApplePlatform {
 
     public static func lines(of request: URLRequest, in session: URLSession) async throws
         -> (lines: AsyncThrowingStream<String, any Error>, response: URLResponse) {
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects.shared)
         let lines = AsyncThrowingStream<String, any Error> { continuation in
             let reading = Task {
                 do {

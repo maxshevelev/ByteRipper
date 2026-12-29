@@ -122,7 +122,7 @@ final class CodeAgentTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CodeAgentTests-\(UUID().uuidString)")
         let location = CodeAnalysisLocation(localRoot: folder, mirrorsRoot: folder,
                                             tokenFile: folder.appendingPathComponent("token"))
-        try location.writeToken("secret")
+        try KeptServerToken(file: location.tokenFile).write("secret", for: XCTUnwrap(URL(string: "http://127.0.0.1:\(port)")))
         CurrentGhidraBackend.location = location
         AppDefaults.store.set("http://127.0.0.1:\(port)", forKey: "CodeAnalysisServer")
         defer {

@@ -65,6 +65,15 @@ permissions, and a user has those of the access level given to them (§8).
 - A published revision names the login of the token's account
   (`TOOL_CONTRACTS.md` P17). A token given to another account changes no
   revision published before.
+- On the client's side a token belongs to the server's address it was entered
+  for: scheme, host and port, kept beside it in `token-address`
+  (`KeptServerToken`). The app, and `byteripper-cas` with that file, send it to
+  no other address; a changed address asks for its own token. One an earlier
+  build kept takes the address it was used with when the app next starts; until
+  then `byteripper-cas` sends it where the caller says, as it does a token file
+  the caller names.
+- No request that carries a token follows a redirect (`NoRedirects`): the person
+  is told that the server redirects, and enters the server's own address.
 
 ## 4. Sign-in
 

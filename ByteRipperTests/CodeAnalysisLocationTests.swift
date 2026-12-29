@@ -293,6 +293,64 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertNotNil(store.objectSource)
     }
 
+    /// The kept token is not sent to another address, neither by Connect nor
+    /// after the address was changed behind the app's back; the tab asks for
+    /// the other server's.
+    func testTheTokenGoesToItsOwnServerAlone() async throws {
+        final class Asked: HTTPAuthorizer, @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            var total: Int { lock.withLock { count } }
+            func principal(for request: HTTPRequest) throws -> HTTPPrincipal {
+                lock.withLock { count += 1 }
+                throw HTTPError(.unauthorized, "no such token")
+            }
+        }
+        let asked = Asked()
+        let other = HTTPServer(configuration: .init(port: 0, authorizer: asked), router: service.routes())
+        let elsewhere = "http://127.0.0.1:\(try await other.start())"
+        defer { other.stop() }
+        try location.connect(server: address, token: "secret")
+        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+
+        let tab = CodeAnalysisSettingsViewController()
+        tab.location = location
+        tab.loadViewIfNeeded()
+        XCTAssertTrue(tab.showsKeptToken)
+        tab.typeAddressForTesting(elsewhere)
+        XCTAssertFalse(tab.showsKeptToken)
+        tab.typeTokenForTesting("the other's")
+        tab.typeAddressForTesting(address + "/")
+        XCTAssertTrue(tab.showsKeptToken)
+        tab.connectForTesting()
+        XCTAssertEqual(try location.readToken(), "secret", "what was typed for the other server is not kept for this one")
+        tab.typeAddressForTesting(address)
+        tab.connectForTesting()
+        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+
+        XCTAssertThrowsError(try location.connect(server: elsewhere, token: ""))
+        XCTAssertEqual(location.serverAddress, address, "a refusal changes nothing")
+        XCTAssertEqual(location.state, .connected(store: try served.identity()))
+
+        AppDefaults.store.set(elsewhere, forKey: "CodeAnalysisServer")
+        location.apply()
+        XCTAssertNil(location.server)
+        guard case .refused = location.state else { return XCTFail("\(location.state)") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(asked.total, 0)
+        try location.connect(server: elsewhere, token: "its own")
+        try await wait("the other server") { asked.total > 0 }
+    }
+
+    /// A token an earlier build kept, without an address: the app goes on.
+    func testAnEarlierBuildsTokenStaysConnected() async throws {
+        try location.connect(server: address, token: "secret")
+        try FileManager.default.removeItem(at: KeptServerToken(file: location.tokenFile).addressFile)
+        location.apply()
+        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        XCTAssertTrue(location.hasToken(for: address))
+    }
+
     /// A token the server refuses is not a server out of reach: the line says
     /// the token is refused, and the analyses already read stay readable
     /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4).

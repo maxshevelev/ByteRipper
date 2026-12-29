@@ -105,6 +105,11 @@ private final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sen
         completionHandler(.allow)
     }
 
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         rest.append(data)
         while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {

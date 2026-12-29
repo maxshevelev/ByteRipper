@@ -351,6 +351,8 @@ python3 scripts/cas_cli.py --store http://100.64.0.7:8765 list
 - `--store http://host:port` works for every script; `byteripper-cas` takes it
   as `--server <url>`. The client's token is `--token-file`, or the file
   `BYTERIPPER_SERVER_TOKEN_FILE` names, or `…/ByteRipper/Server/token`.
+  That last one goes only to the server's address it was entered for in the
+  app; for another server, name a file.
 - The server's own tokens live in its database, `server.db` (0600, hashes
   only). A token made in the console belongs to an account, and its rights are
   cut to what the account may (`Design/SERVER_ACCOUNTS.md`). Each carries rights: `cas.read` on every one, `cas.write`

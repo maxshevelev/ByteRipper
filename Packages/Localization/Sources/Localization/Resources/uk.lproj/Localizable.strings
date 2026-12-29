@@ -1909,6 +1909,8 @@
 "The token lacks the %1$@ right." = "Токен не надає права %1$@.";
 "%1$@ What this Mac has read is shown." = "%1$@ Показано дані, які цей Mac уже прочитав.";
 "The token lacks the rights %1$@." = "Токен не надає прав %1$@.";
+"The token on this Mac was given for another address. Enter the token for this server." = "Токен на цьому Mac видано для іншої адреси. Введіть токен цього сервера.";
+"The server redirects to another address, and the token is not sent there. Enter the server's own address." = "Сервер переспрямовує запити на іншу адресу, а туди токен не передається. Введіть власну адресу сервера.";
 "The server's address is not of the form http://host:port." = "Адреса сервера повинна мати вигляд http://host:port.";
 "The server does not accept the token." = "Сервер не приймає токен.";
 "The server does not answer: %1$@" = "Сервер не відповідає: %1$@";

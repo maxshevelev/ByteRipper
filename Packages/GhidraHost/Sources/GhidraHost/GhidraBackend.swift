@@ -628,7 +628,8 @@ public struct GhidraRemote: GhidraBackend {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let failure = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let message = failure?["error"] as? String ?? HTTPURLResponse.localizedString(forStatusCode: status)
+            let message = failure?["error"] as? String ?? ServerRedirect.message(status)
+                ?? HTTPURLResponse.localizedString(forStatusCode: status)
             throw GhidraHostError(.refused, message, status: status, rights: failure?["rights"] as? [String] ?? [],
                                   code: failure?["code"] as? String)
         }

@@ -166,12 +166,8 @@ public struct RemoteStore: Sendable {
     private func answered(_ request: URLRequest) throws -> (Data, URLResponse) {
         let box = BlockingResult<(Data, URLResponse)>()
         let semaphore = DispatchSemaphore(value: 0)
-        session.dataTask(with: request) { data, response, error in
-            box.value = Result {
-                if let error { throw unreachable(error) }
-                guard let data, let response else { throw Failure.unexpected("not an HTTP answer") }
-                return (data, response)
-            }
+        NoRedirects.task(for: request, in: session) { answer in
+            box.value = answer.mapError { unreachable($0) }
             semaphore.signal()
         }.resume()
         semaphore.wait()
@@ -455,11 +451,19 @@ public struct RemoteStore: Sendable {
         }
         guard (200..<300).contains(http.statusCode) else {
             let failure = try? JSONDecoder().decode(ServedStoreProtocol.Failure.self, from: data)
-            let message = failure?.error
+            let message = failure?.error ?? ServerRedirect.message(http.statusCode)
                 ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
             throw Failure.refused(status: http.statusCode, message: message, rights: failure?.rights ?? [])
         }
         return data
+    }
+}
+
+/// An answer that sends the caller on to another address. It is not followed
+/// (`NoRedirects`): the token is for the address the person gave.
+public enum ServerRedirect {
+    public static func message(_ status: Int) -> String? {
+        (300..<400).contains(status) ? "the server redirects to another address, and the token is not sent there" : nil
     }
 }
 
@@ -483,10 +487,11 @@ public enum ServerPatience {
         return TimeInterval(seconds) * .random(in: 1...1.25)
     }
 
+    /// No redirect is followed.
     public static func data(for request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
         var tried = 1
         while true {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await NoRedirects.data(for: request, in: session)
             guard let pause = pause(asked: response, tried: tried) else { return (data, response) }
             try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
             tried += 1

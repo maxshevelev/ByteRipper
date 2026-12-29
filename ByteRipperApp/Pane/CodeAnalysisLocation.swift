@@ -25,6 +25,8 @@ final class CodeAnalysisLocation {
     let localRoot: URL
     let mirrorsRoot: URL
     let tokenFile: URL
+    /// The token there, with the server's address it is for.
+    private var kept: KeptServerToken { KeptServerToken(file: tokenFile) }
 
     init(localRoot: URL = CodeAnalysisPaths.defaultRoot,
          mirrorsRoot: URL = CodeAnalysisPaths.mirrorsRoot,
@@ -111,9 +113,10 @@ final class CodeAnalysisLocation {
         }
     }
 
-    /// The server this Mac connects to and its token; nil without either.
+    /// The server this Mac connects to and its token; nil without either, and
+    /// where the token was given for another server.
     var server: (url: URL, token: String)? {
-        guard let url = Self.serverURL(serverAddress), let token = try? readToken(), !token.isEmpty else { return nil }
+        guard let url = Self.serverURL(serverAddress), kept.isFor(url), let token = try? readToken(), !token.isEmpty else { return nil }
         return (url, token)
     }
 
@@ -163,12 +166,15 @@ final class CodeAnalysisLocation {
         remote = nil
         mirror = nil
         let lastStore = AppDefaults.store.string(forKey: Self.storeKey)
+        // A token an earlier build kept has no address yet: it has been used
+        // with this one.
+        if let url = Self.serverURL(serverAddress) { try? kept.adopt(url) }
         let server = self.server
         timesApplied += 1
         restoreAccess(for: server)
         guard let server else {
             UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
-            state = .local
+            state = hasToken && Self.serverURL(serverAddress) != nil ? .refused(reason: Self.tokenIsForAnother) : .local
             return
         }
         let remote = RemoteStore(base: server.url, token: server.token)
@@ -282,13 +288,20 @@ final class CodeAnalysisLocation {
         following = Task { [weak self] in await self?.follow(mirror) }
     }
 
-    /// Connects to `server` with `token`, or with the one already kept.
+    /// Connects to `server` with `token`, or with the one already kept for it.
     func connect(server: String, token: String?) throws {
-        guard Self.serverURL(server) != nil else {
+        guard let url = Self.serverURL(server) else {
             throw RemoteStore.Failure.unexpected(L("The server's address is not of the form http://host:port."))
         }
-        if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try writeToken(token) }
+        if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            do { try kept.write(token, for: url) } catch {
+                // The earlier token may be gone by now.
+                apply()
+                throw error
+            }
+        }
         guard hasToken else { throw RemoteStore.Failure.unexpected(L("Enter the server's token.")) }
+        guard kept.isFor(url) else { throw RemoteStore.Failure.unexpected(Self.tokenIsForAnother) }
         AppDefaults.store.set(server.trimmingCharacters(in: .whitespaces), forKey: Self.serverKey)
         apply()
     }
@@ -333,7 +346,7 @@ final class CodeAnalysisLocation {
     /// refuses is not a server out of reach, and a 403 names the right the
     /// token lacks (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
     nonisolated static func state(for error: Error) -> State {
-        if case .refused(let status, _, _)? = error as? RemoteStore.Failure, status == 401 || status == 403 {
+        if case .refused(let status, _, _)? = error as? RemoteStore.Failure, [401, 403].contains(status) || (300..<400).contains(status) {
             return .refused(reason: describe(error))
         }
         return .unreachable(reason: describe(error))
@@ -387,6 +400,8 @@ final class CodeAnalysisLocation {
             return L("The token lacks the %1$@ right.", rights[0])
         case .refused(status: 403, _, let rights) where rights.count > 1:
             return L("The token lacks the rights %1$@.", rights.joined(separator: ", "))
+        case .refused(status: 300..<400, _, _):
+            return L("The server redirects to another address, and the token is not sent there. Enter the server's own address.")
         case .refused(_, let message, _):
             return message
         case .unreachable(let reason):
@@ -410,34 +425,26 @@ final class CodeAnalysisLocation {
         return url
     }
 
+    private static var tokenIsForAnother: String {
+        L("The token on this Mac was given for another address. Enter the token for this server.")
+    }
+
+    /// Whether the token this Mac keeps is for the server of this address;
+    /// for text that is no address yet, whether there is a token.
+    func hasToken(for address: String) -> Bool {
+        hasToken && (Self.serverURL(address).map(kept.isFor) ?? true)
+    }
+
     /// Whether this Mac keeps a token.
     var hasToken: Bool { (try? readToken())?.isEmpty == false }
 
     /// Deletes the token and leaves the server: what was read from it stays,
     /// and so does its address.
     func removeToken() throws {
-        if FileManager.default.fileExists(atPath: tokenFile.path) {
-            try FileManager.default.removeItem(at: tokenFile)
-        }
-        apply()
+        // Also when a file stays: the app keeps no token its folder has lost.
+        defer { apply() }
+        try kept.remove()
     }
 
-    func readToken() throws -> String? {
-        guard FileManager.default.fileExists(atPath: tokenFile.path) else { return nil }
-        return try String(contentsOf: tokenFile, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Written 0600 in a folder only this user may enter.
-    func writeToken(_ token: String) throws {
-        let folder = tokenFile.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        if !FileManager.default.fileExists(atPath: tokenFile.path) {
-            FileManager.default.createFile(atPath: tokenFile.path, contents: nil,
-                                           attributes: [.posixPermissions: 0o600])
-        }
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
-        try Data((token.trimmingCharacters(in: .whitespacesAndNewlines) + "\n").utf8).write(to: tokenFile)
-    }
+    func readToken() throws -> String? { try kept.read() }
 }

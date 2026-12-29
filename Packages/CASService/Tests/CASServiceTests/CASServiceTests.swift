@@ -61,6 +61,66 @@ final class CASServiceTests: XCTestCase {
         }
     }
 
+    /// A call given up ends, whether before it was sent or while the server
+    /// thinks, and the next one is answered.
+    func testACallThatIsGivenUpEnds() async throws {
+        let digest = try await remote.putObject(Data("an object".utf8))
+        let now = try await remote.changes(since: 0, epoch: "", wait: 0)
+        let remote = self.remote!
+        for pause in [UInt64(0), 100_000_000] {
+            let call = Task {
+                if pause == 0 { while !Task.isCancelled { await Task.yield() } }
+                return try await remote.changes(since: now.seq, epoch: now.epoch, wait: 20)
+            }
+            try await Task.sleep(nanoseconds: pause)
+            let start = Date()
+            call.cancel()
+            do { _ = try await call.value; XCTFail("answered") } catch {}
+            XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        }
+        let object = try await remote.object(digest)
+        XCTAssertEqual(object, Data("an object".utf8))
+    }
+
+    /// A server that redirects gets the token, and where it points gets
+    /// nothing: not by a call, nor by a blocking one, nor by the heartbeat.
+    func testARedirectIsNotFollowed() async throws {
+        final class Asked: @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            func add() { lock.withLock { count += 1 } }
+            var total: Int { lock.withLock { count } }
+        }
+        let there = Asked(), here = Asked()
+        func server(_ asked: Asked, _ answer: @escaping @Sendable (HTTPRequest) -> HTTPResponse) -> HTTPServer {
+            var router = HTTPRouter()
+            router.add("GET", "/*path", access: .open) { asked.add(); return answer($0) }
+            return HTTPServer(configuration: .init(port: 0, token: "token"), router: router)
+        }
+        let other = server(there) { _ in HTTPResponse(.ok, headers: [:], body: Data("{}".utf8)) }
+        let target = try await other.start()
+        defer { other.stop() }
+        for status in [301, 302, 303, 307, 308] {
+            let moved = server(here) { request in
+                HTTPResponse(HTTPStatus(status, "Moved"), headers: ["location": "http://127.0.0.1:\(target)\(request.path)"], body: Data())
+            }
+            defer { moved.stop() }
+            let client = RemoteStore(base: URL(string: "http://127.0.0.1:\(try await moved.start())")!, token: "token")
+            let digest = SHA256Digest(data: Data("an object".utf8)), before = here.total
+            func refused(_ call: () async throws -> Void, line: UInt = #line) async {
+                do { try await call(); XCTFail("\(status) was followed", line: line) } catch {
+                    XCTAssertEqual(error as? RemoteStore.Failure,
+                                   .refused(status: status, message: ServerRedirect.message(status)!, rights: []), line: line)
+                }
+            }
+            await refused { _ = try await client.object(digest) }
+            await refused { _ = try await Task.detached { try client.objectBlocking(digest) }.value }
+            await refused { try await client.listenToHeartbeat {} }
+            XCTAssertEqual(here.total, before + 3)
+        }
+        XCTAssertEqual(there.total, 0)
+    }
+
     private func artifact(_ functions: Int) -> Data {
         let functions = (0..<functions).map { index in
             ["entry": String(format: "0x%X", index), "name": "FUN_\(index)",
