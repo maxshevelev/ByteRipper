@@ -49,6 +49,9 @@ services:
     healthcheck: { disable: true }
     user: "10001:10001"
     read_only: true
+    # Nothing is kept here. The image names /data a volume, and without a mount
+    # of its own each new `front` would leave an empty one behind.
+    tmpfs: ["/data:ro,size=4k"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 300
