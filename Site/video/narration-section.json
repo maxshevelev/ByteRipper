@@ -1,0 +1,300 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 3,
+     "pause": 0.5,
+     "text": "Драйверы и логотип лежат в BIOS в сжатом виде",
+     "say": "Драйверы и логотип лежат в биосе в сжатом виде. Чтобы их заменить, секцию нужно сначала распаковать.",
+     "fix": [
+      [
+       "(?<![+а-яё])секцию",
+       "с+екцию"
+      ]
+     ]
+    },
+    {
+     "at": 7.4,
+     "hold": 13.5,
+     "pause": 0.5,
+     "text": "Boot Guard: профиль 0, секция не защищена",
+     "say": "Перед правкой проверим защиту. Профиль бут-гард здесь нулевой, а секция лежит вне защищённых диапазонов. Её можно менять."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 5,
+     "pause": 0.5,
+     "text": "Слева дамп платы, BIOS 1.17. Справа BIOS 1.18",
+     "say": "Начнём с драйвера. Слева дамп платы с биосом один-семнадцать. Справа биос один-восемнадцать для той же платы."
+    },
+    {
+     "at": 9,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "NvmExpressDxe: 65 694 и 69 790 байт",
+     "say": "Драйвер накопителей энвээмйе в новой версии больше на четыре килобайта. Перенесём только его.",
+     "fix": [
+      [
+       "\\+?э\\+?н\\+?в\\+?э\\+?э\\+?м\\+?й\\+?е\\+?",
+       "энвээмй+е"
+      ]
+     ]
+    },
+    {
+     "at": 17,
+     "hold": 26.6,
+     "pause": 0.5,
+     "text": "Ctrl+A, Ctrl+C в распакованном модуле",
+     "say": "Откроем распакованный модуль из новой версии и скопируем его целиком. Затем откроем тот же модуль в дампе платы."
+    },
+    {
+     "at": 35.4,
+     "hold": 41.6,
+     "pause": 0.5,
+     "text": "Правка ▸ Вставить со сдвигом…",
+     "say": "Новый модуль длиннее, поэтому выберем «Вставить со сдвигом»."
+    },
+    {
+     "at": 44.4,
+     "hold": 50.6,
+     "pause": 0.5,
+     "text": "Изменён: запись в исходный файл",
+     "say": "Нажмём кнопку «Изменён». Программа сама увеличит том внутри секции, снова сожмёт её и пересчитает контрольные суммы."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "Сжатая секция выросла на 331 байт",
+     "say": "После сжатия секция выросла всего на триста тридцать один байт. Эти байты взяты из свободного места в конце тома."
+    },
+    {
+     "at": 11,
+     "hold": 13,
+     "pause": 0.5,
+     "text": "Запас свободного места есть не всегда",
+     "say": "Здесь запас большой: больше полутора мегабайт. Так бывает не всегда. Поэтому перед заменой посмотрите, сколько в томе свободного места."
+    },
+    {
+     "at": 19.2,
+     "hold": 21,
+     "pause": 0.5,
+     "text": "Не помещается: программа откажется от записи, дамп не изменится",
+     "say": "Если новые данные не помещаются, программа попробует сжать их сильнее. Если и этого мало, она откажется от записи и оставит дамп без изменений."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "Правка ▸ Отменить: один шаг",
+     "say": "Вся запись отменяется одним шагом."
+    },
+    {
+     "at": 8.8,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "Файл ▸ Сохранить как…",
+     "say": "Результат сохраните в новый файл. А исходный дамп оставьте, чтобы к нему можно было вернуться."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "Логотип, который ноутбук показывает при включении",
+     "say": "Так же заменяют и картинки. Найдём логотип, который ноутбук показывает при включении. Программа выводит саму картинку."
+    },
+    {
+     "at": 12,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "Новая картинка: тот же формат и размер",
+     "say": "Подготовим свою. У неё тот же формат и тот же размер."
+    },
+    {
+     "at": 17.2,
+     "hold": 30.6,
+     "pause": 0.5,
+     "text": "Ctrl+A, Ctrl+C, затем Ctrl+V в распакованном узле",
+     "say": "Скопируем её целиком, откроем распакованный узел и вставим новую картинку поверх старой."
+    },
+    {
+     "at": 32.2,
+     "hold": 39.4,
+     "pause": 0.5,
+     "text": "Изменён: запись в исходный файл",
+     "say": "И снова нажмём кнопку «Изменён». Секция сжата заново, а защищённые диапазоны остались нетронутыми."
+    },
+    {
+     "at": 43.8,
+     "hold": 48.6,
+     "pause": 0.5,
+     "text": "В том же узле новый логотип",
+     "say": "В том же узле теперь новый логотип. В этом биосе есть логотипы и для других разрешений экрана, их заменяют так же."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Распаковывает секцию, заменяет драйвер или картинку и записывает результат обратно в дамп. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 3,
+     "pause": 0.5,
+     "text": "The drivers and the logo are stored compressed in the BIOS",
+     "say": "The drivers and the logo are stored compressed in the bios. To replace one, the section has to be unpacked first."
+    },
+    {
+     "at": 7.4,
+     "hold": 13.5,
+     "pause": 0.5,
+     "text": "Boot Guard: profile 0, the section is not protected",
+     "say": "Before editing, check the protection. The Boot Guard profile here is zero, and the section is outside the protected ranges. It can be changed."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 5,
+     "pause": 0.5,
+     "text": "Left: the board's dump, BIOS 1.17. Right: BIOS 1.18",
+     "say": "Start with a driver. On the left is the board's dump with bios one seventeen, on the right, bios one eighteen for the same board."
+    },
+    {
+     "at": 9,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "NvmExpressDxe: 65,694 and 69,790 bytes",
+     "say": "In the new version, the N V M e drive driver is four kilobytes larger. Move only that one."
+    },
+    {
+     "at": 17,
+     "hold": 26.6,
+     "pause": 0.5,
+     "text": "Ctrl+A, Ctrl+C in the decompressed module",
+     "say": "Open the decompressed module from the new version and copy all of it. Then open the same module in the board's dump."
+    },
+    {
+     "at": 35.4,
+     "hold": 41.6,
+     "pause": 0.5,
+     "text": "Edit ▸ Paste Insert…",
+     "say": "The new module is longer, so choose Paste Insert."
+    },
+    {
+     "at": 44.4,
+     "hold": 50.6,
+     "pause": 0.5,
+     "text": "Modified: write back to the source file",
+     "say": "Click the Modified button. The program enlarges the volume inside the section, compresses the section again and recomputes the checksums."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "The compressed section grew by 331 bytes",
+     "say": "After compression, the section is only three hundred and thirty-one bytes larger. They come from the free space at the end of the volume."
+    },
+    {
+     "at": 11,
+     "hold": 13,
+     "pause": 0.5,
+     "text": "There is not always enough free space",
+     "say": "There is plenty here: more than one and a half megabytes. That is not always so. Before a replacement, check how much free space the volume has."
+    },
+    {
+     "at": 19.2,
+     "hold": 21,
+     "pause": 0.5,
+     "text": "If it does not fit, the program refuses to write and the dump is unchanged",
+     "say": "If the new data does not fit, the program tries stronger compression. If that is not enough, it refuses to write and leaves the dump unchanged."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 7,
+     "pause": 0.5,
+     "text": "Edit ▸ Undo: one step",
+     "say": "The whole write is undone in one step."
+    },
+    {
+     "at": 8.8,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "File ▸ Save As…",
+     "say": "Save the result to a new file. Keep the original dump, so that you can go back to it."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "The logo the laptop shows at power-on",
+     "say": "Pictures are replaced the same way. Find the logo the laptop shows at power on. The program displays the picture itself."
+    },
+    {
+     "at": 12,
+     "hold": 14,
+     "pause": 0.5,
+     "text": "The new picture: the same format and size",
+     "say": "Prepare your own. It has the same format and the same size."
+    },
+    {
+     "at": 17.2,
+     "hold": 30.6,
+     "pause": 0.5,
+     "text": "Ctrl+A, Ctrl+C, then Ctrl+V in the decompressed node",
+     "say": "Copy all of it, open the decompressed node and paste the new picture over the old one."
+    },
+    {
+     "at": 32.2,
+     "hold": 39.4,
+     "pause": 0.5,
+     "text": "Modified: write back to the source file",
+     "say": "Click the Modified button again. The section is recompressed, and the protected ranges stay untouched."
+    },
+    {
+     "at": 43.8,
+     "hold": 48.6,
+     "pause": 0.5,
+     "text": "The same node holds the new logo",
+     "say": "The same node now holds the new logo. This bios has logos for other screen resolutions too, and they are replaced the same way."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "ByteRipper.",
+    "pause": 0
+   },
+   {
+    "say": "It unpacks a section, replaces a driver or a picture and writes the result back to the dump. For Windows, mac O S and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}

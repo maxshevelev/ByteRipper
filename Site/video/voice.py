@@ -5,6 +5,7 @@
 # KOKORO_VOICE (am_echo); Whisper heard more slips in it, so it is not the default. Whisper large-v3 hears each take back, and a take that drops
 # or invents words, or loses the last one, is made again, up to 5 times, keeping the closest. A line's `fix` is a list
 # of [regex, replacement] applied to the Russian stressed text (RUAccent reads «все» as «всё» where it is the plural).
+# A Russian line's `speed` sets its pace (0.8 when absent): less is slower, for a line that comes out hurried.
 # Each kept take is trimmed, fades in over 25 ms after 0.12 s of silence and ends with a margin of silence. No breath
 # before it: the user found a synthetic one unnatural in both languages (2026-12-25).
 #   python voice.py narration-FILM.json LANG REF.wav|- "REF TEXT" OUT/
@@ -38,7 +39,7 @@ if lang == "ru":
         text = acc.process_all(l["say"])
         for a, b in l.get("fix", []): text = re.sub(a, b, text)
         return text
-    say = lambda text: infer_process(ra, rt, text, model, vocoder, cross_fade_duration=0.15, nfe_step=48, speed=0.8)[:2]
+    say = lambda text: infer_process(ra, rt, text, model, vocoder, cross_fade_duration=0.15, nfe_step=48, speed=l.get("speed", 0.8))[:2]
 elif os.environ.get("ENGINE") == "kokoro":
     from kokoro import KPipeline
     pipe, voice = KPipeline(lang_code="a", device="cuda"), os.environ.get("KOKORO_VOICE", "am_echo")

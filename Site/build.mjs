@@ -24,7 +24,7 @@ const T=[
 ['BIOS на двух чипах','Объединить два дампа, исправить образ и сохранить файл для каждого чипа.','BIOS on two chips','Join two dumps, edit the image and save a file for each chip.',['segments','2 мин 35 с','2 min 35 s']],
 ['Обновить, добавить или удалить микрокод','Таблица FIT и каталог микрокодов Intel.','Update, add or remove microcode','The FIT table and a catalogue of Intel microcodes.',['microcode','2 мин 53 с','2 min 53 s']],
 ['Умный поиск','Текст в любой кодировке, hex и GUID: в дампе и внутри сжатых модулей. История и общая библиотека шаблонов.','Smart search','Text in any encoding, hex and GUIDs, in the dump and inside compressed modules. History and a shared pattern library.',['search','3 мин 59 с','3 min 59 s']],
-['Изменить сжатую секцию','Распаковать, исправить и записать в исходный файл.','Edit a compressed section','Unpack it, change it and write it back to the dump.'],
+['Изменить запись в сжатой секции','Заменить драйвер или логотип внутри секции и записать результат в дамп.','Change an entry in a compressed section','Replace a driver or a logo inside it and write the result back to the dump.',['section','2 мин 12 с','2 min 12 s']],
 ['Журнал событий EC','Почему плата выключалась: записи контроллера в дампе, снятом с самого EC.','The EC event log','Why the board switched off: the controller’s own records, in a dump read from the EC itself.',['eclog','2 мин 18 с','2 min 18 s']],
 ['Разобрать дамп вместе с ИИ','Claude находит повреждение в дампе платы и восстанавливает BIOS, сохраняя её данные.','Work through a dump with AI','Claude finds the damage in a board’s dump and repairs the BIOS, keeping the board’s own data.',['agent','4 мин 17 с','4 min 17 s']]];
 const Q=[
