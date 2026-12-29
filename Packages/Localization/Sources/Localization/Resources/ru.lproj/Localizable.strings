@@ -2527,6 +2527,10 @@
 "The MFS file system is damaged: the configuration files cannot be read whole. Use a clean ME region of the same version." = "Файловая система MFS повреждена: файлы конфигурации не читаются целиком. Используйте чистый ME-регион той же версии.";
 "Intel's default settings (intel.cfg) are from another version of the ME. The likely cause is a BIOS or ME update." = "Настройки Intel по умолчанию (intel.cfg) взяты из другой версии ME. Вероятная причина – обновление BIOS или ME.";
 "The Intel column shows Intel's defaults." = "В колонке Intel показаны значения Intel по умолчанию.";
+"Parameter" = "Параметр";
+"OEM settings" = "настройки OEM";
+"working settings" = "рабочие настройки";
+"defaults" = "по умолчанию";
 "This dump has no readable OEM settings (fitc.cfg)." = "В этом дампе нет читаемых настроек OEM (fitc.cfg).";
 "encrypted" = "зашифровано";
 "The OEM settings (file 7, fitc.cfg) are no longer in the file system and cannot be rebuilt from the ME's working files. Cleaning would lose them. Rebuild the region in Flash Image Tool from a clean ME region of the same version." = "В файловой системе больше нет настроек OEM (файл 7, fitc.cfg), и восстановить их по рабочим файлам ME нельзя. При очистке они были бы потеряны. Пересоберите регион в Flash Image Tool на основе чистого ME-региона той же версии.";

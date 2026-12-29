@@ -144,14 +144,17 @@ extension NSAttributedString.Key {
 
     /// `nameWidth` is the name column's: a name longer than it wraps. Never
     /// more than half the list, so a list squeezed narrow still has room for
-    /// its values.
-    public init(fields: [Field], nameWidth: CGFloat = ToolPanelFont.detailLabelWidth) {
+    /// its values. `offersSelection` is only the pointer's: a list whose owner
+    /// takes the clicks shows no I-beam.
+    public init(fields: [Field], nameWidth: CGFloat = ToolPanelFont.detailLabelWidth,
+                offersSelection: Bool = true) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         rows = fields.map {
             ToolFieldRow(label: $0.label, value: $0.value, second: $0.second,
                          help: $0.help, nameWidth: nameWidth)
         }
+        rows.forEach { $0.offersSelection = offersSelection }
         rows.forEach(addSubview)
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -207,6 +210,8 @@ extension NSAttributedString.Key {
     /// What this row's `?` opens, where it has one, and the button itself.
     public let fieldHelp: FieldHelp?
     private let infoButton: NSButton?
+
+    var offersSelection = true
 
     /// The width the name is drawn in at the row's laid-out width: the column
     /// the list asked for, or half the row when the row is narrower than that.
@@ -413,6 +418,7 @@ extension NSAttributedString.Key {
     /// The I-beam over the row's text, and not over its `?`: a pointer on the
     /// button is a pointer on something to press, not on text to select.
     public override func resetCursorRects() {
+        guard offersSelection else { return addCursorRect(bounds, cursor: .arrow) }
         iBeamRects.forEach { addCursorRect($0, cursor: .iBeam) }
         linkRects.forEach { addCursorRect($0, cursor: .pointingHand) }
     }

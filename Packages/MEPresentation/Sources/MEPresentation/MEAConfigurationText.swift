@@ -29,7 +29,25 @@ extension MEAText {
         L("Intel", in: language)
     }
 
-    /// What the tab says above its rows in that case; the second sentence only
+    /// What each column holds, in a few words under its name.
+    public static func configurationFITCDetail(in language: AppLanguage) -> String {
+        L("OEM settings", in: language)
+    }
+
+    public static func configurationMFSDetail(in language: AppLanguage) -> String {
+        L("working settings", in: language)
+    }
+
+    public static func configurationIntelDetail(in language: AppLanguage) -> String {
+        L("defaults", in: language)
+    }
+
+    /// The heading over the settings' names.
+    public static func configurationParameter(in language: AppLanguage) -> String {
+        L("Parameter", in: language)
+    }
+
+    /// What the tab says above its rows where the OEM's settings are missing; the second sentence only
     /// where there is an Intel column to speak of.
     public static func configurationOEMMissing(hasIntelColumn: Bool, in language: AppLanguage) -> String {
         let missing = L("This dump has no readable OEM settings (fitc.cfg).", in: language)

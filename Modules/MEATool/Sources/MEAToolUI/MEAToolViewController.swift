@@ -129,6 +129,8 @@ import ToolModuleKit
     private let summaryScroll = ToolDetailScroll()
     /// The Configuration tab: the same rows, one block per configuration file.
     private let configurationScroll = ToolDetailScroll()
+    private weak var configurationHeader: MEAConfigurationHeader?
+    private weak var floatingConfigurationHeader: MEAConfigurationHeader?
     private let splitter = ALSplitView()
     private let noticeLabel = NSTextField(labelWithString: "")
     private let retryButton = NSButton(title: L("Try Again"), target: nil, action: nil)
@@ -254,6 +256,10 @@ import ToolModuleKit
         contentBox.addSubview(placeholder)
         contentBox.addSubview(summaryScroll)
         contentBox.addSubview(configurationScroll)
+        configurationScroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateFloatingConfigurationHeader),
+            name: NSView.boundsDidChangeNotification, object: configurationScroll.contentView)
         contentBox.addSubview(splitter)
         // The empty tab's own margins are breakable: a collapsed panel is not
         // 32 points wide, and a required pair there is one AppKit strikes out
@@ -570,6 +576,7 @@ import ToolModuleKit
         splitter.isHidden = !showTree
         summaryScroll.isHidden = !showSummary
         configurationScroll.isHidden = !showConfiguration
+        updateFloatingConfigurationHeader()
         if !showConfiguration { closeSettingHelp() }
         placeholder.isHidden = showSummary || showTree || showConfiguration
         // Nothing to copy and nothing to picture until the summary is up.
@@ -960,6 +967,7 @@ import ToolModuleKit
         closeSettingHelp()
         let stack = configurationScroll.content
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        floatingConfigurationHeader?.removeFromSuperview()
         configurationScroll.placeholder.isHidden = true
 
         let columns = configurationColumns
@@ -983,7 +991,7 @@ import ToolModuleKit
             reservingHelp: configurationBlocks.contains { block in
                 block.rows.contains { $0.help != nil }
             })
-        place(Self.configurationHeadingRow(columns, nameWidth: nameWidth), in: stack)
+        placeConfigurationHeader(columns, nameWidth: nameWidth, in: stack)
         for (index, block) in configurationBlocks.enumerated() {
             // The first block sits right under the column names, which is a
             // nearer relation than the next block is to the one before it.
@@ -1073,11 +1081,18 @@ import ToolModuleKit
         /// carries one, the file system's where it is the only one there is.
         func first(_ row: MEAConfigurationRow) -> String? { fitc ? row.fitc : row.mfs }
 
-        /// What the first value column is called.
-        var firstName: String {
-            guard fitc else { return MEAText.configurationMFS(in: Localization.appLanguage) }
-            return isOEMMissing ? MEAText.configurationIntel(in: Localization.appLanguage)
-                                : MEAText.configurationFITC(in: Localization.appLanguage)
+        /// What the value columns are called, and what each holds.
+        var names: [MEAConfigurationHeader.Column] {
+            let language = Localization.appLanguage
+            let platform = MEAConfigurationHeader.Column(
+                name: MEAText.configurationMFS(in: language), detail: MEAText.configurationMFSDetail(in: language))
+            guard fitc else { return [platform] }
+            let build = isOEMMissing
+                ? MEAConfigurationHeader.Column(name: MEAText.configurationIntel(in: language),
+                                                detail: MEAText.configurationIntelDetail(in: language))
+                : MEAConfigurationHeader.Column(name: MEAText.configurationFITC(in: language),
+                                                detail: MEAText.configurationFITCDetail(in: language))
+            return mfs ? [build, platform] : [build]
         }
     }
 
@@ -1106,29 +1121,48 @@ import ToolModuleKit
         return heading
     }
 
-    /// The tab's column names, once at the top: the rows' own component with an
-    /// empty name, so the two names sit over the columns they name — the same
-    /// widths, by construction, and no second set of column arithmetic to keep
-    /// in step with the rows'.
-    private static func configurationHeadingRow(_ columns: ConfigurationColumns,
-                                                nameWidth: CGFloat) -> ToolFieldList {
-        return ToolFieldList(
-            fields: [.init(label: "",
-                           value: configurationHeading(columns.firstName),
-                           second: columns.compares
-                               ? configurationHeading(MEAText.configurationMFS(
-                                   in: Localization.appLanguage))
-                               : nil)],
-            nameWidth: nameWidth)
+    /// The tab's column names, in the list and once more over it for as long as
+    /// the ones in the list are scrolled out of sight.
+    private func placeConfigurationHeader(_ columns: ConfigurationColumns, nameWidth: CGFloat,
+                                          in stack: NSStackView) {
+        let parameter = MEAText.configurationParameter(in: Localization.appLanguage)
+        let header = MEAConfigurationHeader(parameter: parameter, columns: columns.names, nameWidth: nameWidth)
+        place(header, in: stack)
+
+        let floating = MEAConfigurationHeader(parameter: parameter, columns: columns.names, nameWidth: nameWidth,
+                                              inset: ToolDetailScroll.sideInset)
+        floating.scrollTarget = configurationScroll
+        floating.isHidden = true
+        contentBox.addSubview(floating, positioned: .above, relativeTo: configurationScroll)
+        let visible = configurationScroll.contentView
+        NSLayoutConstraint.activate([
+            floating.topAnchor.constraint(equalTo: visible.topAnchor),
+            floating.leadingAnchor.constraint(equalTo: visible.leadingAnchor),
+            floating.trailingAnchor.constraint(equalTo: visible.trailingAnchor),
+        ])
+        configurationHeader = header
+        floatingConfigurationHeader = floating
+        // Laid out anew: rebuilt, or as wide as the panel has become.
+        for view in [header, floating] {
+            view.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(updateFloatingConfigurationHeader),
+                name: NSView.frameDidChangeNotification, object: view)
+        }
     }
 
-    /// One column heading: the quiet weight a table's header carries, so it is
-    /// read as a name for the column rather than as a row of its own.
-    private static func configurationHeading(_ text: String) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [
-            .font: ToolPanelFont.body(weight: .semibold),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+    /// The floating names are up from where the list's own would leave the
+    /// place they stand in.
+    @objc private func updateFloatingConfigurationHeader() {
+        guard let header = configurationHeader, let floating = floatingConfigurationHeader else { return }
+        let visible = configurationScroll.contentView
+        let isInSight = visible.convert(header.bounds, from: header).minY
+            >= visible.bounds.minY + MEAConfigurationHeader.floatingTop
+        let hides = configurationScroll.isHidden || isInSight
+        if floating.isHidden != hides { floating.isHidden = hides }
+        // The scroller begins under the names that lie over it.
+        let covered = hides ? 0 : floating.frame.height
+        if configurationScroll.scrollerInsets.top != covered { configurationScroll.scrollerInsets.top = covered }
     }
 
     /// One value cell of a row. Where the two copies of a file disagree, the

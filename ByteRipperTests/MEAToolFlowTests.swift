@@ -609,6 +609,80 @@ final class MEAToolFlowTests: XCTestCase {
                        "a finished analysis is not still analyzing: \(landed)")
     }
 
+    /// The Configuration tab's column names stay in sight: the list's own, or
+    /// once those are scrolled away the same ones over the list, on the same
+    /// columns. Another tab takes them with it.
+    func testTheConfigurationColumnNamesStayInSight() throws {
+        let controller = MEAToolViewController()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = controller.view
+        window.orderFront(nil)
+        defer { window.close() }
+        let rows = (0 ..< 60).map {
+            MEAConfigurationRow(name: "Setting \($0)", identifier: "s\($0)", fitc: "No", mfs: "Yes")
+        }
+        controller.showConfiguration([.init(alias: "A", detail: "/a, 1 byte", rows: rows)])
+        let tabs = try XCTUnwrap(descendants(of: controller.view, NSSegmentedControl.self).first)
+        func show(tab: Int) {
+            tabs.selectedSegment = tab
+            tabs.sendAction(tabs.action, to: tabs.target)
+            window.layoutIfNeeded()
+        }
+        show(tab: 1)
+
+        let headers = descendants(of: controller.view, MEAConfigurationHeader.self)
+        let inList = try XCTUnwrap(headers.first { $0.enclosingScrollView != nil })
+        let floating = try XCTUnwrap(headers.first { $0.enclosingScrollView == nil })
+        let scroll = try XCTUnwrap(inList.enclosingScrollView)
+        XCTAssertEqual(headers.count, 2)
+        XCTAssertTrue(floating.isHidden)
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 400))
+        window.layoutIfNeeded()
+        XCTAssertFalse(floating.isHidden)
+        let clip = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
+        let frame = floating.convert(floating.bounds, to: nil)
+        XCTAssertEqual(frame.maxY, clip.maxY, accuracy: 0.5)
+        XCTAssertEqual(frame.width, clip.width, accuracy: 0.5)
+        XCTAssertEqual(scroll.scrollerInsets.top, frame.height, accuracy: 0.5)
+        let columns = try headers.map { header -> NSRect in
+            let row = try XCTUnwrap(descendants(of: header, ToolFieldRow.self).first)
+            return row.convert(row.bounds, to: nil)
+        }
+        XCTAssertEqual(columns[0].minX, columns[1].minX, accuracy: 0.5)
+        XCTAssertEqual(columns[0].width, columns[1].width, accuracy: 0.5)
+
+        show(tab: 2)
+        XCTAssertTrue(floating.isHidden)
+        show(tab: 1)
+        XCTAssertFalse(floating.isHidden)
+
+        // Narrow enough for the names' second lines to wrap.
+        let height = floating.frame.height
+        window.setContentSize(NSSize(width: 260, height: 300))
+        window.layoutIfNeeded()
+        XCTAssertFalse(floating.isHidden)
+        XCTAssertGreaterThan(floating.frame.height, height)
+        XCTAssertEqual(scroll.scrollerInsets.top, floating.frame.height, accuracy: 0.5)
+
+        // Another type size builds the list and its names anew.
+        let size = ToolPanelFont.size
+        defer { zoom(to: size) }
+        zoom(to: size + 4)
+        window.layoutIfNeeded()
+        let rebuilt = try XCTUnwrap(descendants(of: controller.view, MEAConfigurationHeader.self)
+            .first { $0.enclosingScrollView == nil })
+        XCTAssertFalse(rebuilt === floating)
+        XCTAssertFalse(rebuilt.isHidden)
+        XCTAssertEqual(scroll.scrollerInsets.top, rebuilt.frame.height, accuracy: 0.5)
+
+        scroll.contentView.scroll(to: .zero)
+        XCTAssertTrue(rebuilt.isHidden)
+        XCTAssertEqual(scroll.scrollerInsets.top, 0)
+    }
+
     /// A file that was read as ME firmware but gave no configuration — here an
     /// unidentified $FPT image, which no generation's map covers — says so on
     /// the Configuration tab, not "No ME firmware" beside a Summary full of it.

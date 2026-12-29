@@ -89,6 +89,9 @@ import Localization
         didSet { updateExpandButton() }
     }
 
+    /// Between the rows and the list's side edges.
+    public static let sideInset: CGFloat = 10
+
     /// What the rows on screen describe, so a refill can tell a different
     /// subject from the same one re-read. Nil while the placeholder is up.
     private var shownSubject: String?
@@ -181,8 +184,8 @@ import Localization
         // follow, so a panel later dragged narrower laid its rows out for the
         // width it used to have.
         let sideInsets = [
-            content.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 10),
-            content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -10),
+            content.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Self.sideInset),
+            content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -Self.sideInset),
         ]
         // One above `.defaultHigh`, not at it: a plain label's compression
         // resistance, and a list's label-column width, are `.defaultHigh`
