@@ -1911,6 +1911,7 @@
 "The token lacks the rights %1$@." = "Токен не надає прав %1$@.";
 "The token on this Mac was given for another address. Enter the token for this server." = "Токен на цьому Mac видано для іншої адреси. Введіть токен цього сервера.";
 "The server redirects to another address, and the token is not sent there. Enter the server's own address." = "Сервер переспрямовує запити на іншу адресу, а туди токен не передається. Введіть власну адресу сервера.";
+"Over http:// the token is sent only to a local network's address, to a Tailscale address (100.x.y.z) or to a short name such as bserver, not to a name with a dot. Enter the address with https://, the short name or the IP address, and the token again." = "Через http:// токен передається лише на адресу локальної мережі, на адресу Tailscale (100.x.y.z) або на коротке ім’я на кшталт bserver, але не на ім’я з крапкою. Укажіть адресу з https://, коротке ім’я або IP-адресу та знову введіть токен.";
 "The server's address is not of the form http://host:port." = "Адреса сервера повинна мати вигляд http://host:port.";
 "The server does not accept the token." = "Сервер не приймає токен.";
 "The server does not answer: %1$@" = "Сервер не відповідає: %1$@";

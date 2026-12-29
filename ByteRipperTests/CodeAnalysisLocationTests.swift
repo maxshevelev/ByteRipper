@@ -342,6 +342,27 @@ final class CodeAnalysisLocationTests: XCTestCase {
         try await wait("the other server") { asked.total > 0 }
     }
 
+    /// Neither Connect nor an address already in the settings sends the token
+    /// over plain http to a public name, and what was kept stays.
+    func testNoTokenGoesInTheClearToAPublicName() throws {
+        try location.connect(server: address, token: "secret")
+        for name in ["http://example.invalid:8780", "http://bserver.local"] {
+            XCTAssertThrowsError(try location.connect(server: name, token: "another")) {
+                guard case RemoteStore.Failure.unexpected(let words) = $0 else { return XCTFail("\($0)") }
+                XCTAssertTrue(words.contains("https://"), words)
+            }
+            XCTAssertEqual(try location.readToken(), "secret")
+            XCTAssertEqual(location.serverAddress, address)
+        }
+        try KeptServerToken(file: location.tokenFile).write("secret", for: XCTUnwrap(URL(string: "http://example.invalid")))
+        AppDefaults.store.set("http://example.invalid", forKey: "CodeAnalysisServer")
+        location.apply()
+        XCTAssertNil(location.server)
+        XCTAssertNil(location.remote)
+        guard case .refused(let reason) = location.state else { return XCTFail("\(location.state)") }
+        XCTAssertTrue(reason.contains("https://"), reason)
+    }
+
     /// A token an earlier build kept, without an address: the app goes on.
     func testAnEarlierBuildsTokenStaysConnected() async throws {
         try location.connect(server: address, token: "secret")

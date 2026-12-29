@@ -113,10 +113,11 @@ final class CodeAnalysisLocation {
         }
     }
 
-    /// The server this Mac connects to and its token; nil without either, and
-    /// where the token was given for another server.
+    /// The server this Mac connects to and its token; nil without either,
+    /// where the token was given for another server, and where it would travel
+    /// in the clear (`TokenTransport`).
     var server: (url: URL, token: String)? {
-        guard let url = Self.serverURL(serverAddress), kept.isFor(url), let token = try? readToken(), !token.isEmpty else { return nil }
+        guard let url = Self.serverURL(serverAddress), TokenTransport.allows(url), kept.isFor(url), let token = try? readToken(), !token.isEmpty else { return nil }
         return (url, token)
     }
 
@@ -174,7 +175,11 @@ final class CodeAnalysisLocation {
         restoreAccess(for: server)
         guard let server else {
             UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
-            state = hasToken && Self.serverURL(serverAddress) != nil ? .refused(reason: Self.tokenIsForAnother) : .local
+            if hasToken, let url = Self.serverURL(serverAddress) {
+                state = .refused(reason: TokenTransport.allows(url) ? Self.tokenIsForAnother : Self.tokenInTheClear)
+            } else {
+                state = .local
+            }
             return
         }
         let remote = RemoteStore(base: server.url, token: server.token)
@@ -293,6 +298,7 @@ final class CodeAnalysisLocation {
         guard let url = Self.serverURL(server) else {
             throw RemoteStore.Failure.unexpected(L("The server's address is not of the form http://host:port."))
         }
+        guard TokenTransport.allows(url) else { throw RemoteStore.Failure.unexpected(Self.tokenInTheClear) }
         if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             do { try kept.write(token, for: url) } catch {
                 // The earlier token may be gone by now.
@@ -423,6 +429,10 @@ final class CodeAnalysisLocation {
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty else { return nil }
         return url
+    }
+
+    private static var tokenInTheClear: String {
+        L("Over http:// the token is sent only to a local network's address, to a Tailscale address (100.x.y.z) or to a short name such as bserver, not to a name with a dot. Enter the address with https://, the short name or the IP address, and the token again.")
     }
 
     private static var tokenIsForAnother: String {

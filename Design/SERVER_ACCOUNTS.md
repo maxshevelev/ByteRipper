@@ -71,7 +71,15 @@ permissions, and a user has those of the access level given to them (§8).
   no other address; a changed address asks for its own token. One an earlier
   build kept takes the address it was used with when the app next starts; until
   then `byteripper-cas` sends it where the caller says, as it does a token file
-  the caller names.
+  the caller names, within the rule for plain http below.
+- Over plain http a token is sent only to this machine, a private address,
+  Tailscale's (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and a name without a dot;
+  any other address needs https (accepted on 2026-12-29). `TokenTransport`
+  decides it by the address as written, without a lookup, and refuses a spelling
+  that can be read as two addresses, and `.local` names. It is asked where the
+  app takes the token to send it, so an address already in the settings falls
+  under it, and by `byteripper-cas` for every token file, a named one too. The scripts of
+  `Scripts/agent-dist` do not ask it yet.
 - No request that carries a token follows a redirect (`NoRedirects`): the person
   is told that the server redirects, and enters the server's own address.
 

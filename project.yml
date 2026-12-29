@@ -399,14 +399,10 @@ targets:
         # The analysis server speaks plain HTTP: a tailnet encrypts it
         # (WireGuard), a LAN is the person's own. App Transport Security would
         # refuse it before a packet left the Mac, so plain HTTP is allowed to
-        # local names and addresses and to Tailscale's MagicDNS names — and to
-        # nothing else.
+        # local names and addresses and to nothing else: a name with a dot
+        # needs https (`TokenTransport`).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          NSExceptionDomains:
-            ts.net:
-              NSIncludesSubdomains: true
-              NSExceptionAllowsInsecureHTTPLoads: true
         # A ByteRipper project (`Design/WORKSPACE_PLAN.md`, "Projects"): a
         # package — a folder Finder shows and copies as one file — that the app
         # declares and owns, so a double-click on one opens it here.

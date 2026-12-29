@@ -63,7 +63,7 @@ Every address the server listens on, its own loopback included, requires a token
 
 On each Mac, in **Settings ▸ Code Analysis**:
 
-1. Enter the address as `http://host:port` — on the server itself, `http://localhost:8765` — and the token made for this Mac.
+1. Enter the address as `http://host:port` — on the server itself, `http://localhost:8765` — and the token made for this Mac. A name with a dot, such as `server.example.com`, needs `https://`. The token is kept for this address only: after the address is changed, enter a token again.
 2. Click **Connect**.
 
 While a token is kept, the tab shows **Kept on this Mac** in place of the token field. **Remove Token…** deletes the token and disconnects from the server; the address and the analyses already copied to this Mac stay. To replace a token, remove it and enter the new one.

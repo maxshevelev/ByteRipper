@@ -47,7 +47,7 @@ Jede Adresse, auf der der Server lauscht, verlangt ein Token, die Loopback-Adres
 
 Auf jedem Mac unter **Einstellungen ▸ Codeanalyse**:
 
-1. Die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das für diesen Mac erstellte Token eingeben.
+1. Die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das für diesen Mac erstellte Token eingeben. Ein Name mit Punkt, etwa `server.example.com`, erfordert `https://`. Das Token gilt nur für diese Adresse: Nach einer Änderung der Adresse ist es erneut einzugeben.
 2. Auf **Verbinden** klicken.
 
 Solange ein Token gespeichert ist, steht anstelle des Tokenfelds **Auf diesem Mac gespeichert**. **Token entfernen …** löscht das Token und trennt die Verbindung zum Server; die Adresse und die bereits auf diesen Mac kopierten Analysen bleiben erhalten. Um ein Token zu ersetzen, wird es entfernt und das neue eingegeben.
