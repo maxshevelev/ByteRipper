@@ -1,4 +1,4 @@
-@source-sha 7a2dc9b4bda6528291dc49ba87d44e25a2294bf8b137871d30bb372b105bf1d7
+@source-sha b342f161502f3e1d5bb804862cd393dcee1a2797d22f5f3a83f978d8d344226b
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines EC-Controllers gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
