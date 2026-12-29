@@ -1,7 +1,7 @@
 // On a phone or a tablet a film plays in full screen from its start, and a swipe down closes it. The front page's own animation (#v) stays where it is.
 {
   const iPhone = /iPhone|iPod/.test(navigator.userAgent), full = () => document.fullscreenElement ?? document.webkitFullscreenElement;
-  if (matchMedia("(hover: none) and (pointer: coarse)").matches) for (const id of ["fv", "av"]) {
+  if (document.documentElement.classList.contains("touch")) for (const id of ["fv", "av"]) {
     const v = document.getElementById(id); if (!v) continue;
     const dlg = v.closest("dialog"); let on = false, from = null;
     const shut = () => { on = false; v.style.touchAction = ""; if (dlg?.open) dlg.close(); else v.pause(); };

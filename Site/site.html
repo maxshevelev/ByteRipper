@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{lang}}"><head><meta charset="utf-8"><title>{{title}}</title>
+<html lang="{{lang}}"><head><meta charset="utf-8"><script>/* A phone or a tablet: a finger and no pointer. A Windows computer with a touch screen says the same of itself, so the system is asked too. */if(matchMedia("(hover: none) and (pointer: coarse)").matches&&!/Windows|CrOS/.test(navigator.userAgent))document.documentElement.classList.add("touch")</script><title>{{title}}</title>
 <meta name="description" content="{{description}}">
 {{links}}
 {{choose}}<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="{{up}}icon.png">
@@ -41,7 +41,7 @@ footer{border-top:1px solid var(--line);margin-top:80px;padding:30px 0 50px;colo
 @media(max-width:760px){header .n{display:none}.two,dl>div{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* Phones and tablets get no desktop builds. By the device, not the width: a narrow window on a computer keeps them. */
-.go .ph{display:none}@media(hover:none) and (pointer:coarse){.go .pc,nav a[href="#get"],a[href="#get"]{display:none!important}.go .ph{display:block}}
+.go .ph{display:none}.touch .go .pc,.touch nav a[href="#get"],.touch a[href="#get"]{display:none!important}.touch .go .ph{display:block}
 /* A film's own page */
 .tasks h3 a{font:inherit;color:inherit;margin:0;padding:0;text-decoration:underline;text-decoration-color:#ffffff59;text-underline-offset:5px}.tasks h3 a:hover{text-decoration-color:var(--hot)}
 .art{padding-top:clamp(36px,5vw,64px)}.art h1{font-size:clamp(34px,5vw,60px);max-width:17em}.art video{margin:36px 0 12px;background:var(--deep);box-shadow:0 0 0 1px var(--line)}.art section{padding:40px 0 0;max-width:44em}.art h2{font-size:clamp(23px,2.6vw,30px);line-height:1.2;letter-spacing:0}.art section p,.art aside p{margin:10px 0 0;color:var(--soft)}.art code{font:500 .92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
