@@ -28,6 +28,8 @@ enum OEMSettingsFile {
         /// Settings that could not be read, by path: they hold Intel's default,
         /// the three system ids zeros.
         var unread: [String] = []
+        /// Those of them that are not encrypted: lost, or damaged.
+        var lost: [String] = []
         /// Settings known to come out other than the OEM's on some boards.
         var uncertain: [String] = []
         /// AMT has been in use, and changes settings that only the OEM's file
@@ -110,8 +112,7 @@ enum OEMSettingsFile {
         guard let set = rows(oem, major: major), let before = rows(old, major: major),
               let after = rows(new, major: major) else { return nil }
         let values = values(set), defaults = Self.values(before)
-        let places = Set(after.map(\.key))
-        guard before.filter({ places.contains($0.key) }).count * 2 > before.count else { return nil }
+        guard isOneVariant(before, after) else { return nil }
         var isWhole = true
         let stream = stream(after, major: major) { row in
             guard let value = values[row.key] else { return unset(row) }
@@ -126,16 +127,24 @@ enum OEMSettingsFile {
                                                         major: major, isRunning: false))
     }
 
+    /// Whether most settings of one file 6 have a place in another: a Corporate
+    /// ME has far more of them than a Consumer one.
+    static func isOneVariant(_ before: [Row], _ after: [Row]) -> Bool {
+        let places = Set(after.map(\.key))
+        return before.filter { places.contains($0.key) }.count * 2 > before.count
+    }
+
     /// The file 7 a board of CSME 11 or 12 was built with, as far as its running
     /// files in `/home` tell. `old` is the file 6 of the volume, `new` the
-    /// firmware's own. Nil where the running files do not read, or one is gone:
+    /// firmware's own. Throws where the running files do not read, or one is gone:
     /// all 59 dumps at hand have every setting that is not encrypted.
     static func rebuilt(from files: [MFSLowLevelFile], old: [UInt8], new: [UInt8],
-                        major: Int, platform: Int) -> Written? {
-        guard major == 11 || major == 12,
-              let home = MFSHomeDecoder.homeDirectory(files: files, variant: "CSME", major: major,
+                        major: Int, platform: Int) throws -> Written {
+        guard major == 11 || major == 12 else { throw NotRebuilt.generation }
+        guard let home = MFSHomeDecoder.homeDirectory(files: files, variant: "CSME", major: major,
                                                       minor: 0, hotfix: 0, platform: platform),
-              let before = rows(old, major: major), let after = rows(new, major: major) else { return nil }
+              let before = rows(old, major: major), let after = rows(new, major: major)
+        else { throw NotRebuilt.unreadable }
         var running: [String: (isEncrypted: Bool, content: [UInt8]?)] = [:]
         let contents = Dictionary(files.map { ($0.index, $0) }) { first, _ in first }
         func walk(_ entries: [MFSHomeRecord], _ path: String) {
@@ -154,14 +163,19 @@ enum OEMSettingsFile {
         walk(home.entries, "home")
 
         let settings = before.filter { !$0.isFolder && $0.isOEM && !$0.isEncrypted }
-        guard !settings.isEmpty, settings.allSatisfy({ running[$0.key] != nil }) else { return nil }
+        guard !settings.isEmpty else { throw NotRebuilt.unreadable }
+        let gone = settings.map(\.key).filter { running[$0] == nil }
+        guard gone.isEmpty else { throw NotRebuilt.missing(gone) }
 
         let defaults = values(before)
-        var unread: [String] = [], uncertain: [String] = [], isAMTUsed = false
+        var unread: [String] = [], lost: [String] = [], uncertain: [String] = [], isAMTUsed = false
         let stream = stream(after, major: major) { row in
             guard let file = running[row.key] else {
                 // The old file 6 had it, so it was lost; otherwise it is new.
-                if defaults[row.key] != nil { unread.append(row.key) }
+                if defaults[row.key] != nil {
+                    unread.append(row.key)
+                    if !row.isEncrypted { lost.append(row.key) }
+                }
                 return unset(row)
             }
             if row.isEncrypted || file.isEncrypted {
@@ -180,6 +194,7 @@ enum OEMSettingsFile {
                   !content.isEmpty || row.value.isEmpty || spareProfiles.contains(row.key) || row.key == pins,
                   let value = merged(content, over: defaults[row.key], into: row, major: major, isRunning: true) else {
                 unread.append(row.key)
+                lost.append(row.key)
                 return row.value
             }
             return value
@@ -188,7 +203,26 @@ enum OEMSettingsFile {
             running[row.key].flatMap { $0.isEncrypted || state.contains(row.key) ? nil : $0.content }.map { (row, $0) }
         }
         let dropped = dropped(read, defaults: defaults, from: after, major: major, isRunning: true)
-        return stream.map { Written(stream: $0, dropped: dropped, unread: unread, uncertain: uncertain, isAMTUsed: isAMTUsed) }
+        guard let stream else { throw NotRebuilt.unreadable }
+        return Written(stream: stream, dropped: dropped, unread: unread, lost: lost, uncertain: uncertain, isAMTUsed: isAMTUsed)
+    }
+
+    /// Why the running files do not give a file 7.
+    enum NotRebuilt: Error, Equatable {
+        case generation, unreadable
+        /// By path.
+        case missing([String])
+    }
+
+    /// `file` with the values of `keys` that `other` holds. Both are written
+    /// for the file 6 `intel`.
+    static func replacing(_ keys: Set<String>, in file: [UInt8], from other: [UInt8], intel: [UInt8],
+                          major: Int) -> [UInt8]? {
+        guard let list = rows(intel, major: major), let own = rows(file, major: major).map(values),
+              let given = rows(other, major: major).map(values) else { return nil }
+        return stream(list, major: major) { row in
+            (keys.contains(row.key) ? given[row.key] : nil) ?? own[row.key] ?? row.value
+        }
     }
 
     // MARK: - A value

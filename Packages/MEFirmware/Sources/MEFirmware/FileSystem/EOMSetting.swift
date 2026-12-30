@@ -77,8 +77,12 @@ struct EOMSetting {
     /// the record is not there.
     static func isOrdered(in volume: MFSVolumeInfo, major: Int) -> Bool? {
         guard let file = volume.files.first(where: { $0.index == 7 }), file.intact else { return nil }
-        let content = [UInt8](file.content)
-        return places(in: file.content, byID: major >= 13)?.contains { content[$0.offset] & $0.mask != 0 }
+        return isOrdered(in: [UInt8](file.content), major: major)
+    }
+
+    /// The same of the content of a file 7.
+    static func isOrdered(in file: [UInt8], major: Int) -> Bool? {
+        places(in: Data(file), byID: major >= 13)?.contains { file[$0.offset] & $0.mask != 0 }
     }
 
     /// The bytes that hold the flag and its bit in each. Nil where the stream

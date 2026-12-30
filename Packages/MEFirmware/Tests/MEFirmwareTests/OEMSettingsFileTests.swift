@@ -218,7 +218,7 @@ final class OEMSettingsFileTests: XCTestCase {
     }
 
     private func rebuilt(_ files: [MFSLowLevelFile], _ intel: [UInt8], major: Int = 12) -> OEMSettingsFile.Written? {
-        OEMSettingsFile.rebuilt(from: files, old: intel, new: intel, major: major, platform: 0)
+        try? OEMSettingsFile.rebuilt(from: files, old: intel, new: intel, major: major, platform: 0)
     }
 
     func testTheRunningSettingsAreTakenAndTheEnginesStateIsNot() throws {
@@ -284,9 +284,12 @@ final class OEMSettingsFileTests: XCTestCase {
         XCTAssertEqual(set.uncertain, ["home/" + rulesPath])
     }
 
-    static func intel(_ value: UInt8) -> [UInt8] {
-        OEMSettingsFileTests().named([("a/x", 1, 0, [value]), ("pavp/hdcp_ports", 1, 0x400, [1])])
+    static func intel(_ value: UInt8, port: UInt8 = 1) -> [UInt8] {
+        OEMSettingsFileTests().named([("a/x", 1, 0, [value]), ("pavp/hdcp_ports", 1, 0x400, [port])])
     }
+
+    /// A file 6 with none of the settings of `intel(_:)`.
+    static let otherVariant = OEMSettingsFileTests().named((0 ..< 9).map { ("a/\($0)", 1, 0, [1]) })
 
     /// Two files the configuration map of CSME 12 has.
     static let mapped = OEMSettingsFileTests().named([("mca/eom", 1, 0, [0]), ("pavp/lspcon_port", 1, 0x400, [0])])

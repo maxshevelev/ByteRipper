@@ -103,7 +103,6 @@ final class MERegionCleanerTests: XCTestCase {
             XCTAssertEqual(outcome.areas, ["MFS", "FLOG", "IVBP", "PSVN", "UEP"], "CSME \(major)")
             XCTAssertEqual(applied(outcome, to: try used(factory, major: major, platform: platform)), factory,
                            "CSME \(major)")
-            XCTAssertEqual(outcome.isUnproven, major == 13)
         }
     }
 
@@ -114,8 +113,6 @@ final class MERegionCleanerTests: XCTestCase {
         let used = try used(factory, major: 14, platform: 5)
         let outcome = try MERegionCleaner.clean(used, fileTable: nil)
         XCTAssertEqual(outcome.areas, ["MFS", "FLOG", "IVBP", "PSVN"])
-        XCTAssertTrue(outcome.isUnproven)
-        XCTAssertEqual(outcome.version, "14.5")
         XCTAssertEqual(applied(outcome, to: used), factory)
 
         for region in [used, factory] {
@@ -264,7 +261,7 @@ final class MERegionCleanerTests: XCTestCase {
     func testWhatCannotBeCarriedOverIsRefused() throws {
         let factory = try factory(major: 14, platform: 2)
         XCTAssertEqual(refusal(try used(factory, major: 14, platform: 2, files: [(6, Self.intel), (9, [1])])),
-                       .noOEMConfiguration)
+                       .noOEMConfiguration(isDamaged: false, .generation(14)))
         XCTAssertEqual(refusal(try used(factory, major: 14, platform: 2, files: [(7, Self.oem), (9, [1])])),
                        .damagedFileSystem)
         let updated = try self.factory(major: 14, platform: 2, named: nil)
@@ -366,7 +363,124 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(applied(outcome, to: dump), factory)
         let poor = try used(factory, major: 12, platform: 0, files: [(6, intel)]
             + OEMSettingsFileTests.running([("pavp/hdcp_ports", nil)]))
-        XCTAssertEqual(refusal(poor), .noOEMConfiguration)
+        XCTAssertEqual(refusal(poor), .noOEMConfiguration(isDamaged: false, .missing(["home/a/x"])))
+        let homeless = try used(factory, major: 12, platform: 0, files: [(6, intel), (9, [1])])
+        XCTAssertEqual(refusal(homeless), .noOEMConfiguration(isDamaged: false, .unreadable))
+    }
+
+    // MARK: - A file the reader gives
+
+    private func unfit(_ region: Data, _ file: Data) -> OEMSettingsSource.Unfit? {
+        do { _ = try MERegionCleaner.clean(region, fileTable: nil, source: OEMSettingsSource(file)); return nil } catch {
+            return error as? OEMSettingsSource.Unfit
+        }
+    }
+
+    /// Only what the running files do not tell comes from the file.
+    func testTheEncryptedSettingsComeFromTheGivenFile() throws {
+        let intel = OEMSettingsFileTests.intel(1)
+        let dump = try used(try factory(major: 12, platform: 0, files: [(6, intel)], named: intel), major: 12, platform: 0,
+                            files: [(6, intel)] + OEMSettingsFileTests.running([("a/x", [5]), ("pavp/hdcp_ports", nil)]))
+        let vendor = try factory(major: 12, platform: 0, files: [(6, intel), (7, OEMSettingsFileTests.intel(8, port: 3))],
+                                 named: intel)
+        var descriptor = Data(repeating: 0xFF, count: 0x1000)
+        descriptor.replaceSubrange(0x10..<0x18, with: [0x5A, 0xA5, 0xF0, 0x0F, 3, 0, 4, 0])
+        descriptor.replaceSubrange(0x48..<0x4C, with: [1, 0, UInt8(Self.end / 0x1000), 0])
+        let image = descriptor + vendor
+        for file in [vendor, image, Data(repeating: 0, count: 0x800) + image] {
+            let outcome = try MERegionCleaner.clean(dump, fileTable: nil, source: OEMSettingsSource(file))
+            XCTAssertEqual(outcome.configuration, .init(isOEMRebuilt: true, source: .init(settings: ["home/pavp/hdcp_ports"])))
+            XCTAssertEqual(applied(outcome, to: dump), try factory(
+                major: 12, platform: 0, files: [(6, intel), (7, OEMSettingsFileTests.intel(5, port: 3))], named: intel))
+        }
+    }
+
+    func testAllSettingsComeFromTheGivenFileWhereNoneCanBeRead() throws {
+        for (major, platform) in [(12, 0), (14, 2)] {
+            let intel = major == 12 ? OEMSettingsFileTests.intel(1) : oemStream(major: 14, [7])
+            let oem = major == 12 ? OEMSettingsFileTests.intel(8, port: 3) : oemStream(major: 14, [8])
+            let vendor = try factory(major: major, platform: platform, files: [(6, intel), (7, oem)], named: intel)
+            let dump = try used(vendor, major: major, platform: platform, files: [(6, intel), (9, [1])])
+            let outcome = try MERegionCleaner.clean(dump, fileTable: nil, source: OEMSettingsSource(vendor))
+            XCTAssertEqual(outcome.configuration, .init(source: .init(isOEMTaken: true)))
+            XCTAssertEqual(applied(outcome, to: dump), vendor)
+        }
+    }
+
+    func testAGivenFileThatIsOfNoUseIsRefused() throws {
+        let intel = OEMSettingsFileTests.intel(1)
+        let dump = try used(try factory(major: 12, platform: 0, files: [(6, intel)], named: intel), major: 12, platform: 0,
+                            files: [(6, intel)] + OEMSettingsFileTests.running([("a/x", [5]), ("pavp/hdcp_ports", nil)]))
+        XCTAssertEqual(unfit(dump, try factory(major: 12, platform: 0, files: [(6, intel)])), .noSettings(isStock: true))
+        XCTAssertEqual(unfit(dump, dump), .noSettings(isStock: false))
+        XCTAssertEqual(unfit(dump, try factory(major: 11, platform: 0, files: [(6, intel), (7, intel)])), .otherGeneration)
+        XCTAssertEqual(unfit(dump, try factory(major: 12, platform: 0)), .damaged, "files 6 and 7 are no lists")
+        XCTAssertEqual(unfit(dump, Data(repeating: 0xFF, count: 0x4000)), .noRegion)
+        XCTAssertEqual(unfit(dump, Data(count: 8) + Data("_AMIPFAT".utf8) + Data(count: 0x4000)), .biosGuard)
+    }
+
+    /// The place of a descriptor is searched for, but not without end.
+    func testAFileOfSignaturesIsNotSearchedToItsEnd() {
+        let signatures = Data([0x5A, 0xA5, 0xF0, 0x0F] * 0x20_0000)
+        var descriptors = Data(repeating: 0xFF, count: 0x1000)
+        descriptors.replaceSubrange(0x10..<0x18, with: [0x5A, 0xA5, 0xF0, 0x0F, 3, 0, 4, 0])
+        descriptors.replaceSubrange(0x48..<0x4C, with: [1, 0, 2, 0])
+        let start = Date()
+        for file in [signatures, Data([UInt8](descriptors) * 0x800)] {
+            XCTAssertThrowsError(try OEMSettingsSource(file)) {
+                XCTAssertEqual($0 as? OEMSettingsSource.Unfit, .noRegion)
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 30, "8 MB each")
+    }
+
+    func testAFileWithABIOSAndNoDescriptorIsRefused() throws {
+        let intel = OEMSettingsFileTests.intel(1)
+        var file = try factory(major: 12, platform: 0, files: [(6, intel), (7, intel)], named: intel)
+        file.append(Data(repeating: 0xFF, count: 0x2000))
+        file.replaceSubrange((file.count - 0x2000 + 0x28)..<(file.count - 0x2000 + 0x2C), with: Data("_FVH".utf8))
+        XCTAssertThrowsError(try OEMSettingsSource(file)) {
+            XCTAssertEqual($0 as? OEMSettingsSource.Unfit, .unknownBounds)
+        }
+    }
+
+    /// Corporate has far more settings than Consumer.
+    func testSettingsOfAnotherVariantAreRefused() throws {
+        let consumer = OEMSettingsFileTests.intel(1)
+        let corporate = OEMSettingsFileTests.otherVariant
+        let dump = try used(try factory(major: 12, platform: 0, files: [(6, consumer)], named: consumer), major: 12,
+                            platform: 0, files: [(6, consumer)]
+                                + OEMSettingsFileTests.running([("a/x", [5]), ("pavp/hdcp_ports", nil)]))
+        XCTAssertEqual(unfit(dump, try factory(major: 12, platform: 0, files: [(6, corporate), (7, corporate)])),
+                       .otherVariant)
+    }
+
+    /// A stock region gives file 6, and only one of the same build has it.
+    func testFile6ComesFromAStockRegionOfTheSameBuild() throws {
+        func region(_ intel: [UInt8]) throws -> Data {
+            try factory(major: 12, platform: 0, files: [(6, intel)], named: intel)
+        }
+        let old = OEMSettingsFileTests.intel(1), own = OEMSettingsFileTests.intel(2)
+        let vendor = try factory(major: 12, platform: 0, files: [(6, own), (7, OEMSettingsFileTests.intel(9))], named: own)
+        let dump = try used(vendor, major: 12, platform: 0, files: [(6, old), (7, OEMSettingsFileTests.intel(9)), (9, [1])])
+        XCTAssertEqual(refusal(dump), .foreignIntelConfiguration)
+        XCTAssertThrowsError(try MERegionCleaner.clean(dump, fileTable: nil, intelSource: OEMSettingsSource(region(old)))) {
+            XCTAssertEqual($0 as? OEMSettingsSource.Unfit, .otherBuild)
+        }
+        let outcome = try MERegionCleaner.clean(dump, fileTable: nil, intelSource: OEMSettingsSource(region(own)))
+        XCTAssertEqual(outcome.configuration, .init(isIntelReplaced: true, source: .init(isIntelTaken: true)))
+        XCTAssertEqual(applied(outcome, to: dump), vendor)
+        // Another board's file 7 does not come along unasked.
+        let bare = try used(vendor, major: 12, platform: 0, files: [(6, old)]
+            + OEMSettingsFileTests.running([("a/x", [5]), ("pavp/hdcp_ports", nil)]))
+        let other = try OEMSettingsSource(factory(major: 12, platform: 0, files: [
+            (6, own), (7, OEMSettingsFileTests.intel(8, port: 3))], named: own))
+        let alone = try MERegionCleaner.clean(bare, fileTable: nil, intelSource: other).configuration
+        XCTAssertEqual(alone.source, .init(isIntelTaken: true))
+        XCTAssertEqual(alone.unread, ["home/pavp/hdcp_ports"])
+        let both = try MERegionCleaner.clean(bare, fileTable: nil, source: other, intelSource: other).configuration
+        XCTAssertEqual(both.source, .init(isIntelTaken: true, settings: ["home/pavp/hdcp_ports"]))
+        XCTAssertEqual(both.unread, [])
     }
 
     func testWhatIsNotWorkedOutIsRefused() throws {
@@ -537,4 +651,11 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertTrue(MERegionCleaner.isClean(try region18(efs: EFSTests.csme18Volume(), used: false)))
         XCTAssertFalse(MERegionCleaner.isClean(try region18(efs: EFSTests.csme18Volume(revision: 2), used: false)))
     }
+}
+
+private func * (bytes: [UInt8], count: Int) -> [UInt8] {
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count * count)
+    for _ in 0..<count { out += bytes }
+    return out
 }

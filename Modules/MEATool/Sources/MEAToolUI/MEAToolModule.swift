@@ -649,7 +649,8 @@ struct MEAParkedState: PersistableToolSessionState {
     }
 
     /// Works out the region's factory state, asks, and writes it as one step
-    /// to undo — or says why it cannot be done. One dialog shows all of it.
+    /// to undo — or says why it cannot be done. One sheet shows all of it, and
+    /// takes a file with the OEM settings where they are lost.
     // help: panel.me.clean
     private func cleanRegion() {
         guard !isCleaning, !host.isReadOnly, let window = controller.view.window,
@@ -660,32 +661,68 @@ struct MEAParkedState: PersistableToolSessionState {
         isCleaning = true
         showClean()
 
-        let dialog = MEACleaningAlert(.clean, steps: MEACleaning.steps(major: major),
-                                      room: MEACleaningAlert.room(over: window))
-        var plan: MEACleaning.Plan?
-        dialog.present(on: window) { [weak self] agreed in
+        let sheet = MEACleaningSheet(MEACleaningWizard(major: major, manufacturing: analysis?.manufacturingState),
+                                     room: MEACleaningSheet.room(over: window))
+        sheet.onEnd = { [weak self, weak sheet] plan in
+            // The sheet holds itself through these two while it is up.
+            sheet?.onChooseFile = {}
+            sheet?.onEnd = { _ in }
             self?.cleaningTask?.cancel()
             self?.cleaningTask = nil
-            self?.finishCleaning(agreed ? plan : nil, workedOutFor: version)
+            self?.finishCleaning(plan, workedOutFor: version)
         }
-        cleaningTask = Task { [weak self] in
+        sheet.onChooseFile = { [weak self] in
+            self?.chooseSettingsFile(for: sheet, snapshot: snapshot, meRegion: meRegion, major: major)
+        }
+        sheet.present(on: window)
+        cleaningTask = Task {
+            async let firmware = MEACleaning.version(snapshot, meRegion: meRegion)
+            let result: Result<MEACleaning.Plan, any Error>
             do {
-                let ready = try await MEACleaning.plan(
+                result = .success(try await MEACleaning.plan(
                     snapshot, meRegion: meRegion, major: major, source: source
                 ) { step in
                     // The main queue keeps the steps in the order they are told.
-                    DispatchQueue.main.async { MainActor.assumeIsolated { dialog.showStep(step) } }
-                }
-                guard !Task.isCancelled, let self else { return }
-                plan = ready
-                dialog.ask(MEACleaning.confirmation(
-                    ready.outcome, manufacturing: self.analysis?.manufacturingState))
+                    DispatchQueue.main.async { MainActor.assumeIsolated { sheet.update { $0.show(step) } } }
+                })
             } catch {
-                guard !Task.isCancelled else { return }
-                dialog.refuse((error as? MERegionCleaner.Refusal).map {
-                    MEACleaning.explanation($0).text(in: Localization.appLanguage)
+                result = .failure(error)
+            }
+            let own = await firmware
+            guard !Task.isCancelled else { return }
+            sheet.update { $0.finish(result, version: own) }
+        }
+    }
+
+    /// Takes a file that may have the settings the region lost, and works the
+    /// cleaning out with it. The file is only read.
+    private func chooseSettingsFile(for sheet: MEACleaningSheet, snapshot: any ToolContentReader,
+                                    meRegion: Range<UInt64>?, major: Int) {
+        Task { [weak self] in
+            // Any name: dumps and vendors' images end in anything.
+            guard let file = await self?.host.requestFile(kinds: []), let self, self.isCleaning,
+                  sheet.window.sheetParent != nil else { return }
+            self.cleaningTask?.cancel()
+            let isIntel = sheet.wizard.page == .intel, intelSource = isIntel ? nil : sheet.wizard.intelFile?.source
+            sheet.update { $0.choose(.init(name: file.name, isIntel: isIntel)) }
+            self.cleaningTask = Task {
+                var chosen = MEACleaningWizard.Chosen(name: file.name, isIntel: isIntel)
+                do {
+                    let given = try await Task.detached(priority: .userInitiated) {
+                        try OEMSettingsSource(Data(file.bytes))
+                    }.value
+                    chosen.version = given.version
+                    chosen.source = given
+                    chosen.result = .success(try await MEACleaning.plan(
+                        snapshot, meRegion: meRegion, major: major, source: Self.dataSource,
+                        given: isIntel ? nil : given, intelSource: isIntel ? given : intelSource) { _ in })
+                } catch {
+                    chosen.result = .failure(error)
                 }
-                    ?? L("Could not read the file: %1$@", error))
+                guard !Task.isCancelled else { return }
+                let read = chosen
+                // The reader may have settled for the other way meanwhile.
+                sheet.update { $0.finishReading(read) }
             }
         }
     }
@@ -725,15 +762,15 @@ struct MEAParkedState: PersistableToolSessionState {
         showClean()
         cleaningTask = Task { [weak self] in
             // Quick enough to need no steps: the dialog opens with the question.
-            let dialog = MEACleaningAlert(.unlock, room: MEACleaningAlert.room(over: window))
+            let dialog: MEACleaningAlert
             var plan: MEADescriptorUnlock.Plan?
             do {
                 let ready = try await MEADescriptorUnlock.plan(snapshot, meRegion: meRegion)
                 guard let self else { return }
                 plan = ready
-                dialog.ask(MEADescriptorUnlock.confirmation(ready.outcome, analysis: self.analysis))
+                dialog = MEACleaningAlert(asking: MEADescriptorUnlock.confirmation(ready.outcome, analysis: self.analysis))
             } catch {
-                dialog.refuse((error as? DescriptorUnlocker.Refusal).map {
+                dialog = MEACleaningAlert(refusing: (error as? DescriptorUnlocker.Refusal).map {
                     MEADescriptorUnlock.explanation($0).text(in: Localization.appLanguage)
                 }
                     ?? L("Could not read the file: %1$@", error))

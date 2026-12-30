@@ -232,7 +232,7 @@ The C (`CodeTextView`) and the ASM listing (`CodeListingTableView`,
   same triangle in `systemOrange`.
 - A dialog whose text can grow long is no taller than the screen: the text
   scrolls under a scroller that is always drawn, and the title and the buttons
-  stay in sight (`MEACleaningAlert`).
+  stay in sight (`MEACleaningSheet`).
 - A failure leaves what was on screen in place and says why in secondary or
   `SemanticColors.bad` text next to the place it concerns, until the next
   choice.

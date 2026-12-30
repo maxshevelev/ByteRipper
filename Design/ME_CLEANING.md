@@ -302,6 +302,40 @@ dropped, since the code does not know it, and is named in the question. In the n
 both files (four of 13, three of 12, two of 14) 0–3 records are added or dropped, and every changed
 value was the old default.
 
+**A file the reader gives** (CSME 11–14, `OEMSettingsSource`): a vendor's BIOS,
+a dump of the same board, an ME region alone. It is asked for when file 7 is made
+again from the running files, or cannot be, or when the right file 6 is not in
+the catalogue. A stock region has no file 7 (none of 240 stock regions of 11 to 14
+looked at), so it helps with file 6 alone. File 6 and the OEM settings are asked
+for apart: a file 6 may come from any board, and nothing else is taken with it.
+
+- Its ME must be of the same major version and platform. Another build of it will
+  do for file 7: that file is brought in line with the firmware's own file 6 by
+  the rule above. File 6 must be the one the manifest names.
+  Checked on ten pairs of images of one board with different builds: after that
+  all settings are equal in three, and 1 to 6 of 45 to 77 differ in the others,
+  which the vendor changed between its versions.
+- Where file 7 can be made from the running files, only the settings named in the
+  question are taken: the encrypted and lost ones and those that may differ. The
+  board's own running values stay for the rest. A setting the file does not have
+  keeps what it would hold without the file.
+- Where file 7 cannot be made, all of it is taken, the sensor configuration
+  excepted (§4).
+- The file can order End of Manufacturing closed; the question then says so.
+- A Corporate file has no use for a Consumer ME: most of its settings have no
+  place there, and it is refused. The other way round the settings it has are taken.
+- Whether the file is from the same board cannot be told: of 102 different OEM
+  configurations of CSME 11 and 12, nine equal another board's in everything that
+  can be compared. It is the reader's to know.
+- The region may lie behind a vendor's header. An update packed for BIOS Guard is
+  recognised and refused.
+
+A file 7 that does not read whole counts as missing.
+
+On 49 dumps with file 7 it was taken out and restored with the dump itself as the
+file: every setting came out as it was, from the running files of 11 and 12 and
+whole on 13 and 14.
+
 **The partition table does not fit the region.** Nothing is written when
 
 - the size the MFS volume declares is not the one its partition has;
@@ -320,8 +354,8 @@ After the work the bytes outside those areas are compared with the original once
 more, independently of these checks.
 
 Where neither file can be had a stock ME region of the same version and FIT are
-needed. On CSME 15 and later neither arises: the defaults are in the signed code and the OEM
-settings in `FITC` and `CDMD`.
+needed. On CSME 15 and later neither arises, and no file is asked for: the defaults are in the signed
+code and the OEM settings in `FITC` and `CDMD`.
 
 **Not cured by cleaning:**
 
@@ -367,8 +401,9 @@ Needed: a clean region of 13.30.
 ## 9. In the app
 
 The rules are `MERegionCleaner` in `Packages/MEFirmware`: bytes in, the bytes to
-write or a reason for refusing out. The ME Analyzer offers it, says what will
-change and warns of §6 before it writes, and writes it as one undo step. A
+write or a reason for refusing out. The ME Analyzer offers it, asks for a file
+where settings are lost (`MEACleaningWizard`), says what will change and warns
+of §6 before it writes, and writes it as one undo step. A
 change to a rule is checked against the pairs of §5 again, with
 `MEFirmwareCLI --clean`; no dump is committed.
 

@@ -22,21 +22,12 @@ public enum MERegionCleaner {
         public let areas: [String]
         /// The changed bytes only, ascending and apart from each other.
         public let writes: [Write]
-        /// No clean image of the same build was at hand to compare with (§1).
-        public var isUnproven: Bool { major == 13 || major == 19 || isShortTable }
         /// What became of files 6 and 7 of CSME 11 to 14 (§6).
         public let configuration: Configuration
-        /// The platform the MFS volume names.
-        public let platform: Int?
 
-        /// The version as a reader knows it: 14.5 is a variant of its own.
-        public var version: String { isShortTable ? "14.5" : String(major) }
-        private var isShortTable: Bool { major == 14 && platform == 5 }
-
-        public init(major: Int, platform: Int? = nil, areas: [String], writes: [Write],
+        public init(major: Int, areas: [String], writes: [Write],
                     configuration: Configuration = .init()) {
             self.major = major
-            self.platform = platform
             self.areas = areas
             self.writes = writes
             self.configuration = configuration
@@ -58,15 +49,46 @@ public enum MERegionCleaner {
         public var uncertain: [String] = []
         /// AMT was in use: what it changed is not told from the OEM's settings.
         public var isAMTUsed = false
+        /// Those of `unread` that are not encrypted: lost, or damaged.
+        public var lost: [String] = []
+        /// File 7 is there and does not read whole.
+        public var isOEMDamaged = false
+        /// What the reader's file gave. Settings it gave are in neither
+        /// `unread` nor `uncertain`.
+        public var source: Source?
 
         public init(isIntelReplaced: Bool = false, isOEMRebuilt: Bool = false, dropped: [String] = [], unread: [String] = [],
-                    uncertain: [String] = [], isAMTUsed: Bool = false) {
+                    uncertain: [String] = [], isAMTUsed: Bool = false, lost: [String] = [], isOEMDamaged: Bool = false,
+                    source: Source? = nil) {
+            self.lost = lost
+            self.isOEMDamaged = isOEMDamaged
+            self.source = source
             self.isIntelReplaced = isIntelReplaced
             self.isOEMRebuilt = isOEMRebuilt
             self.dropped = dropped
             self.unread = unread
             self.uncertain = uncertain
             self.isAMTUsed = isAMTUsed
+        }
+    }
+
+    /// What came out of the reader's file (`OEMSettingsSource`).
+    public struct Source: Sendable, Equatable {
+        /// File 6.
+        public var isIntelTaken = false
+        /// The whole of file 7.
+        public var isOEMTaken = false
+        /// Single settings, by path.
+        public var settings: [String] = []
+        /// The first boot is ordered to close End of Manufacturing by it.
+        public var closesManufacturing = false
+
+        public init(isIntelTaken: Bool = false, isOEMTaken: Bool = false, settings: [String] = [],
+                    closesManufacturing: Bool = false) {
+            self.isIntelTaken = isIntelTaken
+            self.isOEMTaken = isOEMTaken
+            self.settings = settings
+            self.closesManufacturing = closesManufacturing
         }
     }
 
@@ -98,9 +120,9 @@ public enum MERegionCleaner {
         case alreadyClean
         /// A file to be carried over cannot be read whole.
         case damagedFileSystem
-        /// The OEM settings, file 7, are gone from the volume and cannot be
-        /// made from the running ones (§6).
-        case noOEMConfiguration
+        /// The OEM settings, file 7, are gone from the volume or damaged, and
+        /// cannot be made from the running ones (§6).
+        case noOEMConfiguration(isDamaged: Bool, Cause)
         /// File 6 is not the one the signed manifest names, and the catalogue
         /// does not have that one (§6).
         case foreignIntelConfiguration
@@ -109,19 +131,33 @@ public enum MERegionCleaner {
         case noFileTable
         /// The EFS volume does not read.
         case damagedEFS
+
+        /// Why the running files do not give the OEM settings.
+        public enum Cause: Sendable, Equatable {
+            /// It is worked out for CSME 11 and 12 alone.
+            case generation(Int)
+            case unreadable
+            /// These are gone, by path.
+            case missing([String])
+        }
     }
 
     /// The bytes to write over `region`, which starts at the ME region's start
     /// (or is a whole image). `fileTable` is needed for CSME 15 and 16 alone:
     /// the tables of 18 and later ship with the engine.
+    /// `source` gives the OEM settings the region has lost, and nothing else;
+    /// `intelSource` gives file 6 alone, as it need not be from the same board.
+    /// Where nothing can be had from one, an `OEMSettingsSource.Unfit` is thrown.
     /// `progress` is called on the caller's thread as each stage begins.
-    public static func clean(_ region: Data, fileTable: FileTable?,
+    public static func clean(_ region: Data, fileTable: FileTable?, source: OEMSettingsSource? = nil,
+                             intelSource: OEMSettingsSource? = nil,
                              progress: (Stage) -> Void = { _ in }) throws -> Outcome {
-        try clean(region, fileTable: fileTable, catalogue: nil, progress: progress)
+        try clean(region, fileTable: fileTable, catalogue: nil, given: source, intelSource: intelSource, progress: progress)
     }
 
     /// `catalogue` stands in for `IntelConfigurations.bundled`.
-    static func clean(_ region: Data, fileTable: FileTable?, catalogue: [[UInt8]]?,
+    static func clean(_ region: Data, fileTable: FileTable?, catalogue: [[UInt8]]?, given: OEMSettingsSource? = nil,
+                      intelSource: OEMSettingsSource? = nil,
                       progress: (Stage) -> Void = { _ in }) throws -> Outcome {
         progress(.checking)
         let used = try examine(region)
@@ -136,15 +172,20 @@ public enum MERegionCleaner {
             let present = [UInt8](intel.content)
             var own = present
             if !IntelConfigurations.isFirmwaresOwn(present, in: region, bounds: used.bounds) {
-                guard let named = IntelConfigurations.file(namedIn: region, bounds: used.bounds,
-                                                           from: catalogue ?? IntelConfigurations.bundled)
-                else { throw Refusal.foreignIntelConfiguration }
-                own = named
+                if let named = IntelConfigurations.file(namedIn: region, bounds: used.bounds,
+                                                        from: catalogue ?? IntelConfigurations.bundled) {
+                    own = named
+                } else if let intelSource {
+                    own = try intelSource.intel(namedIn: region, bounds: used.bounds, major: major)
+                    configuration.source = Source(isIntelTaken: true)
+                } else {
+                    throw Refusal.foreignIntelConfiguration
+                }
                 configuration.isIntelReplaced = true
             }
             var oem: [UInt8]
-            if let file = volume.files.first(where: { $0.index == 7 }), !file.content.isEmpty {
-                guard file.intact else { throw Refusal.damagedFileSystem }
+            let file = volume.files.first { $0.index == 7 && !$0.content.isEmpty }
+            if let file, file.intact {
                 oem = [UInt8](file.content)
                 if configuration.isIntelReplaced {
                     guard let converted = OEMSettingsFile.converted(oem, from: present, to: own, major: major)
@@ -154,15 +195,9 @@ public enum MERegionCleaner {
                 }
                 oem = SensorConfiguration.carried(into: oem, from: volume.files, major: major, platform: platform)
             } else {
-                guard let rebuilt = OEMSettingsFile.rebuilt(from: volume.files, old: present, new: own,
-                                                             major: major, platform: platform)
-                else { throw Refusal.noOEMConfiguration }
-                oem = rebuilt.stream
-                configuration.isOEMRebuilt = true
-                configuration.dropped = rebuilt.dropped
-                configuration.unread = rebuilt.unread
-                configuration.uncertain = rebuilt.uncertain
-                configuration.isAMTUsed = rebuilt.isAMTUsed
+                configuration.isOEMDamaged = file != nil
+                oem = try oemSettings(of: volume, old: present, new: own, major: major, given: given,
+                                      configuration: &configuration)
             }
             kept = [(6, own), (7, oem)]
         }
@@ -206,7 +241,50 @@ public enum MERegionCleaner {
                     && $0.offset + $0.bytes.count > partition.offset
             }
         }.map(\.name)
-        return Outcome(major: major, platform: platform, areas: areas, writes: writes, configuration: configuration)
+        return Outcome(major: major, areas: areas, writes: writes, configuration: configuration)
+    }
+
+    /// File 7 where the volume has none that reads: from the running files, with
+    /// what they do not tell from `given`, or the whole of it from there.
+    static func oemSettings(of volume: MFSVolumeInfo, old: [UInt8], new: [UInt8], major: Int,
+                                    given: OEMSettingsSource?, configuration: inout Configuration) throws -> [UInt8] {
+        let platform = volume.ftblPlatform
+        let rebuilt: OEMSettingsFile.Written
+        do {
+            rebuilt = try OEMSettingsFile.rebuilt(from: volume.files, old: old, new: new, major: major, platform: platform)
+        } catch let reason as OEMSettingsFile.NotRebuilt {
+            guard let whole = try given?.settings(for: new, major: major, platform: platform) else {
+                let cause: Refusal.Cause
+                switch reason {
+                case .generation: cause = .generation(major)
+                case .unreadable: cause = .unreadable
+                case .missing(let paths): cause = .missing(paths)
+                }
+                throw Refusal.noOEMConfiguration(isDamaged: configuration.isOEMDamaged, cause)
+            }
+            configuration.source = configuration.source ?? Source()
+            configuration.source?.isOEMTaken = true
+            configuration.source?.closesManufacturing = EOMSetting.isOrdered(in: whole.file.stream, major: major) ?? false
+            configuration.dropped = whole.file.dropped
+            return SensorConfiguration.carried(into: whole.file.stream, from: volume.files, major: major, platform: platform)
+        }
+        configuration.isOEMRebuilt = true
+        configuration.dropped = rebuilt.dropped
+        configuration.isAMTUsed = rebuilt.isAMTUsed
+        var stream = rebuilt.stream, taken: Set<String> = []
+        if let (file, absent) = try given?.settings(for: new, major: major, platform: platform) {
+            taken = Set(rebuilt.unread + rebuilt.uncertain).subtracting(absent)
+            guard let joined = OEMSettingsFile.replacing(taken, in: stream, from: file.stream, intel: new, major: major)
+            else { throw OEMSettingsSource.Unfit.damaged }
+            stream = joined
+            configuration.source = configuration.source ?? Source()
+            configuration.source?.settings = (rebuilt.unread + rebuilt.uncertain).filter(taken.contains)
+            configuration.source?.closesManufacturing = EOMSetting.isOrdered(in: stream, major: major) ?? false
+        }
+        configuration.unread = rebuilt.unread.filter { !taken.contains($0) }
+        configuration.lost = rebuilt.lost.filter { !taken.contains($0) }
+        configuration.uncertain = rebuilt.uncertain.filter { !taken.contains($0) }
+        return stream
     }
 
     /// Whether `region` holds no state of a platform. False as well for one
@@ -342,14 +420,29 @@ public enum MERegionCleaner {
     }
 
     private static func majorVersion(ofPartition name: String, in bytes: [UInt8]) -> Int? {
+        version(ofPartition: name, in: bytes)?.first
+    }
+
+    /// Major, minor, hotfix and build of the first `FTPR` in `bytes`.
+    static func version(in bytes: [UInt8]) -> [Int]? { version(ofPartition: "FTPR", in: bytes) }
+
+    /// The version of the firmware in `region`, four numbers with dots.
+    public static func version(of region: Data) -> String? {
+        let region = Data(region)
+        guard let place = locate(in: region) else { return nil }
+        let bounds = place.bounds ?? 0..<region.count
+        return version(in: [UInt8](region[bounds]))?.map(String.init).joined(separator: ".")
+    }
+
+    private static func version(ofPartition name: String, in bytes: [UInt8]) -> [Int]? {
         let directory = Array("$CPD".utf8), manifest = Array("$MN2".utf8)
         var at = 0
         while let found = firstIndex(of: directory, in: bytes, from: at, to: bytes.count) {
             if found + 16 <= bytes.count, Array(bytes[(found + 12)..<(found + 16)]) == Array(name.utf8),
                let tag = firstIndex(of: manifest, in: bytes, from: found,
                                     to: min(found + 0x3000, bytes.count)),
-               tag + 10 <= bytes.count {
-                return Int(bytes[tag + 8]) | Int(bytes[tag + 9]) << 8
+               tag + 16 <= bytes.count {
+                return stride(from: tag + 8, to: tag + 16, by: 2).map { Int(bytes[$0]) | Int(bytes[$0 + 1]) << 8 }
             }
             at = found + 4
         }

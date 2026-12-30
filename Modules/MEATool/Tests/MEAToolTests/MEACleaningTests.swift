@@ -18,19 +18,9 @@ final class MEACleaningTests: XCTestCase {
     func testAnAgentIsToldEveryWarning() {
         let quiet = MEAAgentEdits.report(outcome(16), manufacturing: .willNotClose)
         XCTAssertEqual(quiet["areas"], ["MFS", "UEP"])
-        XCTAssertEqual(quiet["warnings"]?.arrayValue?.count, 2, "the fTPM keys, and no trial on another PCH")
+        XCTAssertEqual(quiet["warnings"]?.arrayValue?.count, 2, "the fTPM keys, and to keep the dump")
         let loud = MEAAgentEdits.report(outcome(13), manufacturing: .willClose)
-        XCTAssertEqual(loud["warnings"]?.arrayValue?.count, 4,
-                       "End of Manufacturing, the keys, no trial on another PCH, no factory image")
-    }
-
-    func testCSME145IsNamedAsUnproven() {
-        func texts(_ platform: Int) -> [String] {
-            MEACleaning.confirmation(.init(major: 14, platform: platform, areas: ["MFS"], writes: []),
-                                     manufacturing: .willNotClose).map { $0.text.text(in: .english) }
-        }
-        XCTAssertTrue(texts(5).contains("CSME 14.5: not compared with a factory image."))
-        XCTAssertFalse(texts(2).contains { $0.contains("not compared") })
+        XCTAssertEqual(loud["warnings"]?.arrayValue?.count, 3, "End of Manufacturing as well")
     }
 
     func testWhatWasRebuiltIsSaid() {
@@ -38,11 +28,11 @@ final class MEACleaningTests: XCTestCase {
             .init(major: 11, areas: ["MFS"], writes: [], configuration: configuration)
         }
         func warnings(_ configuration: MERegionCleaner.Configuration) -> Int {
-            MEACleaning.confirmation(outcome(configuration), manufacturing: .willNotClose).filter(\.isWarning).count - 2
+            (MEAAgentEdits.report(outcome(configuration), manufacturing: .willNotClose)["warnings"]?.arrayValue?.count ?? 0) - 2
         }
         XCTAssertEqual(warnings(.init(isIntelReplaced: true)), 0)
         XCTAssertEqual(warnings(.init(isIntelReplaced: true, dropped: ["10090100"])), 1)
-        XCTAssertEqual(warnings(.init(isOEMRebuilt: true)), 1, "the vendor's image is more exact")
+        XCTAssertEqual(warnings(.init(isOEMRebuilt: true)), 0)
         let lost = MERegionCleaner.Configuration(isIntelReplaced: true, isOEMRebuilt: true,
                                                  unread: ["home/pavp/hdcp_ports"],
                                                  uncertain: ["home/mca/eom"], isAMTUsed: true)
@@ -52,9 +42,14 @@ final class MEACleaningTests: XCTestCase {
         XCTAssertEqual(report["oem_settings"], "rebuilt")
         XCTAssertEqual(report["unread"], ["home/pavp/hdcp_ports"])
         XCTAssertEqual(report["uncertain"], ["home/mca/eom"])
-        XCTAssertTrue(MEACleaning.confirmation(outcome(lost), manufacturing: nil)
-            .contains { $0.text.text(in: .english).contains("most often in eom.") })
         XCTAssertEqual(MEAAgentEdits.report(outcome(.init()), manufacturing: nil)["oem_settings"], "kept")
+    }
+
+    func testAnAgentIsToldWhatAPersonCanDoAboutARefusal() {
+        let gone = MEAAgentEdits.reason(.noOEMConfiguration(isDamaged: false, .missing(["home/icc/prof0"])))
+        XCTAssertTrue(gone.contains("prof0") && gone.contains("vendor's BIOS"), gone)
+        XCTAssertTrue(MEAAgentEdits.reason(.foreignIntelConfiguration).contains("same version"))
+        XCTAssertFalse(MEAAgentEdits.reason(.alreadyClean).contains("Clear ME in"))
     }
 
     func testAnAgentIsToldWhatUnlockingLeaves() {

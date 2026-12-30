@@ -40,7 +40,7 @@ struct MEFirmwareCLI {
         if args[1] == "--clean" {
             guard args.count >= 3 else { usage() }
             clean(args[2], to: args.count >= 4 && args[3] != "-" ? args[3] : nil,
-                  table: args.count >= 5 ? args[4] : nil)
+                  table: args.count >= 5 && args[4] != "-" ? args[4] : nil, source: args.count >= 6 ? args[5] : nil)
             return
         }
 
@@ -106,13 +106,17 @@ struct MEFirmwareCLI {
 
     /// Runs `MERegionCleaner` over a file and says what it did: the check of
     /// `Design/ME_CLEANING.md` §5 against dumps that are not committed. `-`
-    /// for `output` writes nothing.
-    private static func clean(_ path: String, to output: String?, table: String?) {
+    /// for `output` writes nothing. `source` is a file to take lost settings from.
+    private static func clean(_ path: String, to output: String?, table: String?, source: String?) {
         guard var data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
         let fileTable = table.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
             .flatMap { try? FileTable.parse($0) }
         do {
-            let outcome = try MERegionCleaner.clean(data, fileTable: fileTable)
+            let given = try source.map { path in
+                guard let file = try? Data(contentsOf: URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+                return try OEMSettingsSource(file)
+            }
+            let outcome = try MERegionCleaner.clean(data, fileTable: fileTable, source: given)
             for write in outcome.writes {
                 data.replaceSubrange(write.offset..<(write.offset + write.bytes.count), with: write.bytes)
             }
@@ -123,6 +127,10 @@ struct MEFirmwareCLI {
             if configuration.isOEMRebuilt {
                 line += ", file 7 rebuilt, unread: " + configuration.unread.joined(separator: " ")
             }
+            if let source = configuration.source {
+                line += ", given:" + (source.isIntelTaken ? " file 6" : "") + (source.isOEMTaken ? " file 7" : "")
+                    + source.settings.map { " " + $0 }.joined()
+            }
             if configuration.isAMTUsed { line += ", AMT used" }
             if !configuration.dropped.isEmpty {
                 line += ", dropped: " + configuration.dropped.joined(separator: " ")
@@ -130,6 +138,8 @@ struct MEFirmwareCLI {
             print(line)
         } catch let refusal as MERegionCleaner.Refusal {
             print("refused: \(refusal)")
+        } catch let unfit as OEMSettingsSource.Unfit {
+            print("nothing to take: \(unfit)")
         } catch {
             fail("cannot write: \(error.localizedDescription)")
         }
@@ -421,7 +431,7 @@ struct MEFirmwareCLI {
         FileHandle.standardError.write(Data("""
         Usage: MEFirmwareCLI <image> [baseOffset] [--dat <dir>]
                MEFirmwareCLI --bench <dumps-dir> [dat-dir]
-               MEFirmwareCLI --clean <image> [output|-] [FileTable.dat]
+               MEFirmwareCLI --clean <image> [output|-] [FileTable.dat|-] [settings-from]
                MEFirmwareCLI --unlock <image> [output]
                MEFirmwareCLI --intel-cfg <catalogue> <image>…|-
           <image>      engine region whose bytes start at $FPT (e.g. ME partition)
