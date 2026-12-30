@@ -23,12 +23,12 @@ Translated once as interface strings, identical in every description.
 | Interactions | Взаимодействие |
 | Inside the module | Устройство модуля |
 | Failures | Неисправности |
-| Known problems | Известные недостатки |
+| Known problems | Известные проблемы |
 | Terms | Термины |
 
 "Known problems" lists the module's own flaws (a wait without a time limit, a
-write not read back), not the faults of a board: «недостатки» says that,
-«проблемы» is vaguer.
+write not read back), not the faults of a board, which are under «Неисправности».
+The user chose «Известные проблемы» on 2026-12-30.
 
 ## Fixed phrases of a description
 
@@ -42,6 +42,7 @@ write not read back), not the faults of a board: «недостатки» says t
 | English | Russian |
 |---|---|
 | embedded controller, EC | EC-контроллер; spelled out (embedded controller) only at first mention |
+| the chip (meaning the EC) | EC-контроллер, not «микросхема»; «микросхема» stays for other chips (the user, 2026-12-30) |
 | flash chip | чип памяти |
 | click | клик, кликнуть; never «щелчок» |
 | the user | пользователь |
