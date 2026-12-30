@@ -121,7 +121,16 @@ The user chose «Известные проблемы» on 2026-12-30.
 | ring queue | кольцевая очередь | |
 | rpm | об/мин | |
 | On the bench: (in a list item) | При диагностике: | |
-| barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | |
+| barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | where the English says the plug can be round or rectangular (Lenovo): адаптер со штекером Lenovo |
+| PD patch | патч PD, патч прошивки (контроллера PD) | |
+| strap (pin) | вывод конфигурации (strap); board-ID strap: вывод-перемычка идентификатора платы | |
+| learn mode (charger) | режим калибровки (learn mode) | |
+| power contract (USB-C PD) | контракт питания | |
+| attention line | линия запроса | |
+| token (one-shot, kept in flash) | маркер | |
+| part numbers not checked | маркировка микросхем не проверялась | not «типы микросхем не сверялись» |
+| thermistor | термистор | not «терморезистор» |
+| points of the design (that look like a fault) | особенности реализации | not «особенности устройства», read as a device |
 | smart battery | интеллектуальная батарея | |
 | input latch | входная защёлка | |
 | settings record | запись настроек | the stored block; saving it is «сохранение настроек во флеш-память» |
