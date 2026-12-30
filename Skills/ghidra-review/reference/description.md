@@ -283,3 +283,41 @@ without following it.
 - English, like the names and comments in the code.
 - Typically one to five screens: a small module needs a paragraph per section, a
   large one subsections.
+
+## Its translation
+
+Every description also exists in Russian. The translation is a record beside the
+review: it needs no lease and makes no revision. The contract is
+`TOOL_CONTRACTS.md` §21. English stays the original, and what agents read.
+
+- **When.** After the module's review is closed, not at each publish. A review
+  writes no Russian and does not wait for it. An edit of the English marks its
+  sections outdated; whoever is given the translation carries those over.
+- **Who.** One agent writes; ByteRipper Translator reads every text whole beside
+  the English and confirms it. A writer cannot confirm, and a reader who corrects
+  one letter becomes a writer: send remarks with `return` instead.
+- **How it reads.** An article of its own in good technical Russian, never a
+  calque, with the same facts, warnings and degree of certainty: "is inferred"
+  does not become a fact, "near the start" does not become "at the start".
+  `Design/LOCALIZATION.md` has the tone, `Design/GLOSSARY_RU.md` the words; a
+  word missing there is added there first.
+- **What stays.** Function links, addresses, GUIDs, codes, units, register and
+  signal names, the rows and columns of tables. The `## ` headings are written in
+  English; the app shows the Russian ones. The words of `###` headings are free.
+- **An unclear English sentence** is settled first, in the review, then
+  translated. So is a `## ` heading outside the eight (`english_sections`).
+
+The work, with `language: "ru"`:
+
+1. `description_translations` lists what is missing, stale, in draft or returned.
+2. `description_translation` reads the English and the text there is, by
+   `section` when the whole is too long for one answer; `changes: true` shows
+   what the English changed in an outdated section.
+3. `description_translate` writes a section or the whole. `source` is the digest
+   of the English read, `base` that of the text read. On `source_changed` or
+   `draft_changed` read again; never send the same text with a new digest unread.
+   Go through the warnings, above all decimal numbers: volts, times and pin
+   numbers are what a repair needs.
+4. The reader sends it back with `return` and a `note`, or gives `confirm` with
+   the two digests they have read. A confirmed text found wrong is taken from the
+   readers with `withdraw`; they get the English until a new one is confirmed.
