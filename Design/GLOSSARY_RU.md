@@ -106,7 +106,21 @@ The user chose «Известные проблемы» on 2026-12-30.
 | keyboard controller | контроллер клавиатуры (8042) | |
 | mailbox | mailbox | a shared register area for messages; not «почтовый ящик» |
 | query (ACPI) | запрос (query) | `_Qxx` kept |
-| always-on rails | линии дежурного питания | |
+| always-on rails | линии дежурного питания; «постоянно включённые линии дежурного питания» where a text sets them against standby rails | |
+| standby rails | линии дежурного питания | |
+| thermal trip | аварийное отключение по перегреву (thermal trip) at first mention | not «тепловое отключение» |
+| flash mode | режим прошивки | not «режим флеш-памяти» |
+| flash tool | программа прошивки; flash-tool loop: цикл прошивки | not «программатор», which is an external device |
+| hour meter | счётчик часов работы | not «моточасы» |
+| sideband (AMD SB-TSI, SB-RMI) | служебный интерфейс (sideband) | not «побочный канал» |
+| parser (of host commands) | обработчик команд | not «разборщик» |
+| task slot | слот задачи | |
+| patch bundle | пакет патча | |
+| I/O expander | расширитель ввода-вывода | |
+| remote diode | выносной диод | |
+| ring queue | кольцевая очередь | |
+| rpm | об/мин | |
+| On the bench: (in a list item) | При диагностике: | |
 | barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | |
 | smart battery | интеллектуальная батарея | |
 | input latch | входная защёлка | |
