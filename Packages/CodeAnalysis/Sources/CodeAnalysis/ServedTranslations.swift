@@ -88,13 +88,16 @@ extension ContentStore {
             throw CodeAnalysisError.objectCorrupt(module.hex)
         }
         // The list may have moved on while the text was asked for: only what
-        // it names now is kept.
-        try withLock {
-            let now = try mirroredTranslations().first { $0.module == module }
-            guard now?.languages.mapValues(\.textDigest) == fetched.languages.mapValues(\.textDigest) else { return }
+        // it names now is kept, and an answer from before is not shown: what
+        // it holds may have been taken from the readers since. Where the list
+        // stands as it was, the answer is the newer of the two.
+        let isLate = try withLock {
+            let now = try mirroredTranslations().first { $0.module == module }?.languages.mapValues(\.textDigest) ?? [:]
+            guard now == fetched.languages.mapValues(\.textDigest) else { return now != listed.mapValues(\.textDigest) }
             try placeFile(try encoder.encode(fetched), at: url)
+            return false
         }
-        return fetched.languages
+        return isLate ? try confirmedTranslations(of: module, asking: asking) : fetched.languages
     }
 
     // MARK: - The copy of a served store

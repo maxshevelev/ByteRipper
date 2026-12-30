@@ -96,4 +96,44 @@ final class StoredTranslationsTests: XCTestCase {
         XCTAssertEqual(store.verify().count, 1)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), newer, "left as it was")
     }
+
+    private func served(_ text: String?) -> ServedTranslations {
+        var answer = ServedTranslations(module: module)
+        guard let text else { return answer }
+        let digest = SHA256Digest(data: Data(text.utf8))
+        answer.languages["ru"] = .init(textDigest: DescriptionSections.digest(of: ["summary": digest]), confirmedAt: "1",
+                                       sections: ["summary": .init(source: digest, text: text)])
+        return answer
+    }
+
+    /// An answer that was on its way while its translation was taken from the
+    /// readers, or another confirmed, is not shown; one newer than the list is.
+    func testALateAnswerIsNotShown() throws {
+        for (now, shown) in [(nil, nil), ("New.", "New."), ("Old.", "Old.")] as [(String?, String?)] {
+            let root = directory.appendingPathComponent(now ?? "none")
+            var copy = try ContentStore(root: root)
+            copy.mirrorsOffline = true
+            try copy.mirrorTranslations(.init(modules: [served("Old.")]))
+            let asked = Counter(), lists = copy, after = ServedStoreProtocol.Translations(modules: now == nil ? [] : [served(now)])
+            let answers = [served("Old."), served(now)]
+            copy.partSource = .init(root: { _ in nil }, files: { _ in [:] }, translations: { _ in
+                let turn = asked.next()
+                if turn == 0 { try lists.mirrorTranslations(after) }
+                return answers[min(turn, 1)]
+            })
+            XCTAssertEqual(try copy.confirmedTranslations(of: module)["ru"]?.sections["summary"]?.text, shown)
+        }
+        var copy = try ContentStore(root: directory.appendingPathComponent("behind"))
+        copy.mirrorsOffline = true
+        try copy.mirrorTranslations(.init(modules: [served("Old.")]))
+        let newer = served("New.")
+        copy.partSource = .init(root: { _ in nil }, files: { _ in [:] }, translations: { _ in newer })
+        XCTAssertEqual(try copy.confirmedTranslations(of: module), newer.languages, "the list is the one behind")
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = -1
+        func next() -> Int { lock.withLock { count += 1; return count } }
+    }
 }
