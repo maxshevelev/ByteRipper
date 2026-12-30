@@ -17,6 +17,8 @@ struct CodeViewPosition: Equatable {
     var description: NSPoint?
     /// The link in the description the reader followed, flashed on the way back.
     var descriptionMark: NSRange?
+    /// The language it was in: in another one that range is other words.
+    var descriptionLanguage: String?
 }
 
 /// Back and Forward, carried from one Code panel to another drawing the same

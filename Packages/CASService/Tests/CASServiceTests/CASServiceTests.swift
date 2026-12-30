@@ -995,21 +995,23 @@ final class CASServiceTests: XCTestCase {
         let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrors)
         let copy = try await mirror.connect(), id = service.feed.storeID
         func shown(_ store: ContentStore) async throws -> String? {
-            try await Task.detached { try store.confirmedTranslation(of: module, language: "ru")?.text(order: nil) }.value
+            try await Task.detached {
+                let texts = DescriptionTexts(english: "# Fan", translations: try store.confirmedTranslations(of: module))
+                return texts.translations["ru"] == nil ? nil : texts.markdown(in: "ru")
+            }.value
         }
         func away() async throws -> String? {
             let root = try XCTUnwrap(StoreMirror.copy(of: id, in: mirrors))
             defer { _ = try? mirror.register(storeID: id) }
             return try await shown(try ContentStore(root: root))
         }
-        // Known of, and never opened here.
+        // Known of, and never opened here: without asking it is not there.
+        XCTAssertThrowsError(try copy.confirmedTranslations(of: module, asking: false))
         do { _ = try await away(); XCTFail("nothing here has the text") } catch {}
         let text = try await shown(copy)
         XCTAssertEqual(text, "# Fan\n\nКрутит вентилятор.\n")
         let kept = try await away()
         XCTAssertEqual(kept, text)
-        let none = try await Task.detached { try copy.confirmedTranslation(of: module, language: "de") }.value
-        XCTAssertNil(none)
 
         try decide(module) { translation, _ in
             _ = try translation.withdraw(text: translation.confirmed!.textDigest, note: "Ошибка.", by: self.reviewer)
@@ -1036,7 +1038,7 @@ final class CASServiceTests: XCTestCase {
         for (isOlder, has) in [(false, true), (true, false), (false, true)] {
             NoTranslationsRoute.isOn.withLock { $0 = isOlder }
             let copy = try await mirror.connect()
-            let found = try await Task.detached { try copy.confirmedTranslation(of: module, language: "ru") != nil }.value
+            let found = try await Task.detached { try copy.confirmedTranslations(of: module)["ru"] != nil }.value
             XCTAssertEqual(found, has)
         }
     }

@@ -2365,7 +2365,7 @@ private struct ChecksumPass: Sendable {
     /// **Open with Code** opens what is loaded and reads nothing again.
     func showModuleSummary(for nodeID: NodeID, beside view: NSView) {
         guard let tree, tree.isReady, let root = UEFIToolModule.codeAnalysisRoot,
-              let manifest = codeAnalysisManifests[nodeID], let digest = manifest.reading?.description
+              let manifest = codeAnalysisManifests[nodeID], manifest.reading?.description != nil
         else { return }
         // The module's name as its analysis has it — the description's title;
         // the file's only where the analysis has none.
@@ -2377,15 +2377,20 @@ private struct ChecksumPass: Sendable {
         let popover = controller.showModuleSummary(name: name, beside: view)
         let dependencies = UEFICodeOpening.dependencyOutline(ofModule: nodeID, in: tree, names: guids)
         let index = codeAnalysisIndex
+        let wanted = DescriptionLanguage.wanted
         Task { [weak self, weak popover] in
-            let text = await StoreReading.run { () -> String? in
-                guard let store = try? ContentStore(root: root, create: false),
-                      let data = try? store.object(digest) else { return nil }
-                return String(data: data, encoding: .utf8)
+            // What is here at once, then with a translation the server has to
+            // be asked for.
+            for asking in [false, true] {
+                let text = await StoreReading.run { () -> String? in
+                    guard let texts = try? ContentStore(root: root, create: false)
+                        .descriptionTexts(for: manifest, asking: asking) else { return nil }
+                    return texts.markdown(in: texts.language(for: wanted))
+                }
+                guard self != nil, let popover else { return }
+                popover.showSummary(text.flatMap { ModuleSummary.of(description: $0) }
+                    ?? L("The module's description has no summary."))
             }
-            guard self != nil, let popover else { return }
-            popover.showSummary(text.flatMap { ModuleSummary.of(description: $0) }
-                ?? L("The module's description has no summary."))
         }
         Task { [weak self, weak popover] in
             do {

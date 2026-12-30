@@ -8,6 +8,7 @@ import Foundation
     private weak var dock: FragmentPanels?
     private var watcher: CodeStoreWatcher?
     private var rootObserver: NSObjectProtocol?
+    private var translationsObserver: NSObjectProtocol?
     /// How many times the store was looked through for what is shown: only the
     /// last look redraws.
     private var scans = 0
@@ -15,6 +16,7 @@ import Foundation
     init(dock: FragmentPanels) { self.dock = dock }
 
     deinit {
+        if let translationsObserver { NotificationCenter.default.removeObserver(translationsObserver) }
         if let rootObserver { NotificationCenter.default.removeObserver(rootObserver) }
     }
 
@@ -23,6 +25,13 @@ import Foundation
     /// follow; it costs nothing while nothing is written.
     func follow() {
         guard watcher == nil else { return }
+        if translationsObserver == nil {
+            translationsObserver = NotificationCenter.default.addObserver(
+                forName: CodeAnalysisLocation.translationsMayHaveChanged, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.dock?.tab?.reloadTranslations() }
+            }
+        }
         watcher = CodeStoreWatcher(root: CodeAnalysisStore.root) { [weak self] in
             MainActor.assumeIsolated { self?.changed() }
         }

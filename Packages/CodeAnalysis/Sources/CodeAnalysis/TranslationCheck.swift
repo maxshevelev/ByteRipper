@@ -64,6 +64,15 @@ public enum TranslationCheck {
         return found
     }
 
+    /// The addresses in a text that `differences` compares, as they stand in
+    /// it: a reader's side makes a link of these and of no other.
+    public static func linkTargets(of text: String) -> Set<String> {
+        Set(Facts(text, decimalComma: true).links.compactMap { link in
+            // Without a title after it, or the angle brackets round it.
+            link.split(whereSeparator: \.isWhitespace).first?.trimmingCharacters(in: ["<", ">"])
+        })
+    }
+
     private static func counts(_ items: [String]) -> [String: Int] {
         items.reduce(into: [:]) { $0[$1, default: 0] += 1 }
     }

@@ -60,6 +60,9 @@ let package = Package(
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "HelpUI", package: "HelpUI"),
+            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
+            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
             .product(name: "TestWindowHiding", package: "TestWindowHiding")
         ])
     ]

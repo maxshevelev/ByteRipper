@@ -234,7 +234,7 @@ extension CodePaneView {
 
     /// The description arrived, or changed, while a search stands: it is
     /// searched again so the description's occurrences are in the result.
-    func searchDescriptionAgainIfChanged(_ markdown: String?) {
+    func searchDescriptionAgainIfChanged() {
         guard let query = searchedAll, searchPanel.places.contains(.description) else { return }
         let text = descriptionView.hasDescription ? descriptionView.textView.string : nil
         guard text != searchedDescription else { return }

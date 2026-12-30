@@ -6245,6 +6245,22 @@ final class CodePaneViewTests: XCTestCase {
                                .init(range: NSRange(location: 6, length: 3), removed: false)])
     }
 
+    /// The English a comparison asked for goes with it, however it ends: by
+    /// clearing the marks, or by a revision that cannot be read.
+    func testTheEnglishOfAComparisonGoesWithIt() async throws {
+        let view = try describedPane(revision: 5, description: sampleDescription)
+        view.onReadDescription = { $0 == 3 ? self.olderDescription : nil }
+        view.showDescription(true)
+        view.chooseDescriptionRevision(3)
+        await view.descriptionRead?.value
+        XCTAssertTrue(view.descriptionView.comparesOnRequest)
+        view.clearNewMarks()
+        XCTAssertFalse(view.descriptionView.comparesOnRequest)
+        view.chooseDescriptionRevision(4)
+        await view.descriptionRead?.value
+        XCTAssertFalse(view.descriptionView.comparesOnRequest)
+    }
+
     /// With the description on screen the bar compares the description, with
     /// the revisions that changed it; the code keeps its own comparison. The
     /// diff is drawn in the code diff's colours, its links still lead to the

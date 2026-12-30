@@ -182,6 +182,7 @@ import ToolModuleKit
     public let titleBarHelp: NSView = HelpButton.greyCircle(for: .topic(.codePanel))
 
     let descriptionView = CodeDescriptionView()
+    private var descriptionTexts: DescriptionTexts?
     let diffView = CodeDiffView()
     /// The artifact this pane showed before a later revision of its reading
     /// replaced it: what Diff compares the code against, nil while the pane
@@ -600,6 +601,7 @@ import ToolModuleKit
         readRevisions = [:]
         readOrder = []
         revisionsBeingRead = []
+        descriptionTexts = nil
         // The description's mark. The reader's chosen comparison stays: it
         // names a revision, which outlives the reading, and is drawn again
         // over the new text when it arrives (`setModuleDescription`).
@@ -1304,11 +1306,16 @@ import ToolModuleKit
     /// when it has none. The app reads it from the store after the pane is
     /// made, so the code is never kept waiting for it.
     public func setModuleDescription(_ markdown: String?) {
-        descriptionView.show(markdown)
+        setModuleDescription(DescriptionTexts(english: markdown))
+    }
+
+    public func setModuleDescription(_ texts: DescriptionTexts) {
+        descriptionTexts = texts
+        descriptionView.show(texts)
         if descriptionChoice != nil { applyDescriptionComparison() }
         findTextMayHaveChanged()
-        searchDescriptionAgainIfChanged(markdown)
-        hasDescription = !(markdown ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        searchDescriptionAgainIfChanged()
+        hasDescription = !(texts.english ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if opensOnDescription, hasDescription { showDescription(true) }
         opensOnDescription = false
         if let origin = pendingDescriptionScroll {
@@ -1316,6 +1323,20 @@ import ToolModuleKit
             layoutSubtreeIfNeeded()
             descriptionView.scroll(to: origin)
         }
+    }
+
+    /// The translations of the description shown may have changed: other texts
+    /// take its place where the reader is, the same ones leave it alone.
+    public func refreshModuleDescription(_ texts: DescriptionTexts) {
+        guard let shown = descriptionTexts, shown != texts, shown.english == texts.english else { return }
+        descriptionTexts = texts
+        descriptionView.refresh(texts)
+    }
+
+    /// The description is on screen in other words: a search looks at them.
+    func descriptionTextChanged() {
+        findTextMayHaveChanged()
+        searchDescriptionAgainIfChanged()
     }
 
     /// Whether the description, once read, takes the code's place: a module
@@ -3438,6 +3459,8 @@ import ToolModuleKit
         descriptionView.translatesAutoresizingMaskIntoConstraints = false
         descriptionView.isHidden = true
         descriptionView.onChooseSection = { [weak self] index in self?.goToDescriptionSection(index) }
+        descriptionView.onTextChanged = { [weak self] in self?.descriptionTextChanged() }
+        descriptionView.onComparisonEnded = { [weak self] in self?.chooseDescriptionRevision(nil) }
         descriptionView.onClose = { [weak self] in self?.showDescription(false) }
         descriptionView.onSectionsChanged = { [weak self] in self?.updateHeaderForMode() }
         descriptionView.onFollow = { [weak self] address, link in self?.followFromDescription(address, link: link) }

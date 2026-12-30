@@ -109,7 +109,8 @@ extension CodePaneView {
                          cMark: leavingCMark,
                          cText: state.function.flatMap { model.functions[$0].c },
                          description: showsDescription ? descriptionView.scrollOrigin : nil,
-                         descriptionMark: showsDescription ? leavingDescriptionMark : nil)
+                         descriptionMark: showsDescription ? leavingDescriptionMark : nil,
+                         descriptionLanguage: showsDescription ? descriptionView.shownLanguage : nil)
     }
 
     /// Keeps the current place as the reader has it now, before they leave it.
@@ -325,7 +326,9 @@ extension CodePaneView {
             showDescription(true)
             descriptionView.scroll(to: origin)
             historyChanged()
-            if let mark = place.view.descriptionMark { descriptionView.flash(mark) }
+            if let mark = place.view.descriptionMark, place.view.descriptionLanguage == descriptionView.shownLanguage {
+                descriptionView.flash(mark)
+            }
             return
         }
         leaveDescription()

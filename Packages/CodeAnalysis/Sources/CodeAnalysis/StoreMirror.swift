@@ -70,14 +70,20 @@ public actor StoreMirror {
     /// or the mirror was copied again from the start.
     public private(set) var catalogueMayHaveChanged = false
 
+    /// Whether the last `follow` copied the translations' list, or copied
+    /// everything again: a description on screen may have another text now.
+    public private(set) var translationsMayHaveChanged = false
+
     /// Wait up to `wait` seconds for the server to change, and copy what
     /// changed. Returns the modules copied.
     @discardableResult
     public func follow(wait: Int = 25) async throws -> [SHA256Digest] {
         catalogueMayHaveChanged = false
+        translationsMayHaveChanged = false
         guard let store = mirror, let epoch else {
             try await connect()
             catalogueMayHaveChanged = true
+            translationsMayHaveChanged = true
             return []
         }
         let changes = try await remote.changes(since: seq, epoch: epoch, wait: wait)
@@ -86,6 +92,7 @@ public actor StoreMirror {
             // The server now serves another store: start over in its mirror.
             try await connect()
             catalogueMayHaveChanged = true
+            translationsMayHaveChanged = true
             return []
         }
         if changes.resync || changes.epoch != epoch {
@@ -93,6 +100,7 @@ public actor StoreMirror {
             self.epoch = changes.epoch
             seq = changes.seq
             catalogueMayHaveChanged = true
+            translationsMayHaveChanged = true
             return []
         }
         catalogueMayHaveChanged = changes.catalogue == true || !changes.modules.isEmpty
@@ -102,7 +110,10 @@ public actor StoreMirror {
         }
         if changes.library == true { try await copyLibrary(into: store) }
         if changes.guids == true { try await copyGuids(into: store) }
-        if changes.translations == true { try await copyTranslations(into: store) }
+        if changes.translations == true {
+            try await copyTranslations(into: store)
+            translationsMayHaveChanged = true
+        }
         for chip in changes.registers ?? [] {
             try store.mirrorRegisters(try await remote.registerFile(chip))
         }

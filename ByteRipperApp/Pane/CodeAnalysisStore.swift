@@ -198,12 +198,13 @@ enum CodeAnalysisStore {
         }
     }
 
-    /// The module description a manifest's reading names, read off the main
-    /// actor; nil when it has none or the store cannot give it.
-    static func moduleDescription(for manifest: AnalysisManifest, root: URL? = nil) async -> String? {
+    /// The module description a manifest's reading names, with its
+    /// translations, read off the main actor; empty when it has none or the
+    /// store cannot give it. `asking` as in `ContentStore.descriptionTexts`.
+    static func moduleDescription(for manifest: AnalysisManifest, asking: Bool, root: URL? = nil) async -> DescriptionTexts {
         let root = root ?? self.root
-        return await StoreReading.run { () -> String? in
-            (try? ContentStore(root: root, create: false).moduleDescription(for: manifest)) ?? nil
+        return await StoreReading.run { () -> DescriptionTexts in
+            (try? ContentStore(root: root, create: false).descriptionTexts(for: manifest, asking: asking)) ?? DescriptionTexts(english: nil)
         }
     }
 
@@ -231,6 +232,16 @@ enum CodeAnalysisStore {
 }
 
 extension CodePaneView {
+    /// The translations as the server has them now, in the place of those shown.
+    func reloadTranslations() {
+        let manifest = self.manifest, generation = readingGeneration
+        Task { @MainActor [weak self] in
+            let texts = await CodeAnalysisStore.moduleDescription(for: manifest, asking: true)
+            guard let self, self.readingGeneration == generation else { return }
+            self.refreshModuleDescription(texts)
+        }
+    }
+
     /// Reads the description the pane's reading names and shows it: after
     /// the pane is drawn, so the code never waits for the store. A screen
     /// opened afresh, with no place to go back to, opens on the description
@@ -242,9 +253,10 @@ extension CodePaneView {
         let manifest = self.manifest
         let generation = readingGeneration
         Task { @MainActor [weak self] in
-            let text = await CodeAnalysisStore.moduleDescription(for: manifest)
+            let texts = await CodeAnalysisStore.moduleDescription(for: manifest, asking: false)
             guard let self, self.readingGeneration == generation else { return }
-            self.setModuleDescription(text)
+            self.setModuleDescription(texts)
+            self.reloadTranslations()
         }
         // The rows of the record sections, from the same revision's review
         // document; only a profile with record tables has any to show.

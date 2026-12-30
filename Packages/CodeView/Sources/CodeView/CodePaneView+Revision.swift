@@ -58,6 +58,7 @@ extension CodePaneView {
     // help: panel.code.diff
     func chooseDescriptionRevision(_ revision: Int?) {
         descriptionChoice = revision.map { .against($0) } ?? .noComparison
+        descriptionView.comparesOnRequest = revision != nil
         compareDescription(with: revision)
     }
 
@@ -70,6 +71,8 @@ extension CodePaneView {
         case .against(let revision): wanted = revision
         case nil: wanted = descriptionMark
         }
+        // Nothing asked for any more: the reader's own language again.
+        if wanted == nil || descriptionChoice == nil { descriptionView.comparesOnRequest = false }
         guard wanted != descriptionBaseline?.revision || (wanted != nil && descriptionBaseline == nil) else { return }
         compareDescription(with: wanted)
     }
@@ -101,6 +104,7 @@ extension CodePaneView {
             } else {
                 self.selectRevisionItem(nil)
                 self.unreadableFunction = self.openFunctionEntry
+                if self.descriptionBaseline == nil { self.descriptionView.comparesOnRequest = false }
                 self.onRevisionUnreadable?(revision)
             }
         }

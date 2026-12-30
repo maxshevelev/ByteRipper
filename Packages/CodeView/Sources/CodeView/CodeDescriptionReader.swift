@@ -1,4 +1,5 @@
 import AppKit
+import CodeAnalysis
 import ToolModuleKit
 
 /// A module's description, read where its code is not open: the code pane's
@@ -30,6 +31,17 @@ public final class CodeDescriptionReader: NSView {
 
     /// The description to show; nil says the module has none.
     public func show(_ markdown: String?) { view.show(markdown) }
+    public func show(_ texts: DescriptionTexts) { view.show(texts) }
+    /// The same description with other translations: what is on screen stays
+    /// where its words do.
+    public func refresh(_ texts: DescriptionTexts) { view.refresh(texts) }
+
+    /// The choice of its language, for the owner's own title row: the
+    /// description there has no title line to stand in.
+    public func takeLanguageButton() -> NSView { view.takeLanguageButton() }
+
+    /// A choice of the language as a click makes it, for a test.
+    public func chooseLanguage(_ title: String) { view.chooseLanguage(title) }
 
     /// Nothing read yet: the view stands empty until `show`.
     public func clear() { view.show(nil, loaded: false) }

@@ -65,12 +65,15 @@ struct CatalogModuleOpening {
         Failure(message: L("The analysis server keeps no bytes of this module. Open it from a dump that holds it."))
     }
 
-    /// The module's description, the newest analysis's; nil when it has none.
-    static func description(of module: SHA256Digest, root: URL? = nil) async -> String? {
+    /// The module's description, the newest analysis's; empty when it has none.
+    /// `asking` as in `ContentStore.descriptionTexts`.
+    static func description(of module: SHA256Digest, asking: Bool, root: URL? = nil) async -> DescriptionTexts {
         let root = root ?? CodeAnalysisStore.root
-        return await StoreReading.run { () -> String? in
-            guard let manifest = CodeAnalysisIndex.load(from: root, module: module).newest(for: module) else { return nil }
-            return (try? ContentStore(root: root, create: false).moduleDescription(for: manifest)) ?? nil
+        return await StoreReading.run { () -> DescriptionTexts in
+            guard let manifest = CodeAnalysisIndex.load(from: root, module: module).newest(for: module),
+                  let texts = try? ContentStore(root: root, create: false).descriptionTexts(for: manifest, asking: asking)
+            else { return DescriptionTexts(english: nil) }
+            return texts
         }
     }
 }

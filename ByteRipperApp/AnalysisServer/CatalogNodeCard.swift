@@ -68,7 +68,10 @@ final class CatalogNodeCard: NSView {
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.imageScaling = .scaleNone
         titleIcon.setContentHuggingPriority(.required, for: .horizontal)
-        let header = NSStackView(views: [titleIcon, titleField])
+        let languageButton = descriptionReader.takeLanguageButton()
+        languageButton.setContentHuggingPriority(.required, for: .horizontal)
+        titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [titleIcon, titleField, languageButton])
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 6
@@ -207,8 +210,12 @@ final class CatalogNodeCard: NSView {
         openingBar.startAnimation(nil)
     }
 
-    /// The module's description; nil says it has none.
-    func setDescription(_ markdown: String?) { descriptionReader.show(markdown) }
+    /// The module's description; an empty one says it has none.
+    func setDescription(_ texts: DescriptionTexts) { descriptionReader.show(texts) }
+    /// The same module's with other translations.
+    func refreshDescription(_ texts: DescriptionTexts) { descriptionReader.refresh(texts) }
+    /// The choice of its language as a click makes it, for a test.
+    func chooseLanguage(_ title: String) { descriptionReader.chooseLanguage(title) }
 
     @objc private func openCode() { onOpenCode?() }
 

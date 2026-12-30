@@ -428,6 +428,16 @@
 "Deleted on another Mac" = "Видалено на іншому Mac";
 "Description" = "Опис";
 "License" = "Ліцензія";
+"What it is" = "Що це";
+"What it does" = "Що робить";
+"Execution flow" = "Порядок роботи";
+"Interactions" = "Взаємодія";
+"Inside the module" = "Будова модуля";
+"Failures" = "Несправності";
+"Known problems" = "Відомі недоліки";
+"Terms" = "Терміни";
+"Language of the description" = "Мова опису";
+"The English description is newer than this translation" = "Англійський опис новіший за цей переклад";
 "Show or hide the module's description" = "Показати або сховати опис модуля";
 "Close the description" = "Закрити опис";
 "Sections of the description" = "Розділи опису";

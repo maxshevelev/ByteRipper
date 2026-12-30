@@ -414,6 +414,11 @@ extension PanelDockTab {
         }
     }
 
+    /// The descriptions on this tab's code panes, in the texts there are now.
+    func reloadTranslations() {
+        for pane in [ownCodePane].compactMap({ $0 }) + fragments.codePanes { pane.reloadTranslations() }
+    }
+
     /// The code pane that has the keyboard — the tab's code screen or a code
     /// panel in the dock — when one has.
     ///

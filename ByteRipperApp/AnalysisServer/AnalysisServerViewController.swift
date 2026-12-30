@@ -59,6 +59,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// tab forward again does not read it again.
     private var catalogueShown = false
     private var catalogueObserver: NSObjectProtocol?
+    private var translationsObserver: NSObjectProtocol?
     /// The read a feed step asked for, a second after the last step: a run
     /// of publishes is one read.
     private var feedRead: Task<Void, Never>?
@@ -115,6 +116,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         if let catalogueObserver { NotificationCenter.default.removeObserver(catalogueObserver) }
+        if let translationsObserver { NotificationCenter.default.removeObserver(translationsObserver) }
     }
 
     override func loadView() {
@@ -219,6 +221,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 self?.catalogueMayHaveChanged()
                 self?.openWaitingPanels()
             }
+        }
+        translationsObserver = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.translationsMayHaveChanged, object: location, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadCardDescription() }
         }
         // The tree follows View ▸ Zoom, as the code navigator does.
         // Only while the tab is in front: a tab behind another catches up
@@ -683,13 +690,26 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             guard !Task.isCancelled else { return }
             async let ids: Set<String>? = { guard let client else { return nil }
                 return try? await client.firmwareIDs(ofModule: sha) }()
-            async let text = CatalogModuleOpening.description(of: sha)
+            async let text = CatalogModuleOpening.description(of: sha, asking: false)
             async let ready = CatalogModuleOpening.check(sha)
             let (found, markdown, code) = await (ids, text, ready)
             guard let self, !Task.isCancelled else { return }
             if let found { self.showListed(found, boards: boards, asked: asked) }
             self.card.setDescription(markdown)
             self.card.setCode(code)
+            self.reloadCardDescription()
+        })
+    }
+
+    /// The translations of the chosen module's description, as the server has
+    /// them now.
+    private func reloadCardDescription() {
+        guard outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? CatalogTreeNode,
+              case .module(let module) = node.kind else { return }
+        cardReads.append(Task { [weak self] in
+            let texts = await CatalogModuleOpening.description(of: module.module, asking: true)
+            guard let self, !Task.isCancelled else { return }
+            self.card.refreshDescription(texts)
         })
     }
 

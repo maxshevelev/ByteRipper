@@ -76,8 +76,8 @@ public struct DescriptionSections: Equatable, Sendable {
     }
 
     /// The whole text again from sections by name, in the order given.
-    static func joined(_ sections: [(name: String, text: String)]) -> String {
-        sections.map { $0.name == summary ? $0.text : "## \($0.name)\n\n\($0.text)" }.joined(separator: "\n")
+    static func joined(_ sections: [(name: String, text: String)], heading: (String) -> String = { $0 }) -> String {
+        sections.map { $0.name == summary ? $0.text : "## \(heading($0.name))\n\n\($0.text)" }.joined(separator: "\n")
     }
 
     /// The text as the owner stores one (`Harvest.normalized`): line ends as

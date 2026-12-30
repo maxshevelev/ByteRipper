@@ -11,6 +11,11 @@ public struct ServedTranslations: Codable, Equatable, Sendable {
         public var text: String?
     }
 
+    /// A section with its text, by its English heading.
+    struct Named: Equatable, Sendable {
+        let name: String, text: String
+    }
+
     public struct Language: Codable, Equatable, Sendable {
         public var textDigest: SHA256Digest
         public var confirmedAt: String
@@ -27,12 +32,13 @@ public struct ServedTranslations: Codable, Equatable, Sendable {
                 || english.sections.contains { sections[$0.name]?.source != $0.digest }
         }
 
-        /// The whole text, its headings in English and in the English text's
-        /// order, a section that one no longer has last; nil without the texts.
-        public func text(order english: DescriptionSections?) -> String? {
+        /// The sections in the English text's order, one that it no longer has
+        /// last; nil without the texts.
+        func named(order english: DescriptionSections?) -> [Named]? {
             let order = english?.sections.map(\.name) ?? []
-            let parts = (order + DescriptionSections.names.filter { !order.contains($0) }).compactMap { name in sections[name]?.text.map { (name: name, text: $0) } }
-            return parts.isEmpty || parts.count != sections.count ? nil : DescriptionSections.joined(parts)
+            let parts = (order + DescriptionSections.names.filter { !order.contains($0) })
+                .compactMap { name in sections[name]?.text.map { Named(name: name, text: $0) } }
+            return parts.isEmpty || parts.count != sections.count ? nil : parts
         }
 
         /// Whether the texts are those the digest names.
@@ -66,20 +72,20 @@ extension ContentStore {
         try translations(of: module).map { ServedTranslations($0, texts: texts) } ?? ServedTranslations(module: module)
     }
 
-    /// The confirmed text of a module in a language, for the app; nil when
-    /// there is none. A copy of a served store asks its server for a text the
-    /// first time it is shown, and throws where it cannot: then there is one,
-    /// and it is not here.
-    public func confirmedTranslation(of module: SHA256Digest, language: String) throws -> ServedTranslations.Language? {
-        guard isMirror else { return try servedTranslations(of: module).languages[language] }
-        guard let listed = try mirroredTranslations().first(where: { $0.module == module })?.languages[language] else { return nil }
+    /// The confirmed texts of a module by language, for the app; empty when
+    /// there are none. A copy of a served store asks its server for them the
+    /// first time they are shown, and throws where it cannot: then there are
+    /// some, and they are not here. So it does, unasked, with `asking` false.
+    public func confirmedTranslations(of module: SHA256Digest, asking: Bool = true) throws -> [String: ServedTranslations.Language] {
+        guard isMirror else { return try servedTranslations(of: module).languages }
+        guard let listed = try mirroredTranslations().first(where: { $0.module == module })?.languages, !listed.isEmpty else { return [:] }
         let url = translationCopyURL(module)
-        if let held = try? decoder.decode(ServedTranslations.self, from: readFile(url)).languages[language],
-           held.textDigest == listed.textDigest, held.isWhole { return held }
-        guard let ask = partSource?.translations else { throw CodeAnalysisError.objectMissing(listed.textDigest.hex) }
+        if let held = try? decoder.decode(ServedTranslations.self, from: readFile(url)).languages,
+           held.mapValues(\.textDigest) == listed.mapValues(\.textDigest), held.values.allSatisfy(\.isWhole) { return held }
+        guard asking, let ask = partSource?.translations else { throw CodeAnalysisError.objectMissing(module.hex) }
         let fetched = try ask(module)
         guard fetched.module == module, fetched.languages.values.allSatisfy(\.isWhole) else {
-            throw CodeAnalysisError.objectCorrupt(listed.textDigest.hex)
+            throw CodeAnalysisError.objectCorrupt(module.hex)
         }
         // The list may have moved on while the text was asked for: only what
         // it names now is kept.
@@ -88,7 +94,7 @@ extension ContentStore {
             guard now?.languages.mapValues(\.textDigest) == fetched.languages.mapValues(\.textDigest) else { return }
             try placeFile(try encoder.encode(fetched), at: url)
         }
-        return fetched.languages[language]
+        return fetched.languages
     }
 
     // MARK: - The copy of a served store

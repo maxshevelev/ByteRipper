@@ -79,6 +79,9 @@ final class CodeAnalysisLocation {
     /// a link, a device, a module published — for the Analysis Server tab,
     /// which reads the catalogue again at once.
     static let catalogueMayHaveChanged = Notification.Name("CodeAnalysisLocationCatalogueMayHaveChanged")
+    /// The feed told of the descriptions' translations, or all was copied
+    /// again. Their folder is not among those `CodeStoreWatcher` follows.
+    static let translationsMayHaveChanged = Notification.Name("CodeAnalysisLocationTranslationsMayHaveChanged")
 
     /// Posted when `agentAccess` changes: the tools an agent is given follow it.
     static let agentAccessDidChange = Notification.Name("CodeAnalysisLocationAgentAccessDidChange")
@@ -388,10 +391,14 @@ final class CodeAnalysisLocation {
                 UEFIToolModule.codeAnalysisRoot = store.root
                 heartbeatWatch.connected(at: Date())
                 state = .connected(store: storeID)
+                NotificationCenter.default.post(name: Self.translationsMayHaveChanged, object: self)
                 try? await mirror.collectGarbage()
                 pause = 2
                 while !Task.isCancelled {
                     try await mirror.follow(wait: 25)
+                    if await mirror.translationsMayHaveChanged {
+                        NotificationCenter.default.post(name: Self.translationsMayHaveChanged, object: self)
+                    }
                     if await mirror.catalogueMayHaveChanged {
                         NotificationCenter.default.post(name: Self.catalogueMayHaveChanged, object: self)
                     }

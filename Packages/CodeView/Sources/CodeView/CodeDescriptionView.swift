@@ -53,7 +53,20 @@ import ToolModuleKit
     private let scroll = NSScrollView()
     private let text = DescriptionTextView(usingTextLayoutManager: false)
     private let placeholder = NSTextField(wrappingLabelWithString: "")
+    /// The choice of the language, in the first line; hidden without one.
+    private let languageButton = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var languageWatch: NSObjectProtocol?
+    /// Other words are on screen now.
+    var onTextChanged: (() -> Void)?
+    /// A translation chosen took the place of the comparison asked for.
+    var onComparisonEnded: (() -> Void)?
+    /// The language of the text as drawn.
+    private(set) var shownLanguage = DescriptionTexts.original
+    private var texts = DescriptionTexts(english: nil)
+    /// The text in the language shown.
     private var markdown: String?
+    /// The links of a translation that may be followed; nil for the English.
+    private var linkTargets: Set<String>?
     private var loaded = false
     /// The description of the revision compared with, while there is one:
     /// "" when it had none. The text is then drawn as the code's diff is, what
@@ -83,7 +96,18 @@ import ToolModuleKit
         text.textContainer?.widthTracksTextView = true
         text.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
         text.onLink = { [weak self] link, at in self?.clicked(link, at: at) ?? false }
-        text.overlay = closeButton
+        text.overlays = [closeButton, languageButton]
+        languageButton.controlSize = .small
+        languageButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        languageButton.target = self
+        languageButton.action = #selector(languageChosen)
+        languageButton.isHidden = true
+        text.accessory = languageButton
+        languageWatch = NotificationCenter.default.addObserver(
+            forName: DescriptionLanguage.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showAgain() }
+        }
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -158,11 +182,123 @@ import ToolModuleKit
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit { if let languageWatch { NotificationCenter.default.removeObserver(languageWatch) } }
+
+    /// The choice of the language, to stand somewhere else than in the text.
+    func takeLanguageButton() -> NSPopUpButton {
+        text.accessory = nil
+        return languageButton
+    }
+
+    /// For a test: the languages offered, and a choice as a click makes it.
+    var offeredLanguages: [String] { languageButton.isHidden ? [] : languageButton.itemTitles }
+    var languageHelp: String? { languageButton.toolTip }
+    var languageFrame: NSRect { languageButton.frame }
+    func chooseLanguage(_ title: String) {
+        languageButton.selectItem(withTitle: title)
+        languageChosen()
+    }
+
     /// The description to show; nil once loaded means the module has none.
     func show(_ markdown: String?, loaded: Bool = true) {
-        self.markdown = markdown
+        show(DescriptionTexts(english: markdown), loaded: loaded)
+    }
+
+    /// The same with its translations, in the language the reader wants.
+    func show(_ texts: DescriptionTexts, loaded: Bool = true) {
+        self.texts = texts
         self.loaded = loaded
+        updateLanguage()
         redraw()
+    }
+
+    // MARK: - The language
+
+    /// The language on screen. A comparison the reader asked for is of the
+    /// English: revisions hold no other text.
+    var language: String {
+        comparesOnRequest ? DescriptionTexts.original : texts.language(for: DescriptionLanguage.wanted)
+    }
+
+    /// The reader chose a revision to compare with, or took it back: the
+    /// English is shown for it, until they choose a language again.
+    var comparesOnRequest = false {
+        didSet { if comparesOnRequest != oldValue { showAgain() } }
+    }
+
+    private func updateLanguage() {
+        let shown = language
+        shownLanguage = shown
+        var isTranslated = false
+        if shown != DescriptionTexts.original, let translated = texts.markdown(in: shown, heading: { Self.heading($0, in: shown) }) {
+            markdown = translated
+            linkTargets = TranslationCheck.linkTargets(of: translated)
+            isTranslated = true
+        } else {
+            markdown = texts.english
+            linkTargets = nil
+        }
+        let languages = texts.languages
+        languageButton.removeAllItems()
+        languageButton.addItems(withTitles: languages.map(DescriptionLanguage.name))
+        for (item, language) in zip(languageButton.itemArray, languages) { item.representedObject = language }
+        languageButton.selectItem(at: languages.firstIndex(of: shown) ?? 0)
+        languageButton.isHidden = languages.count < 2
+        // help: panel.code.description-language
+        ControlHelp.describe(languageButton, name: L("Language of the description"),
+                             tooltip: isTranslated && texts.translations[shown]?.isStale == true
+                                ? L("The English description is newer than this translation")
+                                : L("Language of the description"))
+        text.placeAccessory()
+    }
+
+    /// The same description with the texts there are now. One not read yet is
+    /// shown for the first time.
+    func refresh(_ texts: DescriptionTexts) {
+        guard loaded else { return show(texts) }
+        guard texts != self.texts else { return }
+        self.texts = texts
+        showAgain()
+    }
+
+    /// The texts, the choice or the comparison changed: drawn again only when
+    /// that puts other words on screen, and in another language at the section
+    /// being read.
+    private func showAgain() {
+        let before = (language: shownLanguage, markdown: markdown), section = currentSection, count = sections.count
+        updateLanguage()
+        guard shownLanguage != before.language || markdown != before.markdown else { return }
+        redraw()
+        if shownLanguage != before.language {
+            if let section, sections.count == count { goToSection(section, flashes: false) } else { scroll(to: .zero) }
+        }
+        onTextChanged?()
+    }
+
+    @objc private func languageChosen() {
+        guard let chosen = languageButton.selectedItem?.representedObject as? String else { return }
+        // Every description on screen hears it, this one too.
+        DescriptionLanguage.choose(chosen)
+        guard comparesOnRequest, texts.language(for: chosen) != DescriptionTexts.original else { return }
+        // Only the English is compared: a translation ends it.
+        comparesOnRequest = false
+        onComparisonEnded?()
+    }
+
+    /// The fixed headings in a language the app speaks; English in another.
+    static func heading(_ name: String, in language: String) -> String {
+        guard let language = AppLanguage(rawValue: language) else { return name }
+        switch name {
+        case "What it is": return L("What it is", in: language)
+        case "What it does": return L("What it does", in: language)
+        case "Execution flow": return L("Execution flow", in: language)
+        case "Interactions": return L("Interactions", in: language)
+        case "Inside the module": return L("Inside the module", in: language)
+        case "Failures": return L("Failures", in: language)
+        case "Known problems": return L("Known problems", in: language)
+        case "Terms": return L("Terms", in: language)
+        default: return name
+        }
     }
 
     /// The revision to compare with, by its description; nil shows the
@@ -178,7 +314,7 @@ import ToolModuleKit
         let origin = scroll.contentView.bounds.origin
         text.tints = []
         shownDiff = nil
-        if let markdown, !markdown.isEmpty, let baseline, baseline != markdown {
+        if let markdown, !markdown.isEmpty, shownLanguage == DescriptionTexts.original, let baseline, baseline != markdown {
             let merged = Self.merged(baseline, markdown)
             let (drawn, tints) = Self.tinted(render(merged.markdown))
             text.textStorage?.setAttributedString(drawn)
@@ -294,11 +430,11 @@ import ToolModuleKit
     }
 
     /// Brings a section's heading to the top of the view, and shows it.
-    func goToSection(_ index: Int) {
+    func goToSection(_ index: Int, flashes: Bool = true) {
         guard sections.indices.contains(index) else { return }
         scroll(to: NSPoint(x: 0, y: rect(of: sections[index].range).minY - size))
         chosenSection = (index, scrollOrigin)
-        flash(sections[index].range)
+        if flashes { flash(sections[index].range) }
         followReading()
     }
 
@@ -594,7 +730,7 @@ import ToolModuleKit
             attributes[.backgroundColor] = CodeColors.descriptionCodeBackground
             if let address = codeTarget(text) { attributes[.link] = codeURL(address) }
         }
-        if let link = run.link, let url = linkURL(link.absoluteString) { attributes[.link] = url }
+        if let link = run.link, let url = linkURL(link.absoluteString), mayFollow(link.absoluteString) { attributes[.link] = url }
         attributes[.font] = font
         return NSAttributedString(string: text, attributes: attributes)
     }
@@ -622,6 +758,15 @@ import ToolModuleKit
         guard let url = URL(string: target), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
         else { return nil }
         return url
+    }
+
+    /// Of a translation only the links its check has compared with the
+    /// English are followed (`TOOL_CONTRACTS.md` L10N-20).
+    private func mayFollow(_ target: String) -> Bool {
+        guard let linkTargets else { return true }
+        let plain = target.removingPercentEncoding ?? target
+        return linkTargets.contains(target) || linkTargets.contains(plain)
+            || linkTargets.contains { $0.removingPercentEncoding == plain }
     }
 
     /// A function's name, or an address the code holds, written as code.
@@ -726,11 +871,37 @@ final class DescriptionTextView: NSTextView, FindBoxHost {
     /// What stands over the text. Under it the text leaves the arrow alone: it
     /// hears the pointer's moves too, and setting its I-beam at each one fights
     /// the button's arrow.
-    weak var overlay: NSView?
+    var overlays: [NSView] = []
+
+    /// What stands in the text's first line, at its right, and scrolls with
+    /// it; the line's words keep clear of it. Left of the close button.
+    var accessory: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let accessory { addSubview(accessory) }
+            placeAccessory()
+        }
+    }
+    private static let accessoryMargin: CGFloat = 40
+
+    func placeAccessory() {
+        guard let container = textContainer else { return }
+        guard let accessory, accessory.superview === self, !accessory.isHidden else {
+            if !container.exclusionPaths.isEmpty { container.exclusionPaths = [] }
+            return
+        }
+        let size = accessory.fittingSize
+        let frame = NSRect(x: max(0, bounds.width - Self.accessoryMargin - size.width), y: 10,
+                           width: size.width, height: size.height)
+        accessory.frame = frame
+        let clear = NSRect(x: frame.minX - 8 - textContainerOrigin.x, y: 0,
+                           width: max(0, bounds.width - frame.minX) + 8, height: frame.maxY - textContainerOrigin.y)
+        if container.exclusionPaths.first?.bounds != clear { container.exclusionPaths = [NSBezierPath(rect: clear)] }
+    }
 
     private func isOverOverlay(_ event: NSEvent) -> Bool {
-        guard let overlay, !overlay.isHiddenOrHasHiddenAncestor else { return false }
-        return overlay.bounds.contains(overlay.convert(event.locationInWindow, from: nil))
+        overlays.contains { !$0.isHiddenOrHasHiddenAncestor
+            && $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -743,7 +914,7 @@ final class DescriptionTextView: NSTextView, FindBoxHost {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if let overlay, !overlay.isHiddenOrHasHiddenAncestor {
+        for overlay in overlays where !overlay.isHiddenOrHasHiddenAncestor {
             addCursorRect(convert(overlay.bounds, from: overlay), cursor: .arrow)
         }
     }
@@ -755,6 +926,7 @@ final class DescriptionTextView: NSTextView, FindBoxHost {
         let clip = enclosingScrollView?.contentView
         let origin = clip?.bounds.origin
         super.setFrameSize(newSize)
+        placeAccessory()
         if let clip, let origin, clip.bounds.origin != origin {
             clip.scroll(to: origin)
             enclosingScrollView?.reflectScrolledClipView(clip)

@@ -2744,11 +2744,9 @@ Its time grows with the length of the text and no faster, whatever the text hold
 
 ### 21.5 What readers get
 
-L10N-24 is the next step: until it is in, the app copies the texts and shows none.
-
 **L10N-20.** The store's routes give **confirmed texts only**: no draft, no word that one exists, no note, no `withdrawn`. A module with only a
 draft is answered as one with nothing. The app and the site draw no HTML from a translated text, and make a link only of an address §21.4
-compares; one without a scheme (`www.…`, `//host`) and a reference link stay plain text.
+compares (`TranslationCheck.linkTargets`); any other, and one without a scheme (`www.…`, `//host`), stays plain text.
 
 **L10N-21.** The served form has no names, inside or at the public entrance: none of `by`, `confirmed_by`, `writers`, `publisher`. So both give
 the same answer, and there is nothing to leave out at one of them.
@@ -2764,9 +2762,13 @@ which does not walk the modules and reads only the files written since; what is 
 step for a translation is no change of the analyses. The list is the one the feed saw last. A record that cannot be read is left out of it and
 read again by itself; until then readers have the English.
 
-**L10N-24.** The app: a switch *As the app / English / Russian* in the Description view, remembered. No confirmed text: English, with a line saying
-so; offline, one never opened here too. Stale: the Russian, with a line that the English is newer. The marks of what the last revision changed are shown on the
-English only. The summary in the UEFI tree follows the switch. The server console and the public site stay English.
+**L10N-24.** The app: a list in the description's first line, in the catalogue's card beside the module's name, offers English and each language the module
+has a confirmed text in; with none there is no list. The choice is one for all modules and is remembered; until it is made the app's language stands. A
+module without the language chosen is shown in English, without a word about it. A stale translation is shown as any other: the list's tooltip alone says
+that the English is newer. No language is named in the app's code. The fixed headings are drawn in the language where the app speaks it. A mark of what
+the last revision changed is shown on the English only. Asking to compare with a revision shows the English, and choosing a translation then ends the comparison. What is on this Mac is
+shown at once; a text the server has to be asked for takes its place when it comes. The summary in the UEFI tree follows the choice.
+The server console and the public site stay English.
 
 **L10N-25.** `code_query` and `ghidra_description` go on giving English and do not mention translations.
 

@@ -428,6 +428,16 @@
 "Deleted on another Mac" = "Auf einem anderen Mac gelöscht";
 "Description" = "Beschreibung";
 "License" = "Lizenz";
+"What it is" = "Was es ist";
+"What it does" = "Aufgaben des Moduls";
+"Execution flow" = "Ablauf";
+"Interactions" = "Zusammenspiel";
+"Inside the module" = "Aufbau des Moduls";
+"Failures" = "Fehlerfälle";
+"Known problems" = "Bekannte Mängel";
+"Terms" = "Begriffe";
+"Language of the description" = "Sprache der Beschreibung";
+"The English description is newer than this translation" = "Die englische Beschreibung ist neuer als diese Übersetzung";
 "Show or hide the module's description" = "Beschreibung des Moduls ein- oder ausblenden";
 "Close the description" = "Beschreibung schließen";
 "Sections of the description" = "Abschnitte der Beschreibung";
