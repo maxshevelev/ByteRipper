@@ -52,6 +52,7 @@ write not read back), not the faults of a board: «недостатки» says t
 | power-on of the board | включение |
 | power sequence (power-on) | последовательность включения |
 | backup copy | резервная копия |
+| boot stage (the EC's start program) | загрузчик (boot stage) at first mention, then загрузчик; «программа начального запуска» where it is described, not named |
 | signature, descriptor | сигнатура, дескриптор |
 
 ## EC firmware
