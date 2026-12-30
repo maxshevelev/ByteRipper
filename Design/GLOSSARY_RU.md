@@ -114,3 +114,8 @@ eSPI, LPC, PMC; GPIO; SHA-256, RSA, ECDSA, AES; register and pin names
 The sleep states are named by their letters; where a reader needs the meaning,
 it is added once: S0 (работа), S3 (сон), S5 (выключено), G3 (полное
 обесточивание).
+
+Abbreviations (the user, 2026-12-30). Common ones stay bare and are never
+spelled out: АЦП, ШИМ, SMBus, GPIO, SPI, PCIe, USB, ACPI and the like. Narrow
+ones are spelled out at first mention: PMC, ETWD, UCSI, a vendor's names for
+its blocks. DXE, PEI and SMM are spelled out at first mention too.
