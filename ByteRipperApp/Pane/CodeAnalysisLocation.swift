@@ -37,10 +37,9 @@ final class CodeAnalysisLocation {
     /// nowhere: the server goes by its name (`serverName`).
     let byteRipperServer: URL?
 
-    /// The address goes in here once the public entrance's checks have ended
-    /// (`Design/SERVER_ACCOUNTS.md` §9). A token is bound to the address it was
+    /// The public entrance (`Design/SERVER_ACCOUNTS.md` §9). A token is bound to the address it was
     /// entered for, so another address here asks everybody for a token anew.
-    nonisolated static let builtInServer: URL? = nil
+    nonisolated static let builtInServer = URL(string: "https://bserver.taila1bfc9.ts.net")
 
     /// Which server this Mac reads.
     enum Choice: String { case byteRipper = "byteripper", own }

@@ -1,7 +1,7 @@
-@source-sha 4f542e8b5c4ed7affdf00a91caf1500824fa2f5f8cb9653c275540ad459c9eb2
+@source-sha d1efb93f7c39196355a562bfc68159936fb6a7fc5010297bf3ab9175aabedea5
 # Codeanalysen und der Analyseserver
 
-> Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines EC-Controllers gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
+> Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines EC-Controllers gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle mit ihm verbundenen Macs gemeinsam nutzen.
 
 Eine Analyse entsteht auf einem Analyseserver mit dem dort installierten Ghidra; ByteRipper selbst analysiert keine Module. Es liest das gespeicherte Ergebnis: Ein Modul des UEFI-Baums, zu dem eine Analyse vorliegt, hat ein Code-Symbol, und **Mit Code öffnen** zeigt seinen Code neben seinen Bytes; der Bereich ist auf [[topic:code-panel|Code-Bereich]] beschrieben. Das Symbol steht hinter dem Namen der Datei des Moduls, ob sie zugeklappt oder aufgeklappt ist, und auch der Abschnitt mit dem Image des Moduls hat es. Eine Zeile, die die Dateien weiterer Module enthält, etwa ein Volume oder ein komprimierter Abschnitt, hat kein Symbol, ob zugeklappt oder aufgeklappt: Der Kreis steht nur an den Zeilen des Moduls selbst. Eine Analyse ist den Bytes des Moduls zugeordnet, nicht dem Dump; dasselbe Modul in einem anderen Dump öffnet daher dieselbe Analyse.
 
@@ -25,7 +25,12 @@ Bei einer anderen Controller-Firmware wird die Zeile anhand der veröffentlichte
 
 ## Wo die Analysen liegen
 
-Die Analysen entstehen und liegen auf einem Analyseserver: `byteripper-server`, einem Programm auf einem Rechner im Netzwerk. Alle Macs, die mit demselben Server verbunden sind, lesen dieselben Analysen; ein einmal durchgesehenes Modul steht damit allen zur Verfügung. Die Adresse des Servers und das Token dieses Macs werden unter **Einstellungen ▸ Codeanalyse** eingegeben.
+Die Analysen entstehen und liegen auf einem Analyseserver. Alle Macs, die mit demselben Server verbunden sind, lesen dieselben Analysen; ein einmal durchgesehenes Modul steht damit allen zur Verfügung. Der Server wird unter **Einstellungen ▸ Codeanalyse** gewählt:
+
+- **ByteRipper-Server** — der Server, der in ByteRipper voreingestellt ist. Er benötigt nur ein Token; es wird auf der Website des Servers in Ihrem Konto erstellt.
+- **Eigener Server** — `byteripper-server`, ein Programm auf einem Rechner in Ihrem Netzwerk. Er benötigt seine Adresse und ein Token.
+
+Was gezeigt wird, hängt vom Token ab:
 
 - **Mit Token** — ByteRipper verbindet sich mit dem Server und zeigt dessen Analysen.
 - **Ohne Token** — gezeigt werden nur die auf diesen Mac kopierten Analysen: die bereits vom Server gelesenen oder, wenn der Mac noch nie mit einem Server verbunden war, die im Ordner `~/Library/Application Support/ByteRipper/Analysis`.
@@ -39,6 +44,16 @@ Zwei Optionen am Ende von **Einstellungen ▸ Codeanalyse** legen fest, wie Anal
 
 ## Verbindung mit einem Server
 
+Verbindung mit dem ByteRipper-Server unter **Einstellungen ▸ Codeanalyse**:
+
+1. **ByteRipper-Server** wählen.
+2. Auf **Token erstellen …** klicken. Die Website des Servers öffnet sich im Browser. Dort anmelden, ein Token erstellen und kopieren.
+3. Das Token eingeben und auf **Verbinden** klicken.
+
+Jeder Server behält auf diesem Mac sein eigenes Token, und auch die Adresse des eigenen Servers bleibt gespeichert; beim Wechsel zwischen den beiden Servern ist daher nichts erneut einzugeben. Adresse und Token aus einer früheren Version von ByteRipper werden weiter als **Eigener Server** verwendet.
+
+## Einen eigenen Server einrichten
+
 Der Server wird einmal eingerichtet, im Terminal des Rechners, auf dem er läuft:
 
 1. `byteripper-server token add --name admin --rights admin` erzeugt das Admin-Token des Servers und gibt es einmal aus. Der Server speichert nur dessen Hash und startet ohne ein solches Token nicht.
@@ -49,12 +64,12 @@ Jede Adresse, auf der der Server lauscht, verlangt ein Token, die Loopback-Adres
 
 Auf jedem Mac unter **Einstellungen ▸ Codeanalyse**:
 
-1. Die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das für diesen Mac erstellte Token eingeben. Ein Name mit Punkt, etwa `server.example.com`, erfordert `https://`. Das Token gilt nur für diese Adresse: Nach einer Änderung der Adresse ist es erneut einzugeben.
+1. **Eigener Server** wählen und die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das für diesen Mac erstellte Token eingeben. Ein Name mit Punkt, etwa `server.example.com`, erfordert `https://`. Das Token gilt nur für diese Adresse: Nach einer Änderung der Adresse ist es erneut einzugeben.
 2. Auf **Verbinden** klicken.
 
-Solange ein Token gespeichert ist, steht anstelle des Tokenfelds **Auf diesem Mac gespeichert**. **Token entfernen …** löscht das Token und trennt die Verbindung zum Server; die Adresse und die bereits auf diesen Mac kopierten Analysen bleiben erhalten. Um ein Token zu ersetzen, wird es entfernt und das neue eingegeben.
+Solange ein Token gespeichert ist, steht anstelle des Tokenfelds **Auf diesem Mac gespeichert**. **Token entfernen …** löscht das Token des gewählten Servers und trennt die Verbindung zu ihm; die Adresse und die bereits auf diesen Mac kopierten Analysen bleiben erhalten. Um ein Token zu ersetzen, wird es entfernt und das neue eingegeben.
 
-Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Server das Token zurück, meldet die Zeile genau das und nicht, der Server sei nicht erreichbar; dabei nennt sie die Rechte, die dem Token fehlen. Das Token liegt in einer Datei, die nur der angemeldete Benutzer lesen kann, `~/Library/Application Support/ByteRipper/Server/token`.
+Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Server das Token zurück, meldet die Zeile genau das und nicht, der Server sei nicht erreichbar; dabei nennt sie die Rechte, die dem Token fehlen. Die Tokens liegen im Ordner `~/Library/Application Support/ByteRipper/Server`, in Dateien, die nur der angemeldete Benutzer lesen kann.
 
 ## Arbeiten mit einem Server
 
@@ -63,7 +78,7 @@ Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Serve
 
 ## Der Tab „Analyseserver“
 
-**Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt die Adresse des Servers und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
+**Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt den Server und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
 
 Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen oder, wo sich die Firmware einer Platine zwischen den Modellen unterscheidet, mit Platine und Modell. Unter einer Platine stehen ihre Firmware-Images, nach ihrer Version benannt; ein Firmware-Image ohne bekannte Version heißt **BIOS-Dump** oder **EC-Dump**. Die Zahl hinter einem Firmware-Image ist die Anzahl seiner Module. **Unbekannt**, der letzte Knoten, enthält die veröffentlichten Module, die noch keiner Platine zugeordnet sind, und erscheint nur, solange es solche Module gibt.
 

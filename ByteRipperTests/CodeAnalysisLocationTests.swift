@@ -67,7 +67,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         address = "http://127.0.0.1:\(try await server.start())"
         location = CodeAnalysisLocation(localRoot: directory.appendingPathComponent("local"),
                                         mirrorsRoot: directory.appendingPathComponent("mirrors"),
-                                        tokenFile: directory.appendingPathComponent("Server/token"))
+                                        tokenFile: directory.appendingPathComponent("Server/token"), byteRipperServer: nil)
         previousRoot = UEFIToolModule.codeAnalysisRoot
     }
 

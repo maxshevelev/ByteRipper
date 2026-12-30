@@ -87,7 +87,6 @@ permissions, and a user has those of the access level given to them (§8).
     after an update. Without one the ByteRipper server is chosen, and it is asked
     nothing until a token is entered.
   - `byteripper-cas` and the skills' scripts read `Server/token` alone.
-  - Until the address is in the code, the app offers the person's own server only.
 - Over plain http a token is sent only to this machine, a private address,
   Tailscale's (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and a name without a dot;
   any other address needs https (accepted on 2026-12-29). `TokenTransport`
