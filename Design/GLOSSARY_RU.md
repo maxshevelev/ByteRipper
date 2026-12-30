@@ -1,0 +1,106 @@
+# Russian glossary for module descriptions
+
+The agreed Russian words for the module descriptions in the code store. The
+descriptions are written for a service-centre technician, like the help, so
+`LOCALIZATION.md` applies in full: the trade's word where Russian has a settled
+one, the English term where it has none, an explanation instead of an invented
+name, and a text of its own instead of a calque.
+
+A term is used as this file gives it in every description. A word not here is
+taken from the Russian help and strings before a new one is made up, and a new
+one is added here first. A compound follows its head word: once «батарея» is
+chosen, a battery pack is «блок батареи», never «блок аккумулятора».
+
+## Section headings
+
+Translated once as interface strings, identical in every description.
+
+| English | Russian |
+|---|---|
+| What it is | Что это |
+| What it does | Что делает |
+| Execution flow | Порядок работы |
+| Interactions | Взаимодействие |
+| Inside the module | Устройство модуля |
+| Failures | Неисправности |
+| Known problems | Известные недостатки |
+| Terms | Термины |
+
+"Known problems" lists the module's own flaws (a wait without a time limit, a
+write not read back), not the faults of a board: «недостатки» says that,
+«проблемы» is vaguer.
+
+## Words already settled elsewhere
+
+| English | Russian |
+|---|---|
+| embedded controller, EC | EC-контроллер; spelled out (embedded controller) only at first mention |
+| flash chip | чип памяти |
+| click | клик, кликнуть; never «щелчок» |
+| the user | пользователь |
+| watchdog | сторожевой таймер |
+| event log | журнал событий |
+| host flags | флаги хоста |
+| start (of the EC) | запуск |
+| power-on of the board | включение |
+| power sequence (power-on) | последовательность включения |
+| backup copy | резервная копия |
+| signature, descriptor | сигнатура, дескриптор |
+
+## EC firmware
+
+| English | Russian | Note |
+|---|---|---|
+| host | хост | the PCH/CPU side that talks to the EC |
+| host interface | интерфейс с хостом | |
+| host command | команда хоста | |
+| EC RAM | EC RAM | kept, as in the help |
+| register | регистр | |
+| interrupt | прерывание | |
+| interrupt handler | обработчик прерывания | |
+| handler | обработчик | |
+| main loop | главный цикл | |
+| task | задача | |
+| timer tick | тик таймера | |
+| state machine | конечный автомат | |
+| flag | флаг | |
+| event | событие | |
+| queue | очередь | |
+| polling | опрос | |
+| step | шаг | |
+| pin | вывод | «вывод GPIO», «вывод GPA0»; not «пин» |
+| level (of a pin) | уровень: высокий, низкий | |
+| pull-up | подтяжка к питанию | |
+| debounce | подавление дребезга | |
+| rail | линия питания | not «шина питания» |
+| standby (EC standby) | дежурный режим | |
+| standby power | дежурное питание | |
+| Power Good | сигнал Power Good | kept |
+| adapter | адаптер питания, then адаптер | not «блок питания» |
+| battery | батарея | not «аккумулятор» |
+| battery pack | блок батареи | |
+| battery gauge | контроллер уровня заряда батареи | the fuel-gauge chip in the pack |
+| battery level, charge | уровень заряда батареи | |
+| battery charger (chip) | контроллер заряда | |
+| sensor | датчик | |
+| thermal sensor | датчик температуры | |
+| fan table | таблица оборотов вентилятора | |
+| PWM | ШИМ | |
+| duty cycle | коэффициент заполнения | not «скважность», which is the inverse quantity |
+| tachometer | датчик оборотов | |
+| throttling | троттлинг | PROCHOT kept |
+| throttle signal | сигнал троттлинга | |
+| lid | крышка | |
+| wake | пробуждение | |
+| keyboard scan | опрос клавиатурной матрицы | |
+| keyboard controller | контроллер клавиатуры (8042) | |
+| mailbox | mailbox | a shared register area for messages; not «почтовый ящик» |
+| query (ACPI) | запрос (query) | `_Qxx` kept |
+
+Kept in English in every language: S0, S3, S4, S5, G3; ACPI, SCI, SMI; SMBus,
+eSPI, LPC, PMC; GPIO; SHA-256, RSA, ECDSA, AES; register and pin names
+(GPA0, PROCHOT, PWRBTN).
+
+The sleep states are named by their letters; where a reader needs the meaning,
+it is added once: S0 (работа), S3 (сон), S5 (выключено), G3 (полное
+обесточивание).
