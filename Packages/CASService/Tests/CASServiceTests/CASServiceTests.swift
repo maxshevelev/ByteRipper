@@ -907,6 +907,161 @@ final class CASServiceTests: XCTestCase {
         XCTAssertTrue(changed, "a book change may change the catalogue")
     }
 
+    // MARK: - Translations
+
+    private let translator = TranslationAuthor(name: "Writer-7", publisher: .agent(of: "zoe", token: "mac"), at: "1")
+    private let reviewer = TranslationAuthor(name: "Reviewer-8", at: "2")
+
+    /// A module with an English description, and `text` as its Russian draft.
+    private func draft(_ text: String, of label: String = "module") throws -> SHA256Digest {
+        let module = self.module(label)
+        if try served.analysis(module: module.sha256) == nil {
+            let english = try served.putObject(Data("# Fan\n\nDrives the fan.\n".utf8))
+            try served.putAnalysis(module: module, recipe: recipe, artifact: artifact(1), reading: AnalysisReading(rev: 1, description: english))
+        }
+        _ = try served.changeTranslation(of: module.sha256, language: "ru") { translation, english in
+            let source = try english()
+            return try translation.write(section: "summary", text: text, source: source.sections["summary"]!.digest,
+                                         base: (translation.draft?.textDigest ?? translation.confirmed?.textDigest), english: source, by: self.translator)
+        }
+        return module.sha256
+    }
+
+    private func decide(_ module: SHA256Digest, _ change: @escaping (inout DescriptionTranslation, TranslationSource) throws -> Void) throws {
+        _ = try served.changeTranslation(of: module, language: "ru") { translation, english in try change(&translation, try english()) }
+    }
+
+    private func confirm(_ module: SHA256Digest) throws {
+        try decide(module) { translation, english in
+            _ = try translation.confirm(text: translation.draft!.textDigest, english: english.sections.digest, english: english, by: self.reviewer)
+        }
+    }
+
+    /// Both routes' answers, as they come.
+    private func translationAnswers(_ module: SHA256Digest) async throws -> [String] {
+        var answers: [String] = []
+        for path in ["translations", "translations/\(module.hex)"] {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/cas/v1/\(path)")!)
+            request.setValue("Bearer token", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, path)
+            answers.append(String(decoding: data, as: UTF8.self))
+        }
+        return answers
+    }
+
+    /// A draft is answered as nothing at all and makes no step; a confirmed
+    /// text comes without a name, a note or the draft beside it (L10N-20 to
+    /// L10N-23).
+    func testReadersGetConfirmedTranslationsAndNoWordOfADraft() async throws {
+        let module = try draft("# Fan\n\nЧерновик.\n"), nothing = self.module("nothing").sha256
+        await service.feed.rescan()
+        let before = await service.feed.current
+        await service.feed.rescanTranslations()
+        let still = await service.feed.current
+        XCTAssertEqual(still, before, "a draft makes no step")
+        let drafted = try await translationAnswers(module), empty = try await translationAnswers(nothing)
+        XCTAssertEqual(drafted.map { $0.replacingOccurrences(of: module.hex, with: "X") },
+                       empty.map { $0.replacingOccurrences(of: nothing.hex, with: "X") })
+
+        try decide(module) { translation, _ in
+            _ = try translation.sendBack(text: translation.draft!.textDigest, note: "Замечание.", by: self.reviewer)
+        }
+        try confirm(module)
+        _ = try draft("# Fan\n\nДругой черновик.\n")
+        await service.feed.rescanTranslations()
+        let hello = try await remote.hello()
+        XCTAssertEqual(hello.seq, before + 1)
+        let changes = try await remote.changes(since: before, epoch: hello.epoch, wait: 0)
+        XCTAssertEqual(changes.translations, true)
+        XCTAssertEqual(changes.modules, [])
+        let answers = try await translationAnswers(module)
+        XCTAssertFalse(answers[0].contains("Черновик"), "the list has no texts")
+        XCTAssertTrue(answers[1].contains("Черновик"))
+        for answer in answers {
+            for word in ["Writer-7", "Reviewer-8", "zoe", "mac", "Замечание", "Другой", "draft", "withdrawn", "english_object"] {
+                XCTAssertFalse(answer.contains(word), "\(word) in \(answer)")
+            }
+        }
+    }
+
+    /// The copy has the list at once and a text when it is shown, keeps it
+    /// for when the server is away, and drops one that was withdrawn.
+    func testAMirrorFollowsTheTranslations() async throws {
+        let module = try draft("# Fan\n\nКрутит вентилятор.\n")
+        try confirm(module)
+        await service.feed.rescan()
+        let mirrors = directory.appendingPathComponent("mirrors")
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrors)
+        let copy = try await mirror.connect(), id = service.feed.storeID
+        func shown(_ store: ContentStore) async throws -> String? {
+            try await Task.detached { try store.confirmedTranslation(of: module, language: "ru")?.text(order: nil) }.value
+        }
+        func away() async throws -> String? {
+            let root = try XCTUnwrap(StoreMirror.copy(of: id, in: mirrors))
+            defer { _ = try? mirror.register(storeID: id) }
+            return try await shown(try ContentStore(root: root))
+        }
+        // Known of, and never opened here.
+        do { _ = try await away(); XCTFail("nothing here has the text") } catch {}
+        let text = try await shown(copy)
+        XCTAssertEqual(text, "# Fan\n\nКрутит вентилятор.\n")
+        let kept = try await away()
+        XCTAssertEqual(kept, text)
+        let none = try await Task.detached { try copy.confirmedTranslation(of: module, language: "de") }.value
+        XCTAssertNil(none)
+
+        try decide(module) { translation, _ in
+            _ = try translation.withdraw(text: translation.confirmed!.textDigest, note: "Ошибка.", by: self.reviewer)
+        }
+        await service.feed.rescanTranslations()
+        _ = try await mirror.follow(wait: 0)
+        let withdrawn = try await away()
+        XCTAssertNil(withdrawn)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: copy.translationCopiesURL.path), ["list.json"])
+    }
+
+    /// The server goes back to a build without the route and then forward again,
+    /// its translations the same: the copy has none meanwhile, and all after.
+    func testAMirrorReadsTheTranslationsAgainAfterAnOlderServer() async throws {
+        let module = try draft("# Fan\n\nКрутит.\n")
+        try confirm(module)
+        await service.feed.rescan()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NoTranslationsRoute.self]
+        let older = RemoteStore(base: URL(string: "http://127.0.0.1:\(port)")!, token: "token",
+                                session: URLSession(configuration: configuration))
+        let mirror = StoreMirror(remote: older, mirrorsRoot: directory.appendingPathComponent("mirrors"))
+        defer { NoTranslationsRoute.isOn.withLock { $0 = false } }
+        for (isOlder, has) in [(false, true), (true, false), (false, true)] {
+            NoTranslationsRoute.isOn.withLock { $0 = isOlder }
+            let copy = try await mirror.connect()
+            let found = try await Task.detached { try copy.confirmedTranslation(of: module, language: "ru") != nil }.value
+            XCTAssertEqual(found, has)
+        }
+    }
+
+    /// A record that cannot be read leaves the others served, and its text
+    /// comes back by itself.
+    func testATranslationThatCannotBeReadIsToldOfWhenItCan() async throws {
+        let module = try draft("# Fan\n\nКрутит.\n"), other = try draft("# Fan\n\nТоже крутит.\n", of: "other")
+        try confirm(module); try confirm(other)
+        await service.feed.rescan()
+        let file = served.translationsURL.appendingPathComponent("\(module.hex).json"), whole = try Data(contentsOf: file)
+        try Data("{".utf8).write(to: file, options: .atomic)
+        await service.feed.rescanTranslations()
+        var modules = await service.feed.translations.map(\.module)
+        XCTAssertEqual(modules, [other])
+        do {
+            _ = try await Task.detached { [remote] in try remote!.translationsBlocking(of: module) }.value
+            XCTFail("a broken record was answered")
+        } catch { XCTAssertFalse("\(error)".contains(directory.path), "\(error)") }
+        try whole.write(to: file, options: .atomic)
+        await service.feed.rescanTranslations()
+        modules = await service.feed.translations.map(\.module)
+        XCTAssertEqual(Set(modules), [module, other])
+    }
+
     /// The catalogue watch's own path: a write of the book makes a step of the
     /// catalogue alone, without walking the modules as `rescan` does.
     func testRescanCatalogueMakesAStepOfTheBookAlone() async throws {
@@ -1086,4 +1241,26 @@ private final class Words: @unchecked Sendable {
     private var words: [String] = []
     var all: [String] { lock.withLock { words } }
     func add(_ word: String) { lock.withLock { words.append(word) } }
+}
+
+/// Answers the translations' route as a server without it does, while on.
+private final class NoTranslationsRoute: URLProtocol {
+    struct Switch: @unchecked Sendable {
+        private let lock = NSLock(), value = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
+        init() { value.initialize(to: false) }
+        func withLock<T>(_ body: (inout Bool) -> T) -> T { lock.withLock { body(&value.pointee) } }
+    }
+    static let isOn = Switch()
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        isOn.withLock { $0 } && request.url?.path == "/cas/v1/translations"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let answer = HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: answer, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

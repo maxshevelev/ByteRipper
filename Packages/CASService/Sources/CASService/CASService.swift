@@ -236,6 +236,26 @@ public struct CASService: Sendable {
             return .json(outside ? file.withoutNames : file)
         }
 
+        // The confirmed translations of the descriptions (`Design/TOOL_CONTRACTS.md`
+        // §21.5): which there are, without the texts, as the feed saw them
+        // last; and one module's with them. The same to everybody: nobody's
+        // name is in either, and a draft is as nothing.
+        router.add("GET", "\(prefix)/translations", access: .rights([.casRead])) { request in
+            let seen = await feed.translationList
+            return try await lists.answer(request, .translations, version: "\(seen.version)") {
+                .init(data: try Self.encoded(ServedStoreProtocol.Translations(modules: seen.modules)))
+            }
+        }
+        router.add("GET", "\(prefix)/translations/:module", access: .rights([.casRead])) { request in
+            let module = try Self.digest(request.parameters["module"])
+            do {
+                return .json(try store.servedTranslations(of: module))
+            } catch {
+                // Without the file's place on the server; the feed logs it.
+                throw HTTPError(.internalError, "the translations of \(module.hex) cannot be read", code: "store_unreadable")
+            }
+        }
+
         // The library registry (`Design/LIBRARY_REGISTRY_PLAN.md`): its index,
         // one entry's history, and a publish's offer.
         router.add("GET", "\(prefix)/library", access: .rights([.casRead])) { request in

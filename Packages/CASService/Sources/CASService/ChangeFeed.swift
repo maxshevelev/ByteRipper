@@ -12,7 +12,8 @@ import Foundation
 ///
 /// What is there and cannot be read has not changed: it keeps its last
 /// fingerprint, and the feed looks again by itself, soon at first and then
-/// ever more seldom.
+/// ever more seldom. A translation is the exception: a record that cannot be
+/// read may be one just withdrawn, so it is served no longer until it can be.
 public actor ChangeFeed {
     public nonisolated let epoch = UUID().uuidString.lowercased()
     public nonisolated let storeID: String
@@ -29,6 +30,15 @@ public actor ChangeFeed {
     /// The catalogue's book as the feed last saw it: a link, a device or a
     /// firmware changes it without any module's changing.
     private var catalogueFingerprint: SHA256Digest?
+    /// Each translation's record as the feed last read it, by which file it
+    /// was: only one that was written is read again.
+    private var translationRecords: [SHA256Digest: Translated]
+    /// What readers get of the translations, as the feed last told of them.
+    private(set) var translations: [ServedTranslations]
+    /// How often that has changed, for their list as `analysesVersion` is.
+    private var translationsVersion = 0
+    /// Both at once, so that they belong together.
+    var translationList: (version: Int, modules: [ServedTranslations]) { (translationsVersion, translations) }
     private(set) var seq = 0
     /// How often the analyses have changed since the feed began: what their
     /// list, made ready, is kept by (`ReadyLists`).
@@ -38,7 +48,7 @@ public actor ChangeFeed {
     /// The modules of each step, and whether the registry changed with them,
     /// oldest first; at most `memory` steps.
     private var steps: [(seq: Int, modules: Set<SHA256Digest>, library: Bool, guids: Bool, registers: Set<String>,
-                         catalogue: Bool)] = []
+                         catalogue: Bool, translations: Bool)] = []
     private let memory: Int
     private let log: @Sendable (String) -> Void
     /// What could not be read the last time, by module or by file.
@@ -65,6 +75,8 @@ public actor ChangeFeed {
         self.guidsFingerprint = seen.guids
         self.registerFingerprints = seen.registers
         self.catalogueFingerprint = seen.catalogue
+        self.translationRecords = seen.translations
+        self.translations = Self.served(seen.translations)
         guard !seen.failures.isEmpty else { return }
         self.unread = seen.unread
         self.unreadFiles = seen.failures
@@ -80,7 +92,7 @@ public actor ChangeFeed {
     public func rescan() -> [SHA256Digest] {
         let now = Self.look(at: store, last: Seen(modules: fingerprints, library: libraryFingerprint, guids: guidsFingerprint,
                                                   registers: registerFingerprints, catalogue: catalogueFingerprint,
-                                                  unread: unread))
+                                                  translations: translationRecords, unread: unread))
         // One that can be read again is told as changed even where it is not:
         // a list given meanwhile was without it.
         let changed = Set(now.modules.keys.filter { now.modules[$0] != fingerprints[$0] })
@@ -96,10 +108,13 @@ public actor ChangeFeed {
         registerFingerprints = now.registers
         let catalogueChanged = now.catalogue != catalogueFingerprint
         catalogueFingerprint = now.catalogue
+        let translationsChanged = take(now.translations)
         settle(now.failures)
-        guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty || catalogueChanged else { return [] }
+        guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty || catalogueChanged
+                || translationsChanged else { return [] }
         if !changed.isEmpty { analysesVersion += 1 }
-        step(changed, library: libraryChanged, guids: guidsChanged, registers: chips, catalogue: catalogueChanged)
+        step(changed, library: libraryChanged, guids: guidsChanged, registers: chips, catalogue: catalogueChanged,
+             translations: translationsChanged)
         return changed.sorted()
     }
 
@@ -119,6 +134,24 @@ public actor ChangeFeed {
         step([], catalogue: true)
     }
 
+    /// The translations' folder changed: a step when what readers get did. A
+    /// draft is none, and wakes nobody.
+    public func rescanTranslations() {
+        var failures: [String: String] = [:]
+        let changed = take(Self.translations(in: store, last: translationRecords, failures: &failures))
+        if !failures.isEmpty { settle(unreadFiles.merging(failures) { $1 }) }
+        if changed { step([], translations: true) }
+    }
+
+    private func take(_ records: [SHA256Digest: Translated]) -> Bool {
+        translationRecords = records
+        let now = Self.served(records)
+        guard now != translations else { return false }
+        translations = now
+        translationsVersion += 1
+        return true
+    }
+
     /// A list was given without these, which could not be read: they are looked
     /// at again and told of when they can be, though the feed itself saw no
     /// failure.
@@ -129,9 +162,9 @@ public actor ChangeFeed {
     }
 
     private func step(_ modules: Set<SHA256Digest>, library: Bool = false, guids: Bool = false,
-                      registers: Set<String> = [], catalogue: Bool = false) {
+                      registers: Set<String> = [], catalogue: Bool = false, translations: Bool = false) {
         seq += 1
-        steps.append((seq, modules, library, guids, registers, catalogue))
+        steps.append((seq, modules, library, guids, registers, catalogue, translations))
         if steps.count > memory { steps.removeFirst(steps.count - memory) }
         let woken = waiters
         waiters.removeAll()
@@ -178,6 +211,7 @@ public actor ChangeFeed {
         var guids: SHA256Digest?
         var registers: [String: SHA256Digest] = [:]
         var catalogue: SHA256Digest?
+        var translations: [SHA256Digest: Translated] = [:]
         var unread: Set<SHA256Digest> = []
         var failures: [String: String] = [:]
     }
@@ -208,6 +242,7 @@ public actor ChangeFeed {
         seen.library = reading("library", or: last.library) { try print(store.libraryURL.appendingPathComponent("index.json")) }
         seen.guids = reading("guids", or: last.guids) { try print(store.guidsURL.appendingPathComponent("registry.json")) }
         seen.catalogue = reading("catalog", or: last.catalogue) { try print(store.catalogURL.appendingPathComponent("book.json")) }
+        seen.translations = translations(in: store, last: last.translations, failures: &seen.failures)
         let names = reading("registers", or: nil) { () -> [String]? in try ContentStore.namesPresent(in: store.registersURL) }
         guard let names else {
             seen.registers = last.registers
@@ -221,6 +256,40 @@ public actor ChangeFeed {
             }
         }
         return seen
+    }
+
+    /// A record by the file it was read from.
+    private struct Translated {
+        var file: String
+        var served: ServedTranslations
+    }
+
+    /// One that cannot be read is left out, and so is told of again when it
+    /// can be: until then readers have the English.
+    private static func translations(in store: ContentStore, last: [SHA256Digest: Translated],
+                                     failures: inout [String: String]) -> [SHA256Digest: Translated] {
+        let names: [String]
+        do { names = try ContentStore.namesPresent(in: store.translationsURL) } catch {
+            failures["translations"] = "\(error)"
+            return last
+        }
+        var records: [SHA256Digest: Translated] = [:]
+        for name in names where name.hasSuffix(".json") {
+            guard let module = SHA256Digest(hex: String(name.dropLast(5))) else { continue }
+            // Taken before the read: a write in between is read the next time.
+            let file = ReadyLists.stamp(store.translationsURL.appendingPathComponent(name))
+            if let held = last[module], held.file == file { records[module] = held; continue }
+            do {
+                records[module] = Translated(file: file, served: try store.servedTranslations(of: module, texts: false))
+            } catch {
+                failures["translations/\(name)"] = "\(error)"
+            }
+        }
+        return records
+    }
+
+    private static func served(_ records: [SHA256Digest: Translated]) -> [ServedTranslations] {
+        records.values.map(\.served).filter { !$0.languages.isEmpty }.sorted { $0.module < $1.module }
     }
 
     private static func print(_ url: URL) throws -> SHA256Digest? {
@@ -265,6 +334,7 @@ public actor ChangeFeed {
                      library: after.contains(where: \.library) ? true : nil,
                      guids: after.contains(where: \.guids) ? true : nil,
                      registers: chips.isEmpty ? nil : chips.sorted(),
-                     catalogue: after.contains(where: \.catalogue) ? true : nil)
+                     catalogue: after.contains(where: \.catalogue) ? true : nil,
+                     translations: after.contains(where: \.translations) ? true : nil)
     }
 }

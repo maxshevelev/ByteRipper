@@ -7,9 +7,11 @@ import Foundation
 /// served store's identity. Manifests and histories are copied as the server
 /// decided them; objects are fetched the first time something reads them and
 /// kept, since they never change: of a cut artifact its root, and of its
-/// functions those something asked for. Every copy is an ordinary atomic write in
-/// `analyses/` or `reviews/`, so the FSEvents stream the app already follows
-/// announces a change on the server like a local one.
+/// functions those something asked for. A module's copy is an ordinary atomic
+/// write in `analyses/` or `reviews/`, so the FSEvents stream the app already
+/// follows announces a change on the server like a local one. The registries and
+/// the translations (`served-translations/`) lie elsewhere, and that stream
+/// says nothing of them.
 public actor StoreMirror {
     public nonisolated let remote: RemoteStore
     public nonisolated let mirrorsRoot: URL
@@ -100,6 +102,7 @@ public actor StoreMirror {
         }
         if changes.library == true { try await copyLibrary(into: store) }
         if changes.guids == true { try await copyGuids(into: store) }
+        if changes.translations == true { try await copyTranslations(into: store) }
         for chip in changes.registers ?? [] {
             try store.mirrorRegisters(try await remote.registerFile(chip))
         }
@@ -145,7 +148,8 @@ public actor StoreMirror {
         ContentStore.register(objectSource: { try remote.objectBlocking($0) }, forRoot: root)
         ContentStore.register(partSource: .init(root: { try remote.objectRootBlocking($0) },
                                                 files: { try remote.gzippedObjectsBlocking($0) },
-                                                index: { try remote.codeIndexBlocking(of: $0, module: $1) }),
+                                                index: { try remote.codeIndexBlocking(of: $0, module: $1) },
+                                              translations: { try remote.translationsBlocking(of: $0) }),
                               forRoot: root)
         return root
     }
@@ -200,6 +204,10 @@ public actor StoreMirror {
         try await copy("guids") { (registry: GuidRegistry) in try store.mirrorGuids(registry) }
     }
 
+    private func copyTranslations(into store: ContentStore) async throws {
+        try await copy("translations") { (list: ServedStoreProtocol.Translations) in try store.mirrorTranslations(list) }
+    }
+
     private func syncAll(into store: ContentStore) async throws {
         try await copy("analyses") { (served: ServedStoreProtocol.Modules) in
             let names = Set(served.modules.map(\.module))
@@ -221,6 +229,14 @@ public actor StoreMirror {
         do {
             try await copyGuids(into: store)
         } catch RemoteStore.Failure.refused(status: 404, _, _) {}
+        // Nor one before the translations: a copy of a newer one keeps none.
+        do {
+            try await copyTranslations(into: store)
+        } catch RemoteStore.Failure.refused(status: 404, _, _) {
+            // The same list from a newer build later is one to read again.
+            tags["translations"] = nil
+            try store.mirrorTranslations(.init(modules: []))
+        }
         // Nor one before the register registry.
         do {
             for chip in try await remote.registerChips() {

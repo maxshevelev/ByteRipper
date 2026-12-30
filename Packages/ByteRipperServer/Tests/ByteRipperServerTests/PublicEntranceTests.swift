@@ -67,6 +67,7 @@ final class PublicEntranceTests: XCTestCase {
             "GET /cas/v1/heartbeat", "GET /cas/v1/hello", "GET /cas/v1/library", "GET /cas/v1/library/history/:id",
             "GET /cas/v1/objects/:sha", "GET /cas/v1/objects/:sha/index", "GET /cas/v1/objects/:sha/root",
             "GET /cas/v1/registers", "GET /cas/v1/registers/:chip", "GET /cas/v1/reviews/:module",
+            "GET /cas/v1/translations", "GET /cas/v1/translations/:module",
             "GET /ghidra/v1/issues/mine", "POST /cas/v1/objects/parts", "POST /ghidra/v1/catalog",
             "POST /ghidra/v1/issues", "POST /ghidra/v1/issues/:id/confirm",
         ])

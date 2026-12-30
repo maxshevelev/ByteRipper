@@ -129,6 +129,15 @@ public enum ServedStoreProtocol {
         }
     }
 
+    /// The modules with a confirmed translation, without the texts.
+    public struct Translations: Codable, Equatable, Sendable {
+        public var modules: [ServedTranslations]
+
+        public init(modules: [ServedTranslations]) {
+            self.modules = modules
+        }
+    }
+
     public struct Problems: Codable, Equatable, Sendable {
         public var problems: [String]
 
@@ -159,17 +168,21 @@ public enum ServedStoreProtocol {
         /// app's catalogue reads it again. A module's own change is in
         /// `modules`. Nil when it did not, and from a server that predates it.
         public var catalogue: Bool?
+        /// A confirmed translation of a description came, changed or was
+        /// withdrawn: a mirror reads their list again. Nil when none did, and
+        /// from a server that predates them.
+        public var translations: Bool?
         /// As in `Hello`: the level as it is at this request. Nil changes nothing.
         public var agentTools: String?
 
         private enum CodingKeys: String, CodingKey {
-            case store, epoch, seq, modules, resync, library, guids, registers, catalogue
+            case store, epoch, seq, modules, resync, library, guids, registers, catalogue, translations
             case agentTools = "agent_tools"
         }
 
         public init(store: String, epoch: String, seq: Int, modules: [SHA256Digest], resync: Bool,
                     library: Bool? = nil, guids: Bool? = nil, registers: [String]? = nil,
-                    catalogue: Bool? = nil) {
+                    catalogue: Bool? = nil, translations: Bool? = nil) {
             self.store = store
             self.epoch = epoch
             self.seq = seq
@@ -179,6 +192,7 @@ public enum ServedStoreProtocol {
             self.guids = guids
             self.registers = registers
             self.catalogue = catalogue
+            self.translations = translations
         }
     }
 

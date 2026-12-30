@@ -21,6 +21,8 @@ public final class Server {
     /// The catalogue's folder: the console and the tools change the book
     /// there, and the feed reports it to the app's catalogue.
     private var catalogueWatcher: CodeStoreWatcher?
+    /// The translations' folder: a text confirmed there reaches the readers.
+    private var translationsWatcher: CodeStoreWatcher?
     private var tokens: TokenStore?
     public private(set) var cas: CASService?
     public private(set) var ghidra: GhidraHost?
@@ -103,6 +105,10 @@ public final class Server {
             try? FileManager.default.createDirectory(at: store.catalogURL, withIntermediateDirectories: true)
             catalogueWatcher = CodeStoreWatcher(root: store.root, folder: "catalog") {
                 Task { await feed.rescanCatalogue() }
+            }
+            try? FileManager.default.createDirectory(at: store.translationsURL, withIntermediateDirectories: true)
+            translationsWatcher = CodeStoreWatcher(root: store.root, folder: "translations") {
+                Task { await feed.rescanTranslations() }
             }
             log("store \(store.root.path) (\(cas.feed.storeID))")
             // Histories written before revisions said which functions they
@@ -552,6 +558,7 @@ public final class Server {
         servers = []
         watcher = nil
         catalogueWatcher = nil
+        translationsWatcher = nil
         // What `last_used` collected: one write at stop, none per request.
         try? tokens?.flush()
         do { try entrance?.flush() } catch { log("the entrance's last counts are lost: \(error)") }

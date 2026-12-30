@@ -35,6 +35,8 @@ enum PublicEntrance {
             ("GET", "\(cas)/registers/:chip"),
             ("GET", "\(cas)/library"),
             ("GET", "\(cas)/library/history/:id"),
+            ("GET", "\(cas)/translations"),
+            ("GET", "\(cas)/translations/:module"),
             ("GET", "\(cas)/changes"),
             ("GET", "\(cas)/heartbeat"),
             ("POST", "\(ghidra)/catalog"),

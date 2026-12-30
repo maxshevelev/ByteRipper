@@ -34,12 +34,17 @@ public struct ContentStore: Sendable {
         /// there when it lacks it; nil from a server that keeps none.
         public var index: (@Sendable (_ artifact: SHA256Digest, _ module: SHA256Digest) throws -> Data?)?
 
+        /// A module's confirmed translations with their texts.
+        public var translations: (@Sendable (SHA256Digest) throws -> ServedTranslations)?
+
         public init(root: @escaping @Sendable (SHA256Digest) throws -> Data?,
                     files: @escaping @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data],
-                    index: (@Sendable (_ artifact: SHA256Digest, _ module: SHA256Digest) throws -> Data?)? = nil) {
+                    index: (@Sendable (_ artifact: SHA256Digest, _ module: SHA256Digest) throws -> Data?)? = nil,
+                    translations: (@Sendable (SHA256Digest) throws -> ServedTranslations)? = nil) {
             self.root = root
             self.files = files
             self.index = index
+            self.translations = translations
         }
     }
 

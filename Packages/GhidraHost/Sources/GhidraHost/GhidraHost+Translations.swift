@@ -6,7 +6,9 @@ import Foundation
 /// record (`ContentStore.changeTranslation`). No lease, no revision and no
 /// `writes`: the description's own review is not touched.
 extension GhidraHost {
-    /// The languages a description is translated into.
+    /// The languages a description is translated into. One module's answer to a
+    /// reader holds them all: with another one, raise its room in the public
+    /// entrance's `EntranceLimits.Need`.
     static let translationLanguages = ["ru"]
 
     public struct TranslationRequest: Codable, Equatable, Sendable {

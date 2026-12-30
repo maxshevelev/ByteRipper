@@ -2744,21 +2744,25 @@ Its time grows with the length of the text and no faster, whatever the text hold
 
 ### 21.5 What readers get
 
-L10N-20 to L10N-24 are the next step: until it is in, no route gives a translation to a reader, and the app knows of none.
+L10N-24 is the next step: until it is in, the app copies the texts and shows none.
 
-**L10N-20.** The store's routes give **confirmed texts only**: no draft, no word that one exists, no note, no `withdrawn`.
+**L10N-20.** The store's routes give **confirmed texts only**: no draft, no word that one exists, no note, no `withdrawn`. A module with only a
+draft is answered as one with nothing. The app and the site draw no HTML from a translated text, and make a link only of an address §21.4
+compares; one without a scheme (`www.…`, `//host`) and a reference link stay plain text.
 
-**L10N-21.** At the public entrance the served record has none of `by`, `confirmed_by`, `writers`, `publisher`, in the list and in one record
-alike (`WithoutNames`, SERVER_ACCOUNTS §9).
+**L10N-21.** The served form has no names, inside or at the public entrance: none of `by`, `confirmed_by`, `writers`, `publisher`. So both give
+the same answer, and there is nothing to leave out at one of them.
 
-**L10N-22.** `GET /cas/v1/translations` (the list, with a tag, through `ReadyLists`) gives per module and language the `text_digest`, each section's `source` and the times, no texts: all of
-them would be some 20 MB. The text comes from `/cas/v1/translations/:module`, when it is shown and the copy's digest is another. A module with nothing
-confirmed, a draft or not, answers an empty record, never 404, which means an older server. The app's copy takes the list at a full sync
-and drops what it no longer has.
+**L10N-22.** `GET /cas/v1/translations` (the list, with a tag, through `ReadyLists`) gives per module and language the `text_digest`, each
+section's `source` and the time of the confirmation, no texts: all of them would be some 20 MB. The text comes from
+`/cas/v1/translations/:module`, when it is shown and the copy's digest is another. A module with nothing confirmed answers an empty record,
+never 404, which means an older server. The app's copy keeps the list and the texts in a folder of its own, `served-translations/`, apart from the
+records of §21.1; with each new list it drops every text that list no longer names, so a withdrawn text is not shown offline either.
 
-**L10N-23.** The change feed gets `translations: [module]`. It has its own folder watcher, its own rescan that does not walk the modules, and a
-fingerprint taken of the **served** form: a draft makes no step and wakes nobody. A step for a translation is no change of
-the analyses.
+**L10N-23.** The change feed says `translations: true`, and the app reads the list again. The records have their own folder watcher and their own rescan,
+which does not walk the modules and reads only the files written since; what is compared is the **served** form: a draft makes no step and wakes nobody. A
+step for a translation is no change of the analyses. The list is the one the feed saw last. A record that cannot be read is left out of it and
+read again by itself; until then readers have the English.
 
 **L10N-24.** The app: a switch *As the app / English / Russian* in the Description view, remembered. No confirmed text: English, with a line saying
 so; offline, one never opened here too. Stale: the Russian, with a line that the English is newer. The marks of what the last revision changed are shown on the

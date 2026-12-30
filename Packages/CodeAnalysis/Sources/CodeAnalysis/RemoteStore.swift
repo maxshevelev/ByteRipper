@@ -304,6 +304,12 @@ public struct RemoteStore: Sendable {
         try await json("GET", "registers/\(chip)")
     }
 
+    /// A module's confirmed translations, for `ContentStore.partSource`.
+    public func translationsBlocking(of module: SHA256Digest) throws -> ServedTranslations {
+        let data = try waited(try request("GET", "translations/\(module.hex)", query: [:], body: nil, timeout: 20))
+        return try JSONDecoder().decode(ServedTranslations.self, from: data)
+    }
+
     /// The library registry's index on the server.
     public func libraryIndex() async throws -> LibraryIndex {
         try await json("GET", "library")

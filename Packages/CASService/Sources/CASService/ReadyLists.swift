@@ -2,13 +2,13 @@ import CodeAnalysis
 import Foundation
 import HTTPService
 
-/// The three lists every client reads when it connects — the analyses, the
-/// GUIDs, the library's index — made once after a change and kept as gzip,
+/// The lists every client reads when it connects — the analyses, the GUIDs,
+/// the library's index, the translations — made once after a change and kept as gzip,
 /// so that a request neither walks the store nor encodes and compresses
 /// megabytes anew. Each has a tag of its content: who holds the list as it is
 /// gets a 304 without it.
 actor ReadyLists {
-    enum List { case analyses, guids, library }
+    enum List { case analyses, guids, library, translations }
 
     /// A list as it was read. One that may lack something is given to those who
     /// wait for it, as it always was, and is not `kept`.

@@ -107,13 +107,15 @@ carries `Authorization: Bearer <token>`.
 | `POST analyses` | `{module, recipe, artifact, source?, reading?, replace?, discard_reading?}` — `artifact` is the SHA of an object already put; the answer is `putAnalysis`'s, refusals included |
 | `GET reviews/<module>` | the history |
 | `POST reviews/<module>` | `{reading, by}` → `recordRevision` |
+| `GET translations` | the modules with a confirmed translation of their description, by language: digests and times, no texts, no names |
+| `GET translations/<module>` | the module's confirmed translations with their texts; empty when there is none |
 | `GET conflicts` | kept-aside manifests |
 | `GET refs`, `PUT refs/<name>`, `DELETE refs/<name>` | references |
 | `POST import` | a bundle as the body → the import report |
 | `POST export` | `{keys}` → a bundle |
 | `GET verify` | the report, read-only |
 | `GET heartbeat` | a stream the server pushes, `data: {"beat":<n>}` every 5 s: what a client watches to see the connection |
-| `GET changes?since=<seq>&wait=<s>` | long poll: `{store, seq, modules: […]}` — the modules whose manifests or histories changed since `seq`; `library`, `guids`, `registers` when those registries changed, and `catalogue: true` when the catalogue's book (`catalog/book.json`) changed |
+| `GET changes?since=<seq>&wait=<s>` | long poll: `{store, seq, modules: […]}` — the modules whose manifests or histories changed since `seq`; `library`, `guids`, `registers` when those registries changed, and `catalogue: true` when the catalogue's book (`catalog/book.json`) changed, `translations: true` when what readers get of the translations did |
 
 - **Garbage collection is not served.** It runs on the server's own
   directory (`byteripper-cas gc`), by the person, as today.
