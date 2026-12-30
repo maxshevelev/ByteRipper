@@ -7,9 +7,9 @@ description: The review roles of a Mac that reviews firmware modules on a remote
 
 A Mac with ByteRipper and no checkout reviews modules on a remote
 `byteripper-server` through the app's MCP server `byteripper`. It runs one
-Claude Code session, the lead, which starts a reviewer subagent for each
-module or pass and checks what it reports. Its role and its rules come from
-the server, so they are always of the version the server's tools run:
+session, the lead, which starts a reviewer subagent for each module or pass
+and checks what it reports. Its role and its rules come from the server, so
+they are always of the version the server's tools run:
 
 | file | served as | what it is |
 |---|---|---|
