@@ -110,17 +110,19 @@ matters for this module.
 - **Origin**, in one line: whose code it is (EDK2, AMI, Insyde, AMD, Intel,
   the OEM), the source path when there is one, how closely the build matches
   it, and how sure that is — the same as the origin category below.
-- **What is unusual**, only if something is: a dependency the source does not
-  declare (the dependency expression is in the firmware file, not in the hashed
-  image, so it is "this build's file"), an unusual dispatch, build-time settings
-  that change the behaviour.
+- **What is unusual about the module itself**, only if something is: a
+  dependency the source does not declare (the dependency expression is in the
+  firmware file, not in the hashed image, so it is "this build's file"), an
+  unusual dispatch, build-time settings that change the behaviour. What the
+  module does, however unusual, goes to `What it does`: a latch that keeps a
+  laptop off is behaviour.
 - **Exactly one reference line**: `Reviewed in: <machine>, board <board>`. It
   says in which firmware the review was made, not where the module is: the
   same bytes in another firmware show the same description.
 
 No general explanation of what a PEIM, a DXE driver or the PEI stage is, no
 flash addresses or volume ranges, no dump file name, no repeat of the summary.
-An abbreviation that needs explaining goes to `Terms`.
+A narrow term that needs more than its expansion goes to `Terms`.
 
 ### The origin category
 
@@ -169,7 +171,8 @@ code base, said as surely; a review that changes one changes the other.
 ### `## What it does`
 
 What the module does for the machine, what it gives the rest of the firmware and
-what goes wrong without it.
+what goes wrong without it. Behaviour a technician would not expect is told here
+too: a fault remembered in flash, a sequence that waits without a time limit.
 
 ### `## Execution flow`
 
