@@ -1,4 +1,4 @@
-@source-sha 46234a01226c62fff94a374043b5cfb24cbe1bb1e8471902e1f142bcdb35f38f
+@source-sha ee9a05dfc4aafd61659cd1fec457fe291f44bd6e4ba3a9167c3916ed9aa38391
 # Nutzungsstatistik
 
 > ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.
@@ -12,6 +12,7 @@ Nach der Installation ist die Statistik eingeschaltet. **Einstellungen ▸ Allge
 - Die aufgerufenen Menübefehle und ob sie über das Menü, per Tastenkombination oder über eine Schaltfläche der Symbolleiste kamen. Ein innerhalb von zwei Sekunden wiederholter Befehl, etwa **⌘G** durch die Treffer, zählt einmal.
 - Dass eine Datei geöffnet wurde, ihre Größenklasse (bis 1, 4, 8, 16 oder 32 MB oder größer) und ob zwei Dateien verglichen werden.
 - Welches Werkzeug für einen Tab gewählt wird und welche seiner Bedienelemente verwendet werden: Suchen, Schaltflächen, Filter, Ansichten und eingeblendete Informationen. Nie, wonach gesucht wurde, und nie, welcher Knoten, Eintrag oder Parameter betroffen war.
+- Wie **Clear ME** und **Unlock FD** ausgegangen sind: ausgeführt, abgebrochen, vom Programm abgelehnt oder fehlgeschlagen. Nie der Grund und nie der Inhalt der Datei.
 - Dass eine Suche gestartet wurde, und ihre Art: Bytes, intelligente Suche oder Text im Code-Bereich; ob ein Bytemuster Platzhalter enthält; wofür die intelligente Suche den Text hielt und in welcher Kodierung sie ihn fand. Die Schritte durch die Treffer und die Nutzung der Ergebnistabelle.
 - Welche Seiten und Glossareinträge der Hilfe geöffnet werden und auf welchem Weg: über die Schaltfläche ?, das Menü „Hilfe“, ein Glossar-Popover, das Inhaltsverzeichnis, die Suche in der Hilfe, einen Verweis oder „Zurück“ und „Vorwärts“.
 - Wie Anmerkungen genutzt werden: hinzugefügt, verschoben, gelöscht, ihre Stelle angezeigt, das Fenster „Anmerkungen“ geöffnet; und wie viele es gibt, von Hand und von einem Agenten angelegt.

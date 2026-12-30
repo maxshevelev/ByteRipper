@@ -122,6 +122,9 @@ public struct MEACleaningWizard: Sendable {
     /// Whether the default button writes: the last page, or the only one.
     public var isLast: Bool { pages.isEmpty || page == .confirmation }
 
+    /// The page says why the region cannot be cleaned, and offers nothing.
+    public var isRefused: Bool { screen.action == nil }
+
     /// What is written when it is pressed.
     public var plan: MEACleaning.Plan? {
         switch need {

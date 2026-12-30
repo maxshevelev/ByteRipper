@@ -134,14 +134,18 @@ an agent, a restore or a test also runs.
 | ME Analyzer | `view` | `summary`, `configuration`, `full_info` | The view chosen with the segmented control. |
 | | `setting_info` | — | The information popover of a setting in Configuration. |
 | | `clean` | — | The Clear ME button (before its question). |
+| | `clean_choose_file` | `intel`, `oem` | A file was chosen in the Clear ME dialog for the settings the region lost, fit or not: Intel's, or the OEM's. Each choice counts. |
+| | `clean_result` | `done`, `cancelled`, `refused`, `failed` | How a Clear ME begun by its button ended: written; closed by the user, also because the file it asks for was not at hand; the dialog said why it cannot be done; agreed to, and not written (the file changed meanwhile, or the write failed). |
 | | `unlock` | — | The Unlock FD button (before its question). |
+| | `unlock_result` | `done`, `cancelled`, `refused`, `failed` | The same for Unlock FD. |
 
 Adding an event: a case of `AnalyticsEvent`, a row here, and a test. Renaming
 one breaks the history in PostHog — add a new name instead.
 
 The help page `usage-statistics` tells the user what *kinds* of data are sent
-(commands, file size class, tools, kinds of search, help pages read,
-annotations, settings, the agent's tools, versions and location, crashes) and what never is; it does not list events. It changes only when an
+(commands, file size class, tools, the results of the tools' edits, kinds of
+search, help pages read, annotations, settings, the agent's tools, versions and
+location, crashes) and what never is; it does not list events. It changes only when an
 event sends a kind of data its list does not name yet — then in every
 language, as any help edit. An event that only adds another command, tool or
 search to the kinds already named leaves the help alone.

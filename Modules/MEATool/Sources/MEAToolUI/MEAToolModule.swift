@@ -1,4 +1,5 @@
 import AppKit
+import Analytics
 import HelpBook
 import Localization
 import MEFirmware
@@ -617,6 +618,20 @@ struct MEAParkedState: PersistableToolSessionState {
         analysis.map { $0.family == .csme && $0.version.major >= 11 } ?? false
     }
 
+    /// How a Clear ME or an Unlock FD begun by the user ended, for the usage
+    /// statistics (`Design/ANALYTICS.md`).
+    private enum EditResult: String {
+        case done, cancelled
+        /// The dialog said why it cannot be done.
+        case refused
+        /// Agreed to, and not written.
+        case failed
+    }
+
+    private func record(_ action: String, _ result: EditResult) {
+        Analytics.shared.record(tool: MEAToolModule.identifier, action, option: result.rawValue)
+    }
+
     private func showClean() {
         controller.showClean(offered: canBeCleaned, isClean: regionIsClean == true,
                              enabled: regionIsClean == false && !host.isReadOnly && !isCleaning)
@@ -664,6 +679,9 @@ struct MEAParkedState: PersistableToolSessionState {
         let sheet = MEACleaningSheet(MEACleaningWizard(major: major, manufacturing: analysis?.manufacturingState),
                                      room: MEACleaningSheet.room(over: window))
         sheet.onEnd = { [weak self, weak sheet] plan in
+            if plan == nil {
+                self?.record("clean_result", sheet?.wizard.isRefused == true ? .refused : .cancelled)
+            }
             // The sheet holds itself through these two while it is up.
             sheet?.onChooseFile = {}
             sheet?.onEnd = { _ in }
@@ -704,6 +722,7 @@ struct MEAParkedState: PersistableToolSessionState {
                   sheet.window.sheetParent != nil else { return }
             self.cleaningTask?.cancel()
             let isIntel = sheet.wizard.page == .intel, intelSource = isIntel ? nil : sheet.wizard.intelFile?.source
+            Analytics.shared.record(tool: MEAToolModule.identifier, "clean_choose_file", option: isIntel ? "intel" : "oem")
             sheet.update { $0.choose(.init(name: file.name, isIntel: isIntel)) }
             self.cleaningTask = Task {
                 var chosen = MEACleaningWizard.Chosen(name: file.name, isIntel: isIntel)
@@ -734,15 +753,18 @@ struct MEAParkedState: PersistableToolSessionState {
         // The bytes were worked out for the content as it was: over anything
         // else they would be a mixture of two files.
         guard host.contentVersion == version else {
+            record("clean_result", .failed)
             host.report(title: L("The ME region was not changed"),
                         message: L("The file was changed in the meantime. Try again."), isProblem: true)
             return
         }
         do {
             try host.apply(ToolTransaction(name: L("Clear ME"), writes: plan.writes))
+            record("clean_result", .done)
             host.showNotice(symbol: MEAToolViewController.cleanGlyph,
                             lines: [L("ME Region Cleaned"), L("The change can be undone.")])
         } catch {
+            record("clean_result", .failed)
             host.report(title: L("The ME region was not changed"),
                         message: L("Could not write: %1$@", error), isProblem: true)
         }
@@ -777,6 +799,7 @@ struct MEAParkedState: PersistableToolSessionState {
             }
             dialog.present(on: window) { agreed in
                 self?.cleaningTask = nil
+                if plan == nil || !agreed { self?.record("unlock_result", plan == nil ? .refused : .cancelled) }
                 self?.finishUnlocking(agreed ? plan : nil, workedOutFor: version)
             }
         }
@@ -787,14 +810,17 @@ struct MEAParkedState: PersistableToolSessionState {
         showClean()
         guard let plan else { return }
         guard host.contentVersion == version else {
+            record("unlock_result", .failed)
             host.report(title: L("The flash descriptor was not changed"),
                         message: L("The file was changed in the meantime. Try again."), isProblem: true)
             return
         }
         do {
             try host.apply(ToolTransaction(name: L("Unlock FD"), writes: plan.writes))
+            record("unlock_result", .done)
             showUnlocked(plan.outcome)
         } catch {
+            record("unlock_result", .failed)
             host.report(title: L("The flash descriptor was not changed"),
                         message: L("Could not write: %1$@", error), isProblem: true)
         }

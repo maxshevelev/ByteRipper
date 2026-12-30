@@ -40,7 +40,9 @@ final class MEACleaningWizardTests: XCTestCase {
         wizard.show(.checking)
         XCTAssertFalse(wizard.screen.isReady)
         XCTAssertNil(wizard.plan)
+        XCTAssertFalse(wizard.isRefused, "closed while it is worked out: the user's doing")
         wizard.finish(.success(plan()), version: own)
+        XCTAssertFalse(wizard.isRefused)
         XCTAssertTrue(wizard.isLast)
         XCTAssertTrue(wizard.screen.trail.isEmpty)
         XCTAssertTrue(wizard.screen.isReady)
@@ -53,6 +55,7 @@ final class MEACleaningWizardTests: XCTestCase {
     func testARefusalHasNoButtonButClose() {
         let wizard = wizard(.failure(MERegionCleaner.Refusal.damagedEFS))
         XCTAssertNil(wizard.screen.action)
+        XCTAssertTrue(wizard.isRefused)
         XCTAssertNil(wizard.plan)
         XCTAssertEqual(title(wizard), "The ME region was not changed")
     }
