@@ -6261,6 +6261,42 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertFalse(view.descriptionView.comparesOnRequest)
     }
 
+    /// A revision that cannot be read, picked over the New mark's own
+    /// comparison, leaves that comparison and nothing asked for.
+    func testAnUnreadableRevisionPutsBackWhatStood() async throws {
+        let view = try describedPane(revision: 5, description: sampleDescription)
+        view.onReadDescription = { $0 == 3 ? self.olderDescription : nil }
+        view.showDescription(true)
+        view.descriptionMark = 3
+        view.applyDescriptionComparison()
+        await view.descriptionRead?.value
+        XCTAssertEqual(view.descriptionComparisonRevision, 3)
+        view.chooseDescriptionRevision(4)
+        XCTAssertTrue(view.descriptionView.comparesOnRequest)
+        await view.descriptionRead?.value
+        XCTAssertFalse(view.descriptionView.comparesOnRequest)
+        XCTAssertNil(view.descriptionChoice)
+        XCTAssertEqual(view.descriptionComparisonRevision, 3)
+    }
+
+    /// The same when the description is left before the answer: the mark goes,
+    /// and what it compared with stays.
+    func testLeavingBeforeAnUnreadableRevisionKeepsTheMarksComparison() async throws {
+        let view = try describedPane(revision: 5, description: sampleDescription)
+        view.onReadDescription = { $0 == 3 ? self.olderDescription : nil }
+        view.showDescription(true)
+        view.descriptionMark = 3
+        view.applyDescriptionComparison()
+        await view.descriptionRead?.value
+        view.chooseDescriptionRevision(4)
+        view.leaveDescriptionMark()
+        await view.descriptionRead?.value
+        view.applyDescriptionComparison()
+        await view.descriptionRead?.value
+        XCTAssertNil(view.descriptionMark)
+        XCTAssertEqual(view.descriptionComparisonRevision, 3)
+    }
+
     /// With the description on screen the bar compares the description, with
     /// the revisions that changed it; the code keeps its own comparison. The
     /// diff is drawn in the code diff's colours, its links still lead to the

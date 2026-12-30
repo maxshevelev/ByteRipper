@@ -49,6 +49,7 @@ extension CodePaneView {
     func leaveDescriptionMark() {
         guard let mark = descriptionMark else { return }
         if descriptionChoice == nil { descriptionChoice = .against(mark) }
+        if let before = descriptionBeforePick, before.choice == nil { descriptionBeforePick?.choice = .against(mark) }
         descriptionMark = nil
         noteDescriptionSeen()
         marksChanged()
@@ -57,6 +58,9 @@ extension CodePaneView {
     /// The reader's pick in the bar while the description is on screen.
     // help: panel.code.diff
     func chooseDescriptionRevision(_ revision: Int?) {
+        if descriptionBeforePick == nil {
+            descriptionBeforePick = (descriptionChoice, descriptionView.comparesOnRequest)
+        }
         descriptionChoice = revision.map { .against($0) } ?? .noComparison
         descriptionView.comparesOnRequest = revision != nil
         compareDescription(with: revision)
@@ -104,13 +108,22 @@ extension CodePaneView {
             } else {
                 self.selectRevisionItem(nil)
                 self.unreadableFunction = self.openFunctionEntry
-                if self.descriptionBaseline == nil { self.descriptionView.comparesOnRequest = false }
+                if let before = self.descriptionBeforePick {
+                    self.descriptionBeforePick = nil
+                    self.descriptionChoice = before.choice
+                    self.descriptionView.comparesOnRequest = before.asked
+                    // A new reading since the pick has dropped that comparison.
+                    self.applyDescriptionComparison()
+                } else if self.descriptionBaseline == nil {
+                    self.descriptionView.comparesOnRequest = false
+                }
                 self.onRevisionUnreadable?(revision)
             }
         }
     }
 
     private func setDescriptionBaseline(_ baseline: (revision: Int, text: String)?) {
+        descriptionBeforePick = nil
         descriptionBaseline = baseline
         descriptionView.compare(with: baseline?.text)
         rebuildRevisionMenu()

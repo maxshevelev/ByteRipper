@@ -681,6 +681,9 @@ import ToolModuleKit
     }
 
     var descriptionChoice: DescriptionChoice?
+    /// What stood before the reader's pick, until the revision picked is read:
+    /// one that cannot be read puts it back.
+    var descriptionBeforePick: (choice: DescriptionChoice?, asked: Bool)?
 
     /// The revision the description is new against: it reads otherwise than
     /// when the reader last had it open. Taken when they leave it, as a
