@@ -631,8 +631,14 @@ final class CodeAnalysisLocationTests: XCTestCase {
         await wait("the commands") { !settings.reviewAgents.isHidden }
         if !settings.reviewAgentsExpanded { settings.toggleReviewAgentsForTesting() }
         let texts = Self.labels(in: settings.reviewAgents).map(\.stringValue)
-        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.startCommand), "\(texts)")
-        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.reviewCommand), "\(texts)")
+        XCTAssertTrue(texts.contains("/mcp__byteripper__review"), "\(texts)")
+        defer { AppDefaults.store.removeObject(forKey: CodeAnalysisSettingsViewController.reviewClientKey) }
+        settings.chooseReviewClientForTesting(.codex)
+        let codex = Self.labels(in: settings.reviewAgents).map(\.stringValue)
+        XCTAssertTrue(codex.contains { $0.contains(AgentClientConfiguration.Client.roleURI) }, "\(codex)")
+        XCTAssertFalse(codex.contains { $0.hasPrefix("/") }, "Codex makes no commands of prompts: \(codex)")
+        XCTAssertNotNil(kit.resource(uri: AgentClientConfiguration.Client.roleURI, mac: "Bench"),
+                        "the message names what the app serves")
         XCTAssertFalse(texts.contains { $0.hasPrefix("claude \"/") },
                        "a prompt is typed in the session, never given to claude at the start: \(texts)")
         settings.view.layoutSubtreeIfNeeded()
@@ -682,6 +688,9 @@ final class CodeAnalysisLocationTests: XCTestCase {
         settings.toggleReviewAgentsForTesting()
         XCTAssertTrue(settings.reviewAgentsExpanded)
         XCTAssertEqual(AppDefaults.store.object(forKey: key) as? Bool, true, "the choice is kept")
+        defer { AppDefaults.store.removeObject(forKey: CodeAnalysisSettingsViewController.reviewClientKey) }
+        settings.chooseReviewClientForTesting(.codex)
+        settings.view.layoutSubtreeIfNeeded()
         let full = settings.view.fittingSize.height
         XCTAssertGreaterThan(full, folded + 60, "unfolded, the commands take room")
         XCTAssertLessThanOrEqual(full, 560, "the fullest tab fits a laptop's screen: \(full)")
@@ -694,6 +703,17 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(again.reviewAgentsExpanded, "a new tab opens as the last one was left")
         settings.toggleReviewAgentsForTesting()
         XCTAssertFalse(settings.reviewAgentsExpanded)
+    }
+
+    /// Every client offered says what to type, and those whose agents cannot
+    /// read the rules are not offered.
+    func testTheReviewIsStartedInEachClientsOwnWay() {
+        typealias Client = AgentClientConfiguration.Client
+        XCTAssertEqual(Client.claudeCode.reviewStart, .command("/mcp__byteripper__review"))
+        XCTAssertEqual(Client.gemini.reviewStart, .command("/review"))
+        XCTAssertEqual(Client.openCode.reviewStart, .command("/byteripper:review"))
+        XCTAssertEqual(CodeAnalysisSettingsViewController.reviewClients,
+                       [.claudeCode, .codex, .deepSeek, .gemini, .openCode, .other])
     }
 
     func testWhenTheReviewAgentsShow() {

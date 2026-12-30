@@ -1,4 +1,4 @@
-@source-sha fffd27f866bcf3ce3fc0ff208e36da2d613d866e4594bcd02475d76e95c01d24
+@source-sha e913a609f4274b37c118a57a2dfdab7fc3db36cb3e67371defeb1460554a8a9e
 # Работа с агентом
 
 > К ByteRipper можно подключить агента — Claude Code, Claude Desktop или другую программу с поддержкой протокола MCP. Подключённый агент получает доступ к открытым в ByteRipper файлам: читает их содержимое и показывает в дампе нужные места. Диалог с агентом ведётся в окне его собственной программы.
@@ -19,7 +19,10 @@
 
 - **Claude Code** — команда для Терминала. Её достаточно выполнить один раз: после этого ByteRipper доступен в Claude Code из любой папки.
 - **Claude Desktop** — блок JSON для файла конфигурации `~/Library/Application Support/Claude/claude_desktop_config.json`. Claude Desktop читает этот файл при запуске.
-- **Cursor** — тот же блок JSON. Он вносится в `~/.cursor/mcp.json`, чтобы ByteRipper был доступен во всех проектах, или в `.cursor/mcp.json` конкретного проекта.
+- **Codex**, **Gemini CLI**, **OpenCode** — команда для Терминала, как и для Claude Code. Команда для OpenCode рассчитана на версию 2; для версии 1 уберите из неё `--global`.
+- **Cursor** — тот же блок JSON, что и для Claude Desktop. Он вносится в `~/.cursor/mcp.json`, чтобы ByteRipper был доступен во всех проектах, или в `.cursor/mcp.json` конкретного проекта.
+- **Antigravity**, **VS Code (GitHub Copilot)** — блок JSON для файла конфигурации программы: `~/.gemini/config/mcp_config.json` или `~/.copilot/mcp-config.json`.
+- **DeepSeek Harness** — параметры для его собственной формы: в DeepSeek Harness откройте **Plugins**, включите **Connectors** и добавьте MCP-сервер типа «локальная команда».
 - **Другой клиент** — параметры подключения по отдельности: имя `byteripper`, транспорт `stdio` и команда; аргументы не нужны, а переменная окружения `BYTERIPPER_LAUNCH=1` — только если ByteRipper должен запускаться (см. ниже). Этот вариант предназначен для клиентов, которые запрашивают параметры в собственной форме.
 
 Если в файле конфигурации уже описаны другие серверы, запись `byteripper` добавляется к ним, в тот же раздел `mcpServers`.

@@ -281,8 +281,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private func showState() {
         switch location.state {
         case .local:
-            stateLabel.stringValue = L("No analysis server is set: the analyses are kept on this Mac.")
-            showMessage(L("Set an analysis server in Settings ▸ Code Analysis to see its catalogue."))
+            stateLabel.stringValue = L("No analysis server is connected: the analyses are kept on this Mac.")
+            showMessage(L("Connect to an analysis server in Settings ▸ Code Analysis to see its catalogue."))
         case .connecting:
             stateLabel.stringValue = L("Connecting to the analysis server…")
             showMessage(L("Connecting to the analysis server…"))

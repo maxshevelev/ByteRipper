@@ -1,4 +1,4 @@
-@source-sha fffd27f866bcf3ce3fc0ff208e36da2d613d866e4594bcd02475d76e95c01d24
+@source-sha e913a609f4274b37c118a57a2dfdab7fc3db36cb3e67371defeb1460554a8a9e
 # Робота з агентом
 
 > До ByteRipper можна підключити агента: Claude Code, Claude Desktop або іншу програму з підтримкою MCP. Підключений агент отримує доступ до відкритих файлів: читає їхні байти та показує в них потрібні місця. Діалог з агентом ведеться у вікні його власної програми.
@@ -19,7 +19,10 @@
 
 - **Claude Code** — команда для Термінала. Після одноразового виконання ByteRipper доступний у Claude Code з будь-якої папки.
 - **Claude Desktop** — блок JSON для файлу налаштувань `~/Library/Application Support/Claude/claude_desktop_config.json`. Claude Desktop читає цей файл під час запуску.
-- **Cursor** — той самий блок JSON. Його додають до `~/.cursor/mcp.json` для всіх проєктів або до `.cursor/mcp.json` в окремому проєкті.
+- **Codex**, **Gemini CLI**, **OpenCode** — команда для Термінала, як і для Claude Code. Команду для OpenCode розраховано на версію 2; для версії 1 приберіть із неї `--global`.
+- **Cursor** — той самий блок JSON, що й для Claude Desktop. Його додають до `~/.cursor/mcp.json` для всіх проєктів або до `.cursor/mcp.json` в окремому проєкті.
+- **Antigravity**, **VS Code (GitHub Copilot)** — блок JSON для файлу налаштувань програми: `~/.gemini/config/mcp_config.json` або `~/.copilot/mcp-config.json`.
+- **DeepSeek Harness** — параметри для його власної форми: у DeepSeek Harness відкрийте **Plugins**, увімкніть **Connectors** і додайте MCP-сервер типу «локальна команда».
 - **Інший клієнт** — окремі параметри для клієнтів, у яких їх вводять у власну форму: ім’я `byteripper`, транспорт `stdio` і команда. Аргументи не потрібні. Змінну середовища `BYTERIPPER_LAUNCH=1` додають лише тоді, коли клієнт повинен запускати ByteRipper (див. нижче).
 
 Якщо у файлі налаштувань уже описано інші сервери, запис `byteripper` додають поруч із ними, до того самого розділу `mcpServers`.

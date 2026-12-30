@@ -54,6 +54,9 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     private let readinessCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     /// Whether the Code panel marks what a new revision changed as New.
     private let newMarksCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let reviewClientMenu = NSPopUpButton(frame: .zero, pullsDown: false)
+    private lazy var reviewStartLabel = small("")
+    private let reviewStartText = CopyableTextView(copyHelp: L("Copy to the clipboard"))
     private var reviewCheck: Task<Void, Never>?
     private var observer: NSObjectProtocol?
     private var accessObserver: NSObjectProtocol?
@@ -223,13 +226,19 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let header = NSStackView(views: [reviewAgentsDisclosure, title])
         header.orientation = .horizontal
         header.spacing = 4
-        func copyable(_ text: String) -> CopyableTextView {
-            CopyableTextView(text: text, copyHelp: L("Copy to the clipboard"))
-        }
-        let body = [small(L("1. Start Claude Code in Terminal:")), copyable(Self.startCommand),
-                    small(L("2. In the session, type the command of the review, then say which module to review:")),
-                    copyable(Self.reviewCommand),
+        reviewClientMenu.addItems(withTitles: Self.reviewClients.map(\.title))
+        let kept = AppDefaults.store.string(forKey: Self.reviewClientKey).flatMap(AgentClientConfiguration.Client.init)
+        reviewClientMenu.selectItem(at: kept.flatMap(Self.reviewClients.firstIndex(of:)) ?? 0)
+        reviewClientMenu.target = self
+        reviewClientMenu.action = #selector(reviewClientChanged)
+        ControlHelp.describe(reviewClientMenu, L("The program the review agents run in"))
+        let clientRow = NSStackView(views: [NSTextField(labelWithString: L("Client:")), reviewClientMenu])
+        clientRow.orientation = .horizontal
+        clientRow.alignment = .firstBaseline
+        clientRow.spacing = 8
+        let body = [clientRow, reviewStartLabel, reviewStartText,
                     small(L("The session gives each module to an agent of its own and checks the result."))]
+        showReviewClient()
         for view in body {
             reviewAgentsBody.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: reviewAgentsBody.widthAnchor).isActive = true
@@ -264,12 +273,40 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         (view.window?.windowController as? SettingsWindowController)?.fitToCurrentTab()
     }
 
-    /// The prompt is typed in the session: Claude Code knows an MCP server's
-    /// prompts only after connecting to it, so `claude "/mcp__…"` at the start
-    /// answers "Unknown command".
-    static let startCommand = "claude"
-    /// The lead's role, which the app's MCP gives from the server's kit.
-    static let reviewCommand = "/mcp__byteripper__review"
+    /// The clients a review can be started in.
+    static let reviewClients = AgentClientConfiguration.Client.allCases.filter { $0.reviewStart != nil }
+    static let reviewClientKey = "CodeAnalysisReviewClient"
+
+    private var reviewClient: AgentClientConfiguration.Client {
+        let index = reviewClientMenu.indexOfSelectedItem
+        return Self.reviewClients.indices.contains(index) ? Self.reviewClients[index] : .claudeCode
+    }
+
+    /// What is typed in the session of the chosen client. A prompt's command
+    /// is never given to a client as it starts: Claude Code knows a server's
+    /// prompts only after connecting to it, and answers "Unknown command".
+    private func showReviewClient() {
+        guard let start = reviewClient.reviewStart else { return }
+        switch start {
+        case .command:
+            reviewStartLabel.stringValue = L("Type this command in the session, then say which module to review:")
+        case .message:
+            reviewStartLabel.stringValue = L("Send this message in the session, then say which module to review:")
+        }
+        reviewStartText.text = start.text
+    }
+
+    @objc private func reviewClientChanged() {
+        AppDefaults.store.set(reviewClient.rawValue, forKey: Self.reviewClientKey)
+        showReviewClient()
+        (view.window?.windowController as? SettingsWindowController)?.fitToCurrentTab()
+    }
+
+    /// Chooses a client, as the menu does.
+    func chooseReviewClientForTesting(_ client: AgentClientConfiguration.Client) {
+        reviewClientMenu.selectItem(at: Self.reviewClients.firstIndex(of: client) ?? 0)
+        reviewClientChanged()
+    }
 
     /// Whether a review can be started: the server is connected, and the last
     /// fetch of its kit took it — a token without `ghidra.use` is refused it —

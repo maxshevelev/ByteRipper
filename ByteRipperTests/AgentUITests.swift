@@ -83,6 +83,24 @@ final class AgentUITests: XCTestCase {
         }
     }
 
+    /// The command of each client that has one, with the launch variable where
+    /// that client takes it.
+    func testEachClientsCommand() throws {
+        func text(_ client: AgentClientConfiguration.Client, _ launches: Bool) -> String {
+            AgentClientConfiguration.text(for: client, relay: "/x/My Tools/r", launches: launches)
+        }
+        XCTAssertEqual(text(.codex, false), "codex mcp add byteripper -- '/x/My Tools/r'")
+        XCTAssertEqual(text(.codex, true), "codex mcp add byteripper --env BYTERIPPER_LAUNCH=1 -- '/x/My Tools/r'")
+        XCTAssertEqual(text(.gemini, false), "gemini mcp add --scope user byteripper '/x/My Tools/r'")
+        XCTAssertEqual(text(.gemini, true), "gemini mcp add --scope user -e BYTERIPPER_LAUNCH=1 byteripper '/x/My Tools/r'")
+        XCTAssertEqual(text(.openCode, true),
+                       "opencode mcp add byteripper --global --env BYTERIPPER_LAUNCH=1 -- '/x/My Tools/r'")
+        let copilot = try JSONValue.parse(Data(text(.vsCode, false).utf8))["mcpServers"]?["byteripper"]
+        XCTAssertEqual(copilot?["type"], "stdio")
+        XCTAssertEqual(copilot?["command"], "/x/My Tools/r")
+        XCTAssertEqual(copilot?["tools"], ["*"])
+    }
+
     func testAnOtherClientIsGivenTheParametersOneByOne() {
         let text = AgentClientConfiguration.text(for: .other, relay: "/x/byteripper-mcp")
         XCTAssertEqual(text.split(separator: "\n").map { $0.split(separator: " ").first.map(String.init) },

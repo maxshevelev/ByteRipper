@@ -56,7 +56,7 @@ struct CurrentGhidraBackend: GhidraBackend {
     private func resolve() async throws -> GhidraBackend {
         guard let server = await MainActor.run(body: { Self.location.server }) else {
             throw GhidraHostError(.install, "Modules are reviewed on an analysis server, and this Mac is connected to none: "
-                + "enter the server's address and token in Settings ▸ Code Analysis.")
+                + "choose the server and enter its token in Settings ▸ Code Analysis.")
         }
         return GhidraRemote(base: server.url, token: server.token)
     }

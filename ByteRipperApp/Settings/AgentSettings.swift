@@ -29,10 +29,17 @@ enum AgentClientConfiguration {
             ? AgentEndpoint.relayPath() : AgentRelayInstall.bundledHelper.path
     }
 
-    enum Client: CaseIterable {
+    enum Client: String, CaseIterable {
         case claudeCode
         case claudeDesktop
+        case codex
         case cursor
+        case deepSeek
+        case gemini
+        case antigravity
+        case openCode
+        /// GitHub Copilot in VS Code, and Copilot's own command line: one file.
+        case vsCode
         /// Any other MCP client: the parameters as a list, for a settings
         /// screen that asks for them one by one.
         case other
@@ -42,7 +49,13 @@ enum AgentClientConfiguration {
             switch self {
             case .claudeCode: return "Claude Code"
             case .claudeDesktop: return "Claude Desktop"
+            case .codex: return "Codex"
             case .cursor: return "Cursor"
+            case .deepSeek: return "DeepSeek Harness"
+            case .gemini: return "Gemini CLI"
+            case .antigravity: return "Antigravity"
+            case .openCode: return "OpenCode"
+            case .vsCode: return "VS Code (GitHub Copilot)"
             case .other: return L("Other Client")
             }
         }
@@ -50,16 +63,61 @@ enum AgentClientConfiguration {
         /// Where the text goes, said above the preview.
         var destination: String {
             switch self {
-            case .claudeCode:
-                return L("Run this command once in Terminal. It adds ByteRipper to Claude Code for every folder.")
+            case .claudeCode, .codex, .gemini:
+                return L("Run this command once in Terminal. It adds ByteRipper to %1$@ for every folder.", title)
             case .claudeDesktop:
                 return L("Add this to Claude Desktop's configuration file, %1$@, and restart Claude Desktop.",
                          "~/Library/Application Support/Claude/claude_desktop_config.json")
             case .cursor:
                 return L("Add this to Cursor's configuration file, %1$@, for every project — or to %2$@ in one project.",
                          "~/.cursor/mcp.json", ".cursor/mcp.json")
+            case .openCode:
+                // Version 1 has no such option: a named server always goes into
+                // its global configuration.
+                return L("Run this command once in Terminal. It adds ByteRipper to OpenCode 2 for every folder. For OpenCode 1, leave out %1$@.", "--global")
+            case .deepSeek:
+                return L("In DeepSeek Harness, open Plugins and switch on Connectors there. Then add an MCP server of the local command kind with these parameters.")
+            case .antigravity:
+                return L("Add this to %1$@'s configuration file, %2$@.", title, "~/.gemini/config/mcp_config.json")
+            case .vsCode:
+                return L("Add this to %1$@'s configuration file, %2$@.", "GitHub Copilot", "~/.copilot/mcp-config.json")
             case .other:
                 return L("Enter these parameters in the client's MCP server settings.")
+            }
+        }
+
+        /// How a review is started in a session of the client.
+        enum ReviewStart: Equatable {
+            /// The client makes a command of a server's prompt.
+            case command(String)
+            /// The client has no commands for prompts, or does not document
+            /// their form, and its agent reads MCP resources: the role is one.
+            case message(String)
+
+            var text: String {
+                switch self {
+                case .command(let text), .message(let text): return text
+                }
+            }
+        }
+
+        /// The lead's role, which the app's MCP gives from the server's kit
+        /// (`ReviewKit`) as a prompt and as a resource; the text is the same.
+        static let roleURI = "byteripper://kit/review-roles/roles/review.md"
+
+        /// nil for a client whose agents, a subagent included, are not known to
+        /// read MCP resources: the rules of a review are resources.
+        /// Checked in the clients' documentation and sources, 2026-12-31.
+        var reviewStart: ReviewStart? {
+            switch self {
+            case .claudeCode: return .command("/mcp__\(serverName)__review")
+            // Gemini puts a prefix before the name when another command holds it.
+            case .gemini: return .command("/review")
+            case .openCode: return .command("/\(serverName):review")
+            case .codex, .deepSeek, .other:
+                // Read by the agent, so in English in every language of the app.
+                return .message("Read the resource \(Self.roleURI) of the MCP server \(serverName). It is your role in this session: work by it.")
+            case .claudeDesktop, .cursor, .antigravity, .vsCode: return nil
             }
         }
     }
@@ -80,22 +138,34 @@ enum AgentClientConfiguration {
     /// variable that lets the relay start the app goes with it.
     static func text(for client: Client, relay: String = relayPath, launches: Bool = launchesApp) -> String {
         let environment = launches ? [AgentEndpoint.launchKey: "1"] : [:]
+        func variables(_ option: String) -> String {
+            environment.sorted { $0.key < $1.key }.map { " \(option) \($0.key)=\($0.value)" }.joined()
+        }
         switch client {
         case .claudeCode:
             // User scope: a technician talks to the app from whatever folder
             // they are in.
             // `--env` after the name: it takes every word up to the next
             // option, and put first it would take the name too.
-            let variables = environment.sorted { $0.key < $1.key }.map { " --env \($0.key)=\($0.value)" }.joined()
-            return "claude mcp add --scope user \(serverName)\(variables) -- " + quoted(relay)
-        case .claudeDesktop, .cursor:
-            // The two read the same block. A file that already lists servers
+            return "claude mcp add --scope user \(serverName)\(variables("--env")) -- " + quoted(relay)
+        case .codex:
+            return "codex mcp add \(serverName)\(variables("--env")) -- " + quoted(relay)
+        case .gemini:
+            return "gemini mcp add --scope user\(variables("-e")) \(serverName) " + quoted(relay)
+        case .openCode:
+            return "opencode mcp add \(serverName) --global\(variables("--env")) -- " + quoted(relay)
+        case .claudeDesktop, .cursor, .antigravity, .vsCode:
+            // They read the same block; Copilot wants two members more. A file that already lists servers
             // takes the inner entry beside them.
             var server: [String: JSONValue] = ["command": .string(relay)]
+            if client == .vsCode {
+                server["type"] = "stdio"
+                server["tools"] = ["*"]
+            }
             if !environment.isEmpty { server["env"] = .object(environment.mapValues { .string($0) }) }
             let value: JSONValue = .object(["mcpServers": .object([serverName: .object(server)])])
             return value.prettyText
-        case .other:
+        case .deepSeek, .other:
             let rows: [(String, String)] = [
                 (L("Name"), serverName),
                 (L("Transport"), "stdio"),
