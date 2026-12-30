@@ -8,6 +8,11 @@ import Foundation
 /// server slow to answer, with that many reads waiting, would stop every other
 /// task of the app. Dispatch starts further threads for blocked ones, up to
 /// a limit of some dozens; each blocking call ends by its own time limit.
+///
+/// That is so on macOS, where the app and its mirrors are. On Linux Dispatch
+/// shares its threads with Swift's and adds further ones for blocked ones only
+/// slowly. The server loses nothing by it: its store is its own folder, and a
+/// read there waits for no network.
 public enum StoreReading {
     private static let queue = DispatchQueue(label: "ByteRipper.StoreReading", attributes: .concurrent)
 
