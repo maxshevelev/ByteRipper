@@ -106,6 +106,15 @@ The user chose «Известные проблемы» on 2026-12-30.
 | keyboard controller | контроллер клавиатуры (8042) | |
 | mailbox | mailbox | a shared register area for messages; not «почтовый ящик» |
 | query (ACPI) | запрос (query) | `_Qxx` kept |
+| always-on rails | линии дежурного питания | |
+| barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | |
+| smart battery | интеллектуальная батарея | |
+| input latch | входная защёлка | |
+| settings record | запись настроек | the stored block; saving it is «сохранение настроек во флеш-память» |
+| packet command | пакетная команда | |
+| eSPI virtual wire | виртуальный сигнал eSPI | |
+| event dispatcher | диспетчер событий | not «обработчик» |
+| (inference) | (заключение по коду), (по косвенному признаку) | never «вывод по коду»: «вывод» is a pin |
 
 Kept in English in every language: S0, S3, S4, S5, G3; ACPI, SCI, SMI; SMBus,
 eSPI, LPC, PMC; GPIO; SHA-256, RSA, ECDSA, AES; register and pin names
