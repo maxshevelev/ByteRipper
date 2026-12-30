@@ -266,6 +266,11 @@ enum NDS32 {
             for register in registers { values[register] = nil }
         }
 
+        /// What another way to the same place also says.
+        mutating func keepCommon(_ other: Constants) {
+            values = values.filter { other.values[$0.key] == $0.value }
+        }
+
         mutating func step(_ op: Op) {
             switch op {
             case let .constant(rt, value): values[rt] = value

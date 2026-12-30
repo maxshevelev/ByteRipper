@@ -201,7 +201,9 @@ public struct ECFirmware: Equatable, Sendable {
     /// - passed to a flash routine: at a direct call, an argument register
     ///   (r0–r5) still holds it, and the callee writes the flash address
     ///   registers (`flashAddressRegisters`, ECINDAR) in its first
-    ///   instructions, or calls a routine that does (`storesFlashAddress`);
+    ///   instructions, or calls a routine that does (`storesFlashAddress`),
+    ///   or stores there what that register holds, itself or through the
+    ///   routines it hands it on to (`NDS32ValueFlow`);
     /// - passed split into bytes to a flash routine that takes it so
     ///   (`storesFlashBytes`): r0, r1, r2 hold bytes whose `r0 << 16 | r1 << 8 | r2` lies past the extent — the order the
     ///   routine at 0x1E596 writes them to ECINDAR2, 1, 0 (0x16A0C on
@@ -218,6 +220,12 @@ public struct ECFirmware: Equatable, Sendable {
     /// for another to write: the walk cannot tell that from a count. Sorted
     /// by address, then by `from`.
     public var referencesPastExtent: [FlashReference] {
+        var flow = NDS32ValueFlow(image: image, base: family.flashBase, extent: extent,
+                                  targets: [family.flashAddressRegisters] + family.furtherFlashAddressRegisters)
+        return referencesPastExtent(&flow)
+    }
+
+    func referencesPastExtent(_ flow: inout NDS32ValueFlow) -> [FlashReference] {
         guard family.architecture == .nds32 else { return [] }
         let base = Int(family.flashBase)
         // Past the slice too: a chip's flash may be longer than what was read
@@ -266,11 +274,10 @@ public struct ECFirmware: Equatable, Sendable {
                     let at = Int(high << 16 | middle << 8 | low)
                     if target.contains(at) { found.insert([at, Int(instruction.address)]) }
                 }
-                if isFlash {
-                    for register in 0...5 {
-                        if let source = built[register], constants[register].map(Int.init) == source.address {
-                            found.insert([source.address, source.from])
-                        }
+                for register in 0...5 {
+                    if let source = built[register], constants[register].map(Int.init) == source.address,
+                       isFlash || flow.reaches(from: callee, register: register) {
+                        found.insert([source.address, source.from])
                     }
                 }
             default: break

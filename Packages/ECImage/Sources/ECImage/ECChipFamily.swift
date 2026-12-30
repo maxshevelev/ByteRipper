@@ -50,6 +50,12 @@ public struct ECChipFamily: Equatable, Sendable {
     /// own flash (SMFI ECINDAR0–3 on IT83xx): a routine that stores to them
     /// takes a flash address.
     public let flashAddressRegisters: Range<UInt64>
+    /// Further registers that take a flash address on some chips of the
+    /// family. On IT5508, as ITE5508-COMPAL01 uses them: 0xF010D8–DB take
+    /// its bytes to read (0xBBB8), D0–D3 to write a run (0xBBEC), E8–EA to
+    /// write a byte (0xBC44), D5–D7 the upper three to erase (0xBC20);
+    /// 0xF010D4 is a control. No name for them is published.
+    public var furtherFlashAddressRegisters: [Range<UInt64>] = []
     /// Where, in a read of the chip, the EC keeps what it writes at run time
     /// (settings, a log): a slice whose bytes past the image are only there
     /// is a chip read, and those bytes are not the image's.
@@ -184,6 +190,7 @@ public struct ECChipFamily: Equatable, Sendable {
         ram: 0x80000..<0x83000,
         registers: 0xF00000..<0xF10000,
         flashAddressRegisters: 0xF0103B..<0xF0103F,
+        furtherFlashAddressRegisters: [0xF010D0..<0xF010D4, 0xF010D5..<0xF010DC, 0xF010E8..<0xF010EB],
         runtimeAreaStart: 0x2A000,
         firstInterruptVector: 9,
         exceptionVectors: [1: "TlbFill", 2: "PteNotPresent", 3: "TlbMisc", 4: "TlbVlptMiss",
