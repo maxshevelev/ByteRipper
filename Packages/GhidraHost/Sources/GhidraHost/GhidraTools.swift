@@ -203,11 +203,11 @@ public enum GhidraTools {
     /// The description's sections, in order, as the skill's
     /// `reference/description.md` sets them; a model reads this.
     static let descriptionFormat = """
-        It is an article for a service technician who does not program: plain prose, every abbreviation \
-        expanded in parentheses at its first mention, routines by what they do rather than by address; no function inventories, \
+        It is an article for a service technician who does not program: plain prose, narrow abbreviations (a vendor's or this technology's own, and the firmware phases DXE, PEI, SMM) \
+        expanded in parentheses at their first mention, common ones (ADC, PWM, SMBus, GPIO, USB) left bare, routines by what they do rather than by address; no function inventories, \
         decompiler artefacts, revision history or review status — the app and the store hold those. Its \
         sections, in this order, headed exactly so: `# <ModuleName>` and a short summary; `## What it is` \
-        (two to four short bullets: the origin in one line, what is unusual, and one line `Reviewed in: \
+        (two to four short bullets: the origin in one line, what is unusual about the module itself, not its behaviour, which goes to `What it does`, and one line `Reviewed in: \
         <machine>, board <board>`; no flash addresses, no dump file); `## What it does`; `## Execution flow` (the main chains as short ordered walks; the events it registers for, when each fires, what it does; each chain and event links its main function or two, helpers left out); `## Interactions`; \
         `## Inside the module`; `## Failures` (codes, messages, what the bench \
         sees); `## Known problems` (with their practical effect); `## Terms` (only the narrow terms specific to this module that the article uses, in full: what each is, where it sits, why it matters here; common terms a technician knows, such as BIOS, USB, CMOS, UEFI, Variable, stay out). A section with nothing to say \
