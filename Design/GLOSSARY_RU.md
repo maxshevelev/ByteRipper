@@ -121,7 +121,7 @@ The user chose «Известные проблемы» on 2026-12-30.
 | ring queue | кольцевая очередь | |
 | rpm | об/мин | |
 | On the bench: (in a list item) | При диагностике: | |
-| barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | where the English says the plug can be round or rectangular (Lenovo): адаптер со штекером Lenovo |
+| barrel adapter | адаптер питания в круглом разъёме, then адаптер; «в круглом разъёме» kept where it is set against USB-C | where the English says the plug can be round or rectangular (Lenovo): адаптер со штекером Lenovo, explained as «адаптер, подключённый к собственному гнезду питания платы (не USB-C)» |
 | PD patch | патч PD, патч прошивки (контроллера PD) | |
 | strap (pin) | вывод конфигурации (strap); board-ID strap: вывод-перемычка идентификатора платы | |
 | learn mode (charger) | режим калибровки (learn mode) | |
