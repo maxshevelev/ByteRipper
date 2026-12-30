@@ -611,14 +611,29 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
                                BuiltInVisibility(.statusCodes, shown: false)]))
 
     /// An ENE EC firmware (904x, 905x, 9800): the ITE 8051 profile, less
-    /// what is ITE's own, its register map and its library routines.
+    /// what is ITE's own: its register map, its library routines, and the
+    /// names of its pins and SMBus channels.
     public static let ecEne8051: AnalysisProfile = {
         let ite = ecIte8051
+        let records = ite.records.map { record -> Record in
+            var record = record
+            if record.id == "gpio", let at = record.columns.firstIndex(where: { $0.id == "pin" }) {
+                record.columns[at].pattern = "GPIO[0-7][0-9A-F]"
+                record.columns[at].summary = "The GPIO pin by its number in hex, as the board's schematic names it: "
+                    + "GPIO00…GPIO7F. A keyboard-scan pin too: its KSO or KSI name goes in the row's note."
+            }
+            if record.id == "smbus_peers", let at = record.columns.firstIndex(where: { $0.id == "channel" }) {
+                record.columns[at].values = (0...5).map(String.init)
+                record.columns[at].summary = "The SMBus channel by the index the firmware picks its register block with, \"0\"…\"5\" as text "
+                    + "(KB9542: 0x1600, 0x1700, 0x2100, 0x2200, 0x2300; 5, by inference, 0x2400)."
+            }
+            return record
+        }
         return AnalysisProfile(
-            id: "ec-ene-8051", version: 1, title: "ENE EC firmware (8051)", skill: ite.skill,
+            id: "ec-ene-8051", version: 2, title: "ENE EC firmware (8051)", skill: ite.skill,
             typeGroups: ite.typeGroups, libraryKinds: ["toolchain"],
             references: ite.references.filter { !$0.contains("it83xx") },
-            records: ite.records, gates: ite.gates, inapplicableTools: ite.inapplicableTools, panel: ite.panel)
+            records: records, gates: ite.gates, inapplicableTools: ite.inapplicableTools, panel: ite.panel)
     }()
 
     /// The six records of an EC review, each a table (the EC reviewer's

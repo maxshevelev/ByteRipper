@@ -2117,7 +2117,7 @@ block differ from image to image and are not asked. Where
 the UEFI tree shows an EC image of a family these tools know, `ghidra_create` takes it.
 
 **W13. An image of an ENE 8051 controller is a module of family `ene-8051`.** The rule is read from eight
-firmwares of Dell, Acer and MSI laptops, built from 2014 to 2023 for the series `904x`, `905x` and `9800`. No document of
+firmwares of Dell, Acer and MSI laptops, built from 2014 to 2023 for the series `904x`, `905x` and `9800`. No datasheet of
 these parts is at hand.
 - **What tells the family** is the code, not a maker's header: `LJMP` or `SJMP` at 0; the build record
   at 0x0F82 (`00 00`, a byte, the date in BCD, the series as four characters, which the images of 2014 leave empty); an
@@ -2169,8 +2169,17 @@ these parts is at hand.
   another register. A function only ENE images share stays the module's own, for `ene` is no function kind yet.
 - **The UEFI tree shows such an image**, on any 4 KiB boundary of a block it looks for an ITE image in, and in a file of its own; the shared walk
   (§20) finds it: the walk's version is 2. In a block where 16 places looked like one and were none, no more are tried.
+- **A pin is named by its number in hex**, `GPIO00`–`GPIO7F`, in the `gpio` record of this family, as the schematic
+  of a board with the KB9542 names it (EC Manager, 2026-12-30). A keyboard-scan pin has such a number too and is written by it, so that one pin
+  has one row; its KSO or KSI name goes in the note. ITE's names (`GPD3`, `KSO7`) are refused. For the series `905x` and `9800`
+  no schematic has been seen: a pin past `GPIO7F` there is reported, not forced into a row.
+- **An SMBus channel is named by its number**, `0`–`5`, in the `smbus_peers` record of this family: the index by
+  which the firmware picks the channel's register block. In the KB9542 image read, 0–4 pick 0x1600, 0x1700, 0x2100, 0x2200 and 0x2300, and any
+  other number 0x2400 (EC Manager, 2026-12-30). That 0x2400 is channel 5 is inferred from the order: no code there uses it. ITE's letters
+  `A`–`E` are refused.
+  A channel past 5 on another series is reported, not forced into a row.
 
-Everything else of an 8051 module (Keil's switches and inline operands, the six records, the
+Everything else of an 8051 module (Keil's switches and inline operands, the six records but for the names of pins and channels, the
 shared types `I8051`) is the same for both families.
 
 **W14. On an 8051 no routine is taken for one that never returns.** Ghidra's analyzer guesses it from

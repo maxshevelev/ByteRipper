@@ -24,7 +24,19 @@ final class AnalysisProfileTests: XCTestCase {
         XCTAssertEqual(AnalysisProfile.derive(kind: "EC", ecFamily: "ene-8051"), .ecEne8051)
         XCTAssertEqual(AnalysisProfile.ecEne8051.libraryKinds, ["toolchain"], "ITE's routines are not offered")
         XCTAssertFalse(AnalysisProfile.ecEne8051.references.contains { $0.contains("it83xx") })
-        XCTAssertEqual(AnalysisProfile.ecEne8051.records, AnalysisProfile.ecIte8051.records)
+        let (ene, ite) = (AnalysisProfile.ecEne8051.records, AnalysisProfile.ecIte8051.records)
+        XCTAssertEqual(ene.map(\.id), ite.map(\.id))
+        let own: Set = ["gpio", "smbus_peers"]
+        XCTAssertEqual(ene.filter { !own.contains($0.id) }, ite.filter { !own.contains($0.id) })
+        XCTAssertEqual([ene, ite].map { $0.first { $0.id == "smbus_peers" }?.column("channel")?.values },
+                       [["0", "1", "2", "3", "4", "5"], ["A", "B", "C", "D", "E"]])
+        let pins = [ene, ite].map { $0.first { $0.id == "gpio" }?.columns.first { $0.id == "pin" }?.pattern ?? "" }
+        for (pin, takes) in [("GPIO00", 0), ("GPIO2D", 0), ("GPIO7F", 0), ("GPA0", 1), ("KSO17", 1)] {
+            XCTAssertEqual(pins.map { pin.range(of: "^(?:\($0))$", options: .regularExpression) != nil }, [takes == 0, takes == 1], pin)
+        }
+        for pin in ["GPIO80", "GPIO2d", "GPIO2"] {
+            XCTAssertNil(pin.range(of: "^(?:\(pins[0]))$", options: .regularExpression), pin)
+        }
         XCTAssertEqual(AnalysisProfile.derive(kind: "EC", ecFamily: "ite-8051"), .ecIte8051)
         // The EC family alone does not make a PE module an EC one.
         XCTAssertEqual(AnalysisProfile.derive(kind: "PE32", ecFamily: "ite-nds32"), .uefi)
@@ -32,7 +44,7 @@ final class AnalysisProfileTests: XCTestCase {
 
     func testTheCatalogue() {
         let catalogue = AnalysisProfile.catalogue
-        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@2", "ec-ene-8051@1"])
+        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@2", "ec-ene-8051@2"])
         XCTAssertEqual(Set(catalogue.map(\.id)).count, catalogue.count)
         for profile in catalogue {
             XCTAssertEqual(Set(profile.records.map(\.id)).count, profile.records.count, profile.id)
