@@ -261,22 +261,25 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
     /// The bytes of a dump from where the module starts in it, read only as a
     /// chip read of that very module.
     func testASliceIsReadOnlyAsAChipReadOfItsModule() throws {
+        func retries(_ data: Data, _ module: String) -> Int? {
+            guard case .ite(let runtime)? = ECChipData.read(slice: data, module: module) else { return nil }
+            return runtime.bootRetries
+        }
         guard let folder = ProcessInfo.processInfo.environment["EC_CHIP_READS"] else {
             throw XCTSkip("EC_CHIP_READS names no folder")
         }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("ITE_I2C_822702_192KB_CRC32_0x48A9B982.orig.bin")
         guard let data = try? Data(contentsOf: url) else { throw XCTSkip("no read") }
-        XCTAssertEqual(ECRuntimeData.read(slice: data, module: ECEventTable.legionNMD562)?.bootRetries, 3)
-        XCTAssertEqual(ECRuntimeData.read(slice: data + Data(repeating: 0x5A, count: 0x100),
-                                          module: ECEventTable.legionNMD562)?.bootRetries, 3, "a dump going on")
-        XCTAssertNil(ECRuntimeData.read(slice: data, module: String(repeating: "0", count: 64)), "another module")
+        XCTAssertEqual(retries(data, ECEventTable.legionNMD562), 3)
+        XCTAssertEqual(retries(data + Data(repeating: 0x5A, count: 0x100), ECEventTable.legionNMD562), 3, "a dump going on")
+        XCTAssertNil(ECChipData.read(slice: data, module: String(repeating: "0", count: 64)), "another module")
         var copy = data
         copy.replaceSubrange(0x2A000..<0x30000, with: Data(repeating: 0xFF, count: 0x6000))
-        XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a BIOS copy")
+        XCTAssertNil(ECChipData.read(slice: copy, module: ECEventTable.legionNMD562), "a BIOS copy")
         // A copy inside a whole SPI dump: past its erased areas lies what
         // follows it in the SPI, not FF.
         copy.replaceSubrange(0x2C000..<0x30000, with: Data(repeating: 0x5A, count: 0x4000))
-        XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a copy in an SPI dump")
+        XCTAssertNil(ECChipData.read(slice: copy, module: ECEventTable.legionNMD562), "a copy in an SPI dump")
     }
 
     /// Both NM-D711 builds are known, and both hold the log routine that

@@ -15,6 +15,16 @@ public struct ECRuntimeReport: Equatable, Sendable {
         public let contents: String
         public let meaning: String
         public let explanation: [String]
+        /// The address a review's flash area row has for it: not `address`
+        /// for a firmware whose code sees the flash through a window.
+        public let row: Int
+
+        init(kind: ECRuntimeData.AreaKind?, address: Int, name: String, contents: String, meaning: String,
+             explanation: [String], row: Int? = nil) {
+            (self.kind, self.address, self.name) = (kind, address, name)
+            (self.contents, self.meaning, self.explanation) = (contents, meaning, explanation)
+            self.row = row ?? address
+        }
     }
 
     public struct Event: Equatable, Sendable {
@@ -30,6 +40,10 @@ public struct ECRuntimeReport: Equatable, Sendable {
     /// counter, the host flags, the auto power-on, then unknown data.
     public let values: [Value]
     public let events: [Event]
+    /// What the values as a whole say, under their table.
+    public let note: String?
+    /// The flash address of the event log; nil for a firmware that keeps none.
+    public let eventLog: Int?
     /// What the log as a whole says: how full it is, and what is wrong.
     public let eventLogNote: String
     /// The records written, a pair shown as one event counted twice.
@@ -115,6 +129,8 @@ public struct ECRuntimeReport: Equatable, Sendable {
                 explanation: [L("Bytes written outside every area the EC firmware is known to use. What wrote them is unknown.", in: language)]))
         }
         self.values = values
+        note = nil
+        eventLog = Layout.eventLog
 
         func slot(_ event: ECRuntimeData.Event) -> String {
             let at = String(format: "0x%X", Layout.eventLog + event.slot * Layout.eventRecordSize)

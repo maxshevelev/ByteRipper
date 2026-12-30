@@ -247,8 +247,16 @@ extension Parser {
         else { return [] }
         // A chip read whose run-time data this build can read starts that
         // part at its first area, and cuts it into the areas.
-        let runtime = firmware.chipRead ? ECRuntimeData(chipRead: Data(bytes), firmware: firmware.sha256) : nil
+        let runtime = ECChipData(slice: Data(bytes), firmware: firmware)
         var parts = firmware.parts
+        // An erased area is told too where its place is known: the image's
+        // tail is cut there.
+        if let runtime, !firmware.chipRead, let end = runtime.areas.last?.range.upperBound,
+           let tail = parts.last, tail.kind == .free, tail.range.contains(runtime.start) {
+            parts[parts.count - 1] = ECPart(kind: .free, range: tail.range.lowerBound..<runtime.start)
+            parts.append(ECPart(kind: .runtimeData, range: runtime.start..<end))
+            parts.append(ECPart(kind: .free, range: end..<tail.range.upperBound))
+        }
         if let runtime, let index = parts.firstIndex(where: { $0.kind == .runtimeData }) {
             // Never into the part before: an image that reaches past where
             // the run-time data would start keeps its bytes.
@@ -278,7 +286,7 @@ extension Parser {
 
     /// The run-time data's areas in `range`, with the erased space between
     /// them as free space.
-    private func runtimeAreas(_ runtime: ECRuntimeData, in range: Range<Int>,
+    private func runtimeAreas(_ runtime: ECChipData, in range: Range<Int>,
                               at offset: (Int) -> UInt64) -> [UEFINode] {
         var nodes: [UEFINode] = []
         var at = range.lowerBound

@@ -5,25 +5,23 @@ import ToolModuleCore
 
 // help: panel.uefi.ec-runtime-data
 /// An EC chip read's run-time data as a detail list shows it, read by the
-/// built-in parser (`ECRuntimeData`) with no analysis: a table of the values
-/// — whether the EC has started, the boot-retry counter, the host flag, the
-/// auto power-on — and the event log as a table of its own, a row per
-/// written record, oldest first. Each row's (i) says what the value means in
-/// full; with a published review of the module, it also lists the code that
-/// writes and reads the area (`links`, by the area's address).
+/// built-in parsers (`ECChipData`) with no analysis: a table of the values
+/// and, for a firmware that keeps one, the event log as a table of its own, a
+/// row per written record, oldest first. Each row's (i) says what the value
+/// means in full; with a published review of the module, it also lists the
+/// code that writes and reads the area (`links`).
 ///
 /// The UEFI tree's EC run-time data node and the Code panel's Data tab both
 /// draw these tables, each with its own kind of place to link to (`Target`).
 public enum ECRuntimeTables {
     /// The tables for the run-time data, or for one area of it when `only`
     /// names it — the stretch of unknown data at `at` (its offset in the
-    /// chip read), when there are several; `started` is what the image's own
-    /// byte says.
-    public static func tables<Target>(_ runtime: ECRuntimeData, started: Bool?, only: ECRuntimeData.AreaKind? = nil,
+    /// chip read), when there are several. `links` are by the address of the
+    /// review's row.
+    public static func tables<Target>(_ report: ECRuntimeReport, only: ECRuntimeData.AreaKind? = nil,
                                       at: Int? = nil,
                                       links: [Int: [DetailTable<Target>.Link]] = [:],
                                       in language: AppLanguage) -> [DetailTable<Target>] {
-        let report = ECRuntimeReport(runtime, started: only == nil ? started : nil, in: language)
         let values = report.values.filter { value in
             guard let only else { return true }
             return value.kind == only && (only != .unknown || at == nil || value.address == at)
@@ -35,18 +33,19 @@ public enum ECRuntimeTables {
                                                       L("Meaning", in: language)],
                                             rows: values.map { [.init($0.name), .init($0.contents),
                                                                 .init($0.meaning, tone: .quiet)] },
-                                            linkColumn: -1)
+                                            linkColumn: -1,
+                                            note: only == nil || only == .settingsRecords ? report.note : nil)
             table.rowInfo = values.map { value in
                 .init(help: FieldHelp(identifier: value.name, text: value.explanation.joined(separator: "\n\n"),
                                       buttonName: L("What the value means", in: language)),
-                      links: value.kind == .unknown ? [] : links[value.address] ?? [])
+                      links: value.kind == .unknown ? [] : links[value.row] ?? [])
             }
             table.infoColumn = 0
             table.wrapColumn = 2
             tables.append(table)
         }
-        if only == nil || only == .eventLog {
-            tables.append(logTable(report, links: links[ECRuntimeData.Layout.eventLog] ?? [], in: language))
+        if let log = report.eventLog, only == nil || only == .eventLog {
+            tables.append(logTable(report, links: links[log] ?? [], in: language))
         }
         return tables
     }

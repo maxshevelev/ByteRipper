@@ -250,7 +250,7 @@ import ToolModuleKit
     let recordPanel = CodeRecordSectionView()
     /// The dump's run-time data, when the module was opened from a chip read
     /// this build can read: the Data tab shows its values.
-    public internal(set) var chipReadRuntime: ECRuntimeData?
+    public internal(set) var chipReadRuntime: ECChipData?
     /// The C's layout of its long comments (`CodeCommentReflow`).
     let cCommentReflow = CodeCommentReflowLayout()
     /// The record section in front of the lists, nil when none is.

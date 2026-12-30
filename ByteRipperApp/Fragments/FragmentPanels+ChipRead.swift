@@ -13,7 +13,7 @@ extension PaneViewModel {
         guard let origin, let parent = origin.parent, let storage = parent.document?.storage else { return nil }
         let start = origin.sourceRange.lowerBound
         guard start < storage.size else { return nil }
-        let length = Int(min(UInt64(ECRuntimeData.Layout.chipSize), storage.size - start))
+        let length = Int(min(UInt64(ECChipData.longestRead), storage.size - start))
         return (try? storage.read(at: start, length: length)).map { Data($0) }
     }
 }

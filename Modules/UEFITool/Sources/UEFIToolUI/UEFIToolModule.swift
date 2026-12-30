@@ -2455,7 +2455,7 @@ private struct ChecksumPass: Sendable {
            let reader = tree.spaceReaders.reader(for: image.space),
            let bytes = reader.bytes(image.body).map({ Data($0) }),
            let firmware = try? ECFirmware(slice: bytes),
-           let runtime = ECRuntimeData(chipRead: bytes, firmware: firmware.sha256) {
+           let runtime = ECChipData(slice: bytes, firmware: firmware) {
             var links: [Int: [UEFIDetailField.Link]] = [:]
             if case .decoded(let areas) = state {
                 for area in areas {
@@ -2464,7 +2464,7 @@ private struct ChecksumPass: Sendable {
             }
             let only = isPart ? nil : node.subtype.flatMap(ECRuntimeData.AreaKind.init(rawValue:))
             let at = isPart ? nil : Int(node.body.lowerBound - image.body.lowerBound)
-            return ECRuntimeTables.tables(runtime, started: ECRuntimeData.hasStarted(image: bytes),
+            return ECRuntimeTables.tables(runtime.report(image: bytes, in: language),
                                           only: only, at: at, links: links, in: language)
         }
         guard isPart, let state else { return [] }

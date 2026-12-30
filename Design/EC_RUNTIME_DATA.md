@@ -1,8 +1,8 @@
 # EC run-time data
 
-What an ITE embedded controller writes into its own flash while it runs, as the
-reviews of the Lenovo Legion EC firmwares established it, and as
-`Packages/ECRuntimeData` reads it from a dump of the controller's chip.
+What an embedded controller writes into its own flash while it runs, as the
+reviews of the Lenovo Legion (ITE) and Dell Alienware m17 R3 (ENE) EC firmwares
+established it, and as `Packages/ECRuntimeData` reads it from a dump of the controller's chip.
 
 The parser is the executable form of this document. Where the two disagree,
 the code and its tests are right and this page is out of date.
@@ -210,6 +210,53 @@ NM-D562 and the boot watchdog on NM-D711.
    - A build that moved those RAM addresses is not found, and is not read.
 3. **Anything else** is not read: another firmware may keep other data at
    these addresses.
+
+## ENE KB9542, project FDQ51 (`ENESettings`)
+
+Board LA-J521P, Dell Alienware m17 R3. Source: the `eflash_area` record of review
+5d4dd31c. Two builds are known, by module SHA-256:
+
+| Module | Read |
+|---|---|
+| `5d4dd31c125f046d4b2f5dbc0fa0cee2a10160a3be47ff53b38541eaa79b5c16` | the reviewed one, `EC_ENE.bin`, its data area erased |
+| `1f75a2510de1ea1b8d6e30bd670d85e3ab68749289988783e8263f695009f5a2` | three reads of boards; the nine functions the format rests on, and what they call, are the same instruction by instruction but for moved addresses |
+
+A read is taken for this layout when the image is an ENE 8051 one of the
+project `FDQ51`, its own code gives 0x27000 as the start of the records, and it
+ends at 0x28000. Another build of the project is read with its meanings as
+probable. Another project is not read: a KB9540 of the Dell LA-K453P (`GDP53`)
+keeps a ring of the same form there, which no review has explained.
+
+| Address | Size | Holds |
+|---|---|---|
+| 0x27000 | 16 × 0x80 | Settings records |
+| 0x27800 | 8 × 0x100 | The computer's own data, device identifiers among them: never decoded |
+
+A review gives these addresses as the code sees them, in the window
+0x0000–0x3FFF: 0x27000 is 0x3000.
+
+A slot is valid when it opens with `5A A5`. The EC writes a new record to the
+next slot, 15 being followed by 0, then clears the slot of the one before, so one
+slot is valid. With none, or more than one, it starts with its defaults, and
+clears all 16 before it writes again. Its clearing leaves `00`. `FF` is an area
+erased from outside, or an image as distributed: the two cannot be told apart.
+
+| Byte | Holds |
+|---|---|
+| 0x00 | `5A A5` |
+| 0x04 | Last power-on: 0 none stored, the default, 1 power button, 2 restart countdown, 7 chipset request (*inferred*), 8 and 9 adapter (*inferred*), 0x0A lid opened. Not written while the latch is set |
+| 0x05 | Last forced shutdown, stored only while the laptop is on. Bit 7: the restart countdown was running. 0 none stored, the default (0x17BE9), 1 the chipset ended the running state (SLP_S4#, *inferred*), 0x17 the same with SLP_S4# still high (*inferred*), 2 processor temperature (*inferred*, no code that stores it was found), 0x0A battery at 70 °C or more (0x2034E), 0x0C battery voltage low, 0x1B rail protection (OV_UV_P1), 0x1C battery protection of unknown cause; 5, 8, 0x10, 0x1E and 0x1F are not decoded |
+| 0x06 | A byte of EC RAM, stored with the reasons 2, 0x0A and 0x0C only, and not when bit 7 is set (0x12C98 compares the whole byte); otherwise left from an earlier shutdown |
+| 0x08 | Reset cause, values not decoded |
+| 0x0F, 0x13, 0x19 | Settings, not decoded; 0x13 is a counter |
+| 0x1A | Input latch: 1 set, 0 not set |
+| 0x1E–0x7F | Not written |
+
+Latch 1 with reason 0x1B: the last forced shutdown stored was a trip of the rail
+protection while the laptop was on, and the latch is set. They need not be of
+one trip: clearing the latch (0x693A) leaves the reason, and a trip with the
+laptop off sets the latch and stores no reason (0x22690, 0x12C98). Which rail is
+not in the record.
 
 ## Where the facts come from
 

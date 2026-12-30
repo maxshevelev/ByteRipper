@@ -24,7 +24,7 @@ final class ECRuntimeTablesTests: XCTestCase {
 
     func make(_ runtime: ECRuntimeData, started: Bool?, only: ECRuntimeData.AreaKind? = nil,
                 links: [Int: [DetailTable<Place>.Link]] = [:], in language: AppLanguage) -> [DetailTable<Place>] {
-        ECRuntimeTables.tables(runtime, started: started, only: only, links: links, in: language)
+        ECRuntimeTables.tables(ECRuntimeReport(runtime, started: started, in: language), only: only, links: links, in: language)
     }
 
     func testTheValuesAndTheLog() throws {

@@ -51,6 +51,10 @@ public struct ECRuntimeData: Equatable, Sendable {
         case eventLog = 3
         case autoPowerOn = 4
         case bootWatchdog = 5
+        /// ENE: the ring of settings records (`ENESettings`).
+        case settingsRecords = 6
+        /// ENE: the computer's own data, never decoded.
+        case hostData = 7
         /// Written bytes outside every known area.
         case unknown = 0xFF
 
@@ -61,6 +65,8 @@ public struct ECRuntimeData: Equatable, Sendable {
             case .eventLog: L("Event log")
             case .autoPowerOn: L("Auto power-on")
             case .bootWatchdog: L("Boot watchdog")
+            case .settingsRecords: L("Settings records")
+            case .hostData: L("Host data block")
             case .unknown: L("Unknown data")
             }
         }
@@ -213,18 +219,6 @@ public struct ECRuntimeData: Equatable, Sendable {
             at += 1
         }
         return false
-    }
-
-    /// The run-time data of `slice` when it is an EC image read off its chip
-    /// — the image, then its run-time data — and of firmware `module` (its
-    /// SHA-256); nil for anything else: a BIOS copy, another module, another
-    /// firmware, bytes past the chip that are not this layout.
-    public static func read(slice: Data, module: String) -> ECRuntimeData? {
-        let slice = slice.prefix(Layout.chipSize)
-        guard let firmware = try? ECFirmware(slice: slice), firmware.chipRead,
-              firmware.sha256.lowercased() == module.lowercased()
-        else { return nil }
-        return ECRuntimeData(chipRead: Data(slice), firmware: firmware.sha256)
     }
 
     /// The run-time data of a chip read of `firmware` (the module's SHA-256,

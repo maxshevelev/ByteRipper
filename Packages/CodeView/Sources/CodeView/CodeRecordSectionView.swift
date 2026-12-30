@@ -224,11 +224,11 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     func runtimeValue(_ row: [String: RecordValue]) -> (contents: String, value: ECRuntimeReport.Value?)? {
         guard record?.id == "eflash_area", let runtime,
               let address = row["address"].flatMap(CodeRecordSection.number) else { return nil }
-        if address == ECRuntimeData.Layout.eventLog {
+        if address == runtime.eventLog {
             return (String(format: L("%1$@ of %2$@ records written"), String(runtime.recordsWritten),
                            String(runtime.logRecords)), nil)
         }
-        guard let value = runtime.values.first(where: { $0.address == address }) else { return nil }
+        guard let value = runtime.values.first(where: { $0.row == address }) else { return nil }
         return (value.contents, value)
     }
 

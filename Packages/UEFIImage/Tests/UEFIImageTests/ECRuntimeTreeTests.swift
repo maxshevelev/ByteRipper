@@ -50,4 +50,20 @@ final class ECRuntimeTreeTests: XCTestCase {
         }.first)
         XCTAssertTrue(free.isErased)
     }
+
+    /// An ENE chip read: the records' ring and the host's block, which an
+    /// erased read has too, its place being known.
+    func testTheRuntimeDataOfAnENEReadIsCutIntoItsAreas() throws {
+        for (name, erased) in [("ENE_KB9542_160KB_CRC32_0x8EE06EAC-alienwaredump.bin", false), ("EC_ENE.bin", true)] {
+            let image = try tree(name)
+            let part = try XCTUnwrap(nodes(image) {
+                $0.kind == .ecImagePart && $0.subtype == ECPart.Kind.runtimeData.rawValue
+            }.first, name)
+            XCTAssertEqual(part.body, 0x27000..<0x28000, name)
+            XCTAssertEqual(part.children.map(\.kind), [.ecRuntimeArea, .ecRuntimeArea], name)
+            XCTAssertEqual(part.children.map(\.subtype), [6, 7], name)
+            XCTAssertEqual(part.children.map(\.body), [0x27000..<0x27800, 0x27800..<0x28000], name)
+            XCTAssertEqual(part.children.map(\.isErased), [erased, erased], name)
+        }
+    }
 }
