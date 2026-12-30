@@ -30,6 +30,13 @@ Translated once as interface strings, identical in every description.
 write not read back), not the faults of a board: «недостатки» says that,
 «проблемы» is vaguer.
 
+## Fixed phrases of a description
+
+| English | Russian |
+|---|---|
+| This is inferred: … | Установлено по косвенным признакам: … |
+| Reviewed in: <board> | Разбор выполнен по прошивке: <board> |
+
 ## Words already settled elsewhere
 
 | English | Russian |
