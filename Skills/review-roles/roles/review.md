@@ -16,10 +16,12 @@ There are three kinds of agent, all in this session:
 
 `Agent` and `SendMessage` are Claude Code's tools for starting a subagent and for
 resuming one. In another program use its own way to do the same. A subagent must
-start with a fresh context and must reach the `byteripper` tools itself. If the
-program has no such subagents, tell the person that a review cannot be run
-there, and do not review the module yourself: the one who checks a review must
-not be the one who wrote it.
+start with a fresh context and must reach the `byteripper` tools itself. Start
+the general-purpose kind, not one made for exploring or searching. If the
+program can hand your own conversation to a subagent, switch that off for the
+call (in Codex: `fork_turns: "none"`). If the program has no such subagents,
+tell the person that a review cannot be run there, and do not review the module
+yourself: the one who checks a review must not be the one who wrote it.
 
 A reviewer's report is its final answer; it reaches you as the subagent's
 result. Nobody messages anyone else, and no session needs a name.
@@ -104,9 +106,11 @@ that drifts there goes back to be cut down.
    a tool answer, never from a short form.
 2. **Brief a reviewer.** Start a fresh subagent with `Agent`, in the
    background if the program can. Its brief is all it knows, so it carries:
-   - the rules to read, as resources: `roles/reviewer.md`, the common rules
+   - the rules to read, each as its full address (`byteripper://kit/…/….md`)
+     on the MCP server `byteripper`: `roles/reviewer.md`, the common rules
      `ghidra-review`, and the one set for the module's kind, `ghidra-uefi` or
-     `ghidra-ec`;
+     `ghidra-ec`. Say in the brief: read these before `ghidra_take`; if one
+     cannot be read, take nothing, write nothing and report that;
    - the Mac's name as it stands in this prompt, for its `agent`;
    - the module: its full SHA-256, `document` and `node`, and what it is in
      one line;
@@ -117,6 +121,10 @@ that drifts there goes back to be cut down.
    - when to stop: when its context runs low, it publishes, reports and stops,
      keeping the lease;
    - the report it owes, as `roles/reviewer.md` sets it.
+
+   If a reviewer reports that it cannot read the rules or has no `byteripper`
+   tools, a review cannot be run in this program: tell the person. Do not paste
+   a summary of the rules into the brief instead.
 3. **Size.** A module too large for one context is reviewed in passes: one
    fresh reviewer per pass, each briefed from the store's state after the last
    publish, never from the previous reviewer's memory. The lease stays with
