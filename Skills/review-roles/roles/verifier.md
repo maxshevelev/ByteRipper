@@ -77,7 +77,7 @@ and grep every other cited file and function. A registry entry carries a
 mistake to every module with that body.
 
 **The description.** Compare it with `reference/description.md`: the fixed
-headings in order, plain language, abbreviations expanded at first mention,
+headings in order, plain language, narrow abbreviations expanded at first mention,
 main functions linked in the flow, one `Reviewed in:` line, nothing about the
 surrounding firmware stated as a finding, no dump file, no review status.
 Check its facts against the code.

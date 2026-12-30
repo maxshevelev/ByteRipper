@@ -269,9 +269,15 @@ without following it.
 
 - More text than symbols. Plain prose in simple, clear language, not a play of
   abbreviations, technical names and addresses.
-- Every abbreviation is expanded in parentheses at its first mention in the text,
-  shortly: "DXE (Driver Execution Environment)". `Terms` does not repeat every
-  abbreviation: it explains only the narrow terms of this module.
+- An abbreviation is expanded in parentheses at its first mention when it is
+  narrow: tied to this module, its technology or one vendor, such as PMC, ETWD,
+  UCSI or a vendor's own block names. The firmware phases count as narrow too:
+  "DXE (Driver Execution Environment)", PEI, SMM. What a repair technician knows
+  stays bare: ADC, PWM, SMBus, GPIO, SPI, PCIe, USB and the like. Expanding those
+  makes the text long and tells the reader nothing. The same holds in Russian
+  (АЦП, ШИМ).
+  `Terms` does not repeat the expansions: it explains only the narrow terms of
+  this module.
 - A routine is referred to by what it does, not by its address, and a technical
   name only where the reader needs it. `Execution flow` also carries links to the
   main functions; that is not a function inventory.
