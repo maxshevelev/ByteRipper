@@ -94,8 +94,8 @@ The user chose «Известные проблемы» on 2026-12-30.
 | sensor | датчик | |
 | thermal sensor | датчик температуры | |
 | fan table | таблица оборотов вентилятора | |
-| PWM | ШИМ | |
-| ADC | АЦП | spelled out at first mention: «АЦП (аналого-цифровой преобразователь)»; «канал АЦП», not «вход измерения напряжения» |
+| PWM | ШИМ | never spelled out: a trade term (the user, 2026-12-30) |
+| ADC | АЦП | never spelled out: a trade term (the user, 2026-12-30); «канал АЦП», not «вход измерения напряжения» |
 | duty cycle | коэффициент заполнения | not «скважность», which is the inverse quantity |
 | tachometer | датчик оборотов | |
 | throttling | троттлинг | PROCHOT kept |
