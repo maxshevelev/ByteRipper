@@ -47,7 +47,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     var toolSavePanel: ((NSSavePanel) -> URL?)?
     var showSettings: (() -> Void)?
 
-    private let stateLabel = NSTextField(wrappingLabelWithString: "")
+    let stateLabel = NSTextField(wrappingLabelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     let outline = NSOutlineView()
     private let split = ALSplitView()
@@ -133,6 +133,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         header.alignment = .centerY
         header.spacing = 8
         header.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        // As high as its words. A stack's own priority is 250, and any wish
+        // in the tab as strong as that stretches it over the catalogue. Below
+        // the label's own 750, so that a reason of several lines still grows
+        // the line, and below the window's hold on its size (500).
+        header.setHuggingPriority(NSLayoutConstraint.Priority(499), for: .vertical)
         header.translatesAutoresizingMaskIntoConstraints = false
 
         let column = NSTableColumn(identifier: .init("catalog"))

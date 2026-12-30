@@ -72,6 +72,55 @@ final class AnalysisServerTreeTests: XCTestCase {
         XCTAssertEqual(drawn(tab).last, expected.last, file: file, line: line)
     }
 
+    /// The line with the server's state is as high as its words and no more:
+    /// the rest of the tab is the catalogue's, before it is read, with a node
+    /// chosen, whatever sizes the window has gone through, and when something
+    /// in the tab would rather be low.
+    func testTheStateLineLeavesTheTabToTheCatalogue() async throws {
+        func check(_ tab: AnalysisServerViewController, _ what: String, line: UInt = #line) throws {
+            let window = try XCTUnwrap(tab.view.window)
+            for size in [NSSize(width: 800, height: 375), NSSize(width: 1000, height: 600), NSSize(width: 520, height: 300),
+                         NSSize(width: 1400, height: 900), NSSize(width: 800, height: 375)] {
+                window.setContentSize(size)
+                window.layoutIfNeeded()
+                let list = try XCTUnwrap(tab.outline.enclosingScrollView)
+                XCTAssertGreaterThan(list.frame.height, tab.view.bounds.height - 60, "\(what), \(size)", line: line)
+            }
+        }
+        let unread = AnalysisServerViewController()
+        let window = makeTestWindow(width: 800, height: 375)
+        window.contentViewController = unread
+        window.makeKeyAndOrderFront(nil)
+        addTeardownBlock { @MainActor in window.close() }
+        try check(unread, "not read")
+        let tab = await makeTab()
+        try check(tab, "read")
+        let covered = try XCTUnwrap(tab.outline.enclosingScrollView?.superview?.superview)
+        let low = covered.heightAnchor.constraint(equalToConstant: 30)
+        low.priority = .defaultLow
+        low.isActive = true
+        try check(tab, "with a wish to be low")
+        tab.outline.selectRowIndexes([2], byExtendingSelection: false)
+        try check(tab, "a module chosen")
+        // A reason of several lines is shown whole, with that wish and without.
+        tab.stateLabel.stringValue = "The analysis server is not available. "
+            + String(repeating: "The server closed the connection before it answered. ", count: 5)
+        for wish in [true, false] {
+            low.isActive = wish
+            for width in [520.0, 800] {
+                tab.view.window?.setContentSize(NSSize(width: width, height: 375))
+                tab.view.window?.layoutIfNeeded()
+                let label = tab.stateLabel
+                let needed = try XCTUnwrap(label.cell).cellSize(
+                    forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: 10_000)).height
+                XCTAssertGreaterThan(needed, 40, "the text wraps")
+                XCTAssertGreaterThanOrEqual(label.frame.height, needed - 1, "\(width), wish \(wish)")
+                let line = try XCTUnwrap(label.superview)
+                XCTAssertLessThan(line.frame.height, needed + 20, "\(width), wish \(wish)")
+            }
+        }
+    }
+
     /// Open with Code shows a bar on the module's card until its panel is up:
     /// on that card only, and there again when the reader comes back to it.
     func testACardShowsItsModulesCodeBeingLoaded() async throws {
