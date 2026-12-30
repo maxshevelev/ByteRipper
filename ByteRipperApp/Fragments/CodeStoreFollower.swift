@@ -63,7 +63,7 @@ import Foundation
         scans += 1
         let scan = scans
         Task { @MainActor [weak self] in
-            let stored = await Task.detached(priority: .utility) {
+            let stored = await StoreReading.run {
                 () -> [AnalysisKey: AnalysisManifest] in
                 guard let store = try? ContentStore(root: root, create: false) else { return [:] }
                 let index = CodeAnalysisIndex(manifests: store.usableAnalyses())
@@ -80,7 +80,7 @@ import Foundation
                     found[key] = manifest
                 }
                 return found
-            }.value
+            }
             // A later change is being looked at: it looks at every screen shown,
             // and this one may have read the store before it.
             guard let self, self.scans == scan else { return }

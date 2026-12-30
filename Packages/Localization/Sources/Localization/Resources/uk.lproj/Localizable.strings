@@ -1890,7 +1890,14 @@
 /* Settings ▸ Code Analysis: where the code analyses are kept (Design/SERVER_PLAN.md). */
 "Code Analysis" = "Розбір коду";
 "A server is shared: every Mac that names it reads the same analyses." = "Сервер спільний: усі Mac, на яких його вказано, читають ті самі розбори.";
-"Server:" = "Сервер:";
+"ByteRipper server" = "Сервер ByteRipper";
+"Your own server" = "Власний сервер";
+"Address:" = "Адреса:";
+"Get Token…" = "Отримати токен…";
+"Read the analyses from the server ByteRipper comes with" = "Читати розбори з сервера, який указано в ByteRipper від початку";
+"Read the analyses from a server whose address you enter" = "Читати розбори з сервера, адресу якого ви вкажете";
+"Open the server's site in the browser: a token is made there, in your account" = "Відкрити сайт сервера в браузері: токен створюється там, у вашому обліковому записі";
+"The server redirects to another address, and the token is not sent there." = "Сервер переспрямовує запити на іншу адресу, а туди токен не передається.";
 "The analysis server's address, as http://host:port" = "Адреса сервера розборів у вигляді http://host:port";
 "Token:" = "Токен:";
 "Connect" = "Підключити";

@@ -2378,11 +2378,11 @@ private struct ChecksumPass: Sendable {
         let dependencies = UEFICodeOpening.dependencyOutline(ofModule: nodeID, in: tree, names: guids)
         let index = codeAnalysisIndex
         Task { [weak self, weak popover] in
-            let text = await Task.detached(priority: .userInitiated) { () -> String? in
+            let text = await StoreReading.run { () -> String? in
                 guard let store = try? ContentStore(root: root, create: false),
                       let data = try? store.object(digest) else { return nil }
                 return String(data: data, encoding: .utf8)
-            }.value
+            }
             guard self != nil, let popover else { return }
             popover.showSummary(text.flatMap { ModuleSummary.of(description: $0) }
                 ?? L("The module's description has no summary."))
@@ -2477,14 +2477,14 @@ private struct ChecksumPass: Sendable {
         let range = image.body.lowerBound..<node.body.upperBound
         ecRuntimeDecoding.insert(node.id)
         Task { [weak self] in
-            let state = await Task.detached(priority: .userInitiated) { () -> UEFIECRuntimeDetail.State in
+            let state = await StoreReading.run { () -> UEFIECRuntimeDetail.State in
                 guard let manifest, let root, let store = try? ContentStore(root: root, create: false),
                       let records = try? store.moduleRecords(for: manifest),
                       let types = try? store.reviewTypes(for: manifest) else { return .noReview }
                 let displays = (try? store.reviewDisplays(for: manifest)) ?? nil
                 return .decoded(ECFlashDataDecoder.decode(records: records, types: types, displays: displays ?? [:],
                                                           bytes: Data(reader.bytes(range) ?? [])))
-            }.value
+            }
             guard let self else { return }
             self.ecRuntimeDecoding.remove(node.id)
             self.ecRuntimeStates[node.id] = state

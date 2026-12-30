@@ -47,6 +47,9 @@ public actor StoreMirror {
     public func connect() async throws -> ContentStore {
         let hello = try await remote.hello()
         await agentTools(hello.agentTools)
+        // Given up meanwhile for another server: its store may be the same one,
+        // and must go on asking that other.
+        try Task.checkCancellation()
         let store = try open(hello.store)
         try await syncAll(into: store)
         epoch = hello.epoch

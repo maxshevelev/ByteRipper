@@ -17,9 +17,9 @@ enum CodeAnalysisStore {
     /// store holds none.
     static func guidRegistry(root: URL? = nil) async -> GuidRegistry {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) {
+        return await StoreReading.run {
             (try? ContentStore(root: root, create: false).guidRegistry()) ?? GuidRegistry()
-        }.value
+        }
     }
 
     /// The artifact a manifest names, decoded off the main actor.
@@ -30,9 +30,9 @@ enum CodeAnalysisStore {
     /// The same read, saying why it failed.
     static func analysisCode(for manifest: AnalysisManifest, root: URL? = nil) async -> Result<CodeArtifact, Error> {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> Result<CodeArtifact, Error> in
+        return await StoreReading.run { () -> Result<CodeArtifact, Error> in
             Result { try ContentStore(root: root, create: false).artifactToShow(for: manifest) }
-        }.value
+        }
     }
 
     /// Functions' code a pane shown from an artifact's index asks for, read off
@@ -40,9 +40,9 @@ enum CodeAnalysisStore {
     static func functions(_ entries: Set<CodeAddress>?, of digest: SHA256Digest,
                           root: URL? = nil) async -> [CodeArtifact.Function]? {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> [CodeArtifact.Function]? in
+        return await StoreReading.run { () -> [CodeArtifact.Function]? in
             try? ContentStore(root: root, create: false).functions(entries, of: digest)
-        }.value
+        }
     }
 
     /// A revision of a module, as the code panel's picker offers it: the row
@@ -73,7 +73,7 @@ enum CodeAnalysisStore {
         let root = root ?? self.root
         let module = manifest.module.sha256
         let current = manifest.reading?.rev
-        return await Task.detached(priority: .userInitiated) { () -> Revisions in
+        return await StoreReading.run { () -> Revisions in
             guard let store = try? ContentStore(root: root, create: false) else { return Revisions() }
             // A store of this machine's own has nobody else to work this out.
             _ = try? store.backfillChangedFunctions(module: module)
@@ -94,7 +94,7 @@ enum CodeAnalysisStore {
             return Revisions(options: options, hasHistory: !history.revisions.isEmpty,
                              currentChanged: shown?.changedEntries, descriptions: descriptions,
                              currentChangedDescription: current.flatMap { changedDescription[$0] })
-        }.value
+        }
     }
 
     /// Whether each revision changed the description: it holds another one
@@ -116,11 +116,11 @@ enum CodeAnalysisStore {
     /// store cannot give it.
     static func description(_ digest: SHA256Digest, root: URL? = nil) async -> String? {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> String? in
+        return await StoreReading.run { () -> String? in
             guard let store = try? ContentStore(root: root, create: false),
                   let data = try? store.object(digest) else { return nil }
             return String(data: data, encoding: .utf8)
-        }.value
+        }
     }
 
     /// Who published a revision, as the picker says it; `by` alone for one the
@@ -176,40 +176,44 @@ enum CodeAnalysisStore {
                              downloading: (@MainActor @Sendable (Bool) -> Void)? = nil) async
         -> Result<CodeArtifact, Error> {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> Result<CodeArtifact, Error> in
-            do {
-                let store = try ContentStore(root: root, create: false)
-                if store.mustFetch(digest, function: function) {
-                    await downloading?(true)
-                    let fetched = Result { try store.fetch(digest, function: function) }
-                    await downloading?(false)
-                    try fetched.get()
-                }
-                if let function { return .success(try store.artifact(digest, function: function)) }
-                return .success(store.throughRegistry(
-                    try JSONDecoder().decode(CodeArtifact.self, from: store.object(digest))))
-            } catch {
-                return .failure(error)
+        do {
+            let mustFetch = try await StoreReading.run {
+                try ContentStore(root: root, create: false).mustFetch(digest, function: function)
             }
-        }.value
+            if mustFetch {
+                await downloading?(true)
+                let fetched = await StoreReading.run {
+                    Result { try ContentStore(root: root, create: false).fetch(digest, function: function) }
+                }
+                await downloading?(false)
+                try fetched.get()
+            }
+            return .success(try await StoreReading.run {
+                let store = try ContentStore(root: root, create: false)
+                if let function { return try store.artifact(digest, function: function) }
+                return store.throughRegistry(try JSONDecoder().decode(CodeArtifact.self, from: store.object(digest)))
+            })
+        } catch {
+            return .failure(error)
+        }
     }
 
     /// The module description a manifest's reading names, read off the main
     /// actor; nil when it has none or the store cannot give it.
     static func moduleDescription(for manifest: AnalysisManifest, root: URL? = nil) async -> String? {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> String? in
+        return await StoreReading.run { () -> String? in
             (try? ContentStore(root: root, create: false).moduleDescription(for: manifest)) ?? nil
-        }.value
+        }
     }
 
     /// The records of the review document the manifest names, read off the
     /// main actor; nil when it names none or the store cannot give it.
     static func moduleRecords(for manifest: AnalysisManifest, root: URL? = nil) async -> ModuleRecords? {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> ModuleRecords? in
+        return await StoreReading.run { () -> ModuleRecords? in
             (try? ContentStore(root: root, create: false).moduleRecords(for: manifest)) ?? nil
-        }.value
+        }
     }
 
     /// The package pins of an ITE EC chip's bits, by bit name, from the
@@ -218,11 +222,11 @@ enum CodeAnalysisStore {
     /// chip is the registry's ITE one.
     static func registerPins(root: URL? = nil) async -> [String: ECRegisterPin] {
         let root = root ?? self.root
-        return await Task.detached(priority: .userInitiated) { () -> [String: ECRegisterPin] in
+        return await StoreReading.run { () -> [String: ECRegisterPin] in
             guard let chip = ECRegisterChip.all.first(where: { $0.family == .iteNDS32 }),
                   let file = try? ContentStore(root: root, create: false).registerFile(chip.id) else { return [:] }
             return file.pins(package: chip.package)
-        }.value
+        }
     }
 }
 

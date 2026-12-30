@@ -14,6 +14,9 @@ public struct RemoteStore: Sendable {
     public let base: URL
     private let token: String?
     private let session: URLSession
+    /// What a failure calls the server: its address, or the name given for one
+    /// that is not to be shown.
+    private let name: String
 
     /// Without the system's cache: a mirror keeps what is read, and asks by the
     /// tag it holds. A second copy on disk would serve nobody.
@@ -45,8 +48,10 @@ public struct RemoteStore: Sendable {
 
     /// - Parameter base: the server, `http://host:port`; the store's prefix is
     ///   added here.
-    public init(base: URL, token: String?, session: URLSession = RemoteStore.uncached) {
+    /// - Parameter name: what a failure calls the server in place of its address.
+    public init(base: URL, token: String?, name: String? = nil, session: URLSession = RemoteStore.uncached) {
         self.base = base
+        self.name = name ?? base.absoluteString
         self.token = token?.isEmpty == true ? nil : token
         self.session = session
     }
@@ -442,7 +447,7 @@ public struct RemoteStore: Sendable {
     }
 
     private func unreachable(_ error: Error) -> Failure {
-        .unreachable("\(base.absoluteString): \(error.localizedDescription)")
+        .unreachable("\(name): \(error.localizedDescription)")
     }
 
     private func checked(_ data: Data, _ response: URLResponse) throws -> Data {

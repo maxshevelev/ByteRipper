@@ -24,16 +24,53 @@ final class CodeAnalysisLocation {
     /// the app's own, or a test's.
     let localRoot: URL
     let mirrorsRoot: URL
+    /// The token of the person's own server.
     let tokenFile: URL
+    /// The token of the ByteRipper server, beside the other: each choice keeps
+    /// its own, so going from one to the other and back asks for none again.
+    var byteRipperTokenFile: URL {
+        tokenFile.deletingLastPathComponent().appendingPathComponent(tokenFile.lastPathComponent + "-byteripper", isDirectory: false)
+    }
+
+    /// The server ByteRipper comes with; nil in a build that has none, and only
+    /// an address of the person's own is offered then. The address is shown
+    /// nowhere: the server goes by its name (`serverName`).
+    let byteRipperServer: URL?
+
+    /// The address goes in here once the public entrance's checks have ended
+    /// (`Design/SERVER_ACCOUNTS.md` §9). A token is bound to the address it was
+    /// entered for, so another address here asks everybody for a token anew.
+    nonisolated static let builtInServer: URL? = nil
+
+    /// Which server this Mac reads.
+    enum Choice: String { case byteRipper = "byteripper", own }
+
+    /// The person's choice. Before one is made, an address in the settings, one
+    /// an earlier build kept above all, stays the server; without one it is the
+    /// ByteRipper server.
+    var choice: Choice {
+        guard byteRipperServer != nil else { return .own }
+        return AppDefaults.store.string(forKey: Self.choiceKey).flatMap(Choice.init) ?? (serverAddress.isEmpty ? .byteRipper : .own)
+    }
+
     /// The token there, with the server's address it is for.
-    private var kept: KeptServerToken { KeptServerToken(file: tokenFile) }
+    private func kept(_ choice: Choice) -> KeptServerToken {
+        KeptServerToken(file: choice == .byteRipper ? byteRipperTokenFile : tokenFile)
+    }
+    private var kept: KeptServerToken { kept(choice) }
+    private var chosenURL: URL? { choice == .byteRipper ? byteRipperServer : Self.serverURL(serverAddress) }
+
+    /// What the app calls the server: a person's own by its address.
+    var serverName: String { choice == .byteRipper ? L("ByteRipper server") : serverAddress }
 
     init(localRoot: URL = CodeAnalysisPaths.defaultRoot,
          mirrorsRoot: URL = CodeAnalysisPaths.mirrorsRoot,
-         tokenFile: URL = CodeAnalysisLocation.defaultTokenFile) {
+         tokenFile: URL = CodeAnalysisLocation.defaultTokenFile,
+         byteRipperServer: URL? = CodeAnalysisLocation.builtInServer) {
         self.localRoot = localRoot
         self.mirrorsRoot = mirrorsRoot
         self.tokenFile = tokenFile
+        self.byteRipperServer = byteRipperServer
     }
 
     /// Posted when `state` changes, for the Settings tab.
@@ -71,7 +108,10 @@ final class CodeAnalysisLocation {
     }
 
     private static let serverKey = "CodeAnalysisServer"
-    private static let storeKey = "CodeAnalysisServerStore"
+    private static let choiceKey = "CodeAnalysisServerChoice"
+    /// The store last read, of each choice: another server's copy is not shown
+    /// as this one's.
+    private var storeKey: String { choice == .byteRipper ? "CodeAnalysisByteRipperStore" : "CodeAnalysisServerStore" }
     /// The server's last word on `agentAccess`, for when it is away: whose it
     /// is, and the word, absent where the server is one that does not say.
     private static let accessKey = "CodeAnalysisAgentTools"
@@ -117,11 +157,11 @@ final class CodeAnalysisLocation {
     /// where the token was given for another server, and where it would travel
     /// in the clear (`TokenTransport`).
     var server: (url: URL, token: String)? {
-        guard let url = Self.serverURL(serverAddress), TokenTransport.allows(url), kept.isFor(url), let token = try? readToken(), !token.isEmpty else { return nil }
+        guard let url = chosenURL, TokenTransport.allows(url), kept.isFor(url), let token = try? readToken(), !token.isEmpty else { return nil }
         return (url, token)
     }
 
-    /// The server, `http://host:port`, as the person typed it.
+    /// The person's own server, `http://host:port`, as they typed it.
     var serverAddress: String {
         AppDefaults.store.string(forKey: Self.serverKey) ?? ""
     }
@@ -166,23 +206,24 @@ final class CodeAnalysisLocation {
         stopWatchingTheConnection()
         remote = nil
         mirror = nil
-        let lastStore = AppDefaults.store.string(forKey: Self.storeKey)
+        let lastStore = AppDefaults.store.string(forKey: storeKey)
         // A token an earlier build kept has no address yet: it has been used
-        // with this one.
-        if let url = Self.serverURL(serverAddress) { try? kept.adopt(url) }
+        // with this one. The ByteRipper server's always has one, and without it
+        // is entered anew.
+        if choice == .own, let url = chosenURL { try? kept.adopt(url) }
         let server = self.server
         timesApplied += 1
         restoreAccess(for: server)
         guard let server else {
             UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
-            if hasToken, let url = Self.serverURL(serverAddress) {
+            if hasToken, let url = chosenURL {
                 state = .refused(reason: TokenTransport.allows(url) ? Self.tokenIsForAnother : Self.tokenInTheClear)
             } else {
                 state = .local
             }
             return
         }
-        let remote = RemoteStore(base: server.url, token: server.token)
+        let remote = RemoteStore(base: server.url, token: server.token, name: serverName)
         let asked = timesApplied
         let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot) { [weak self] word in
             await self?.told(word, asked: asked, of: server)
@@ -194,9 +235,9 @@ final class CodeAnalysisLocation {
         // the badges do not wait on the network — or on a server that is off.
         // It is registered first: a panel restored at launch reads it before
         // the connection, and must find a mirror, not a store of this Mac's.
-        if let storeID = lastStore, let root = try? mirror.register(storeID: storeID) {
-            UEFIToolModule.codeAnalysisRoot = root
-        }
+        // With none copied yet, this Mac's own store is read, not the copy of
+        // the server used before: that one would go on asking that server.
+        UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { try? mirror.register(storeID: $0) } ?? localRoot
         following = Task { [weak self] in await self?.follow(mirror) }
         watchTheConnection(remote)
     }
@@ -293,22 +334,44 @@ final class CodeAnalysisLocation {
         following = Task { [weak self] in await self?.follow(mirror) }
     }
 
-    /// Connects to `server` with `token`, or with the one already kept for it.
+    /// Reads the other server, with the token kept for it. With none, only what
+    /// this Mac has copied from it is shown, and it is not asked.
+    func choose(_ choice: Choice) {
+        guard byteRipperServer != nil, choice != self.choice else { return }
+        AppDefaults.store.set(choice.rawValue, forKey: Self.choiceKey)
+        apply()
+    }
+
+    /// Connects to the ByteRipper server with `token`, or with the one kept.
+    func connectToByteRipper(token: String?) throws {
+        guard let url = byteRipperServer else { return }
+        try connect(.byteRipper, to: url, token: token)
+    }
+
+    /// Connects to the person's own `server` with `token`, or with the one
+    /// already kept for it.
     func connect(server: String, token: String?) throws {
         guard let url = Self.serverURL(server) else {
             throw RemoteStore.Failure.unexpected(L("The server's address is not of the form http://host:port."))
         }
+        try connect(.own, to: url, token: token) {
+            AppDefaults.store.set(server.trimmingCharacters(in: .whitespaces), forKey: Self.serverKey)
+        }
+    }
+
+    private func connect(_ choice: Choice, to url: URL, token: String?, remember: () -> Void = {}) throws {
         guard TokenTransport.allows(url) else { throw RemoteStore.Failure.unexpected(Self.tokenInTheClear) }
         if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            do { try kept.write(token, for: url) } catch {
+            do { try kept(choice).write(token, for: url) } catch {
                 // The earlier token may be gone by now.
                 apply()
                 throw error
             }
         }
-        guard hasToken else { throw RemoteStore.Failure.unexpected(L("Enter the server's token.")) }
-        guard kept.isFor(url) else { throw RemoteStore.Failure.unexpected(Self.tokenIsForAnother) }
-        AppDefaults.store.set(server.trimmingCharacters(in: .whitespaces), forKey: Self.serverKey)
+        guard hasToken(choice) else { throw RemoteStore.Failure.unexpected(L("Enter the server's token.")) }
+        guard kept(choice).isFor(url) else { throw RemoteStore.Failure.unexpected(Self.tokenIsForAnother) }
+        remember()
+        if byteRipperServer != nil { AppDefaults.store.set(choice.rawValue, forKey: Self.choiceKey) }
         apply()
     }
 
@@ -321,7 +384,7 @@ final class CodeAnalysisLocation {
                 let store = try await mirror.connect()
                 guard !Task.isCancelled else { return }
                 let storeID = store.root.lastPathComponent
-                AppDefaults.store.set(storeID, forKey: Self.storeKey)
+                AppDefaults.store.set(storeID, forKey: storeKey)
                 UEFIToolModule.codeAnalysisRoot = store.root
                 heartbeatWatch.connected(at: Date())
                 state = .connected(store: storeID)
@@ -335,7 +398,7 @@ final class CodeAnalysisLocation {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                state = Self.state(for: error)
+                state = Self.state(for: error, of: choice)
                 // Not away: the token is revoked, or its account disabled. A
                 // 403 is a right the token lacks, and says nothing of the level.
                 if case .refused(status: 401, _, _)? = error as? RemoteStore.Failure {
@@ -351,8 +414,12 @@ final class CodeAnalysisLocation {
     /// What the tab says about a failed connection: a token the server
     /// refuses is not a server out of reach, and a 403 names the right the
     /// token lacks (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
-    nonisolated static func state(for error: Error) -> State {
+    nonisolated static func state(for error: Error, of choice: Choice = .own) -> State {
         if case .refused(let status, _, _)? = error as? RemoteStore.Failure, [401, 403].contains(status) || (300..<400).contains(status) {
+            // The person can enter the right address only for a server of their own.
+            if choice == .byteRipper, (300..<400).contains(status) {
+                return .refused(reason: L("The server redirects to another address, and the token is not sent there."))
+            }
             return .refused(reason: describe(error))
         }
         return .unreachable(reason: describe(error))
@@ -439,14 +506,19 @@ final class CodeAnalysisLocation {
         L("The token on this Mac was given for another address. Enter the token for this server.")
     }
 
-    /// Whether the token this Mac keeps is for the server of this address;
-    /// for text that is no address yet, whether there is a token.
+    /// Whether the token this Mac keeps is for the person's own server of this
+    /// address; for text that is no address yet, whether there is a token.
     func hasToken(for address: String) -> Bool {
-        hasToken && (Self.serverURL(address).map(kept.isFor) ?? true)
+        hasToken(.own) && (Self.serverURL(address).map(kept(.own).isFor) ?? true)
     }
 
-    /// Whether this Mac keeps a token.
-    var hasToken: Bool { (try? readToken())?.isEmpty == false }
+    /// Whether this Mac keeps a token for the ByteRipper server.
+    var hasByteRipperToken: Bool { hasToken(.byteRipper) && byteRipperServer.map(kept(.byteRipper).isFor) == true }
+
+    private func hasToken(_ choice: Choice) -> Bool { (try? kept(choice).read())?.isEmpty == false }
+
+    /// Whether this Mac keeps a token for the server chosen.
+    var hasToken: Bool { hasToken(choice) }
 
     /// Deletes the token and leaves the server: what was read from it stays,
     /// and so does its address.

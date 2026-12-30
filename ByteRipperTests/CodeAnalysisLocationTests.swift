@@ -73,7 +73,8 @@ final class CodeAnalysisLocationTests: XCTestCase {
 
     override func tearDown() async throws {
         try? location?.removeToken()
-        for key in ["CodeAnalysisServer", "CodeAnalysisServerStore", "CodeAnalysisAgentTools"] {
+        for key in ["CodeAnalysisServer", "CodeAnalysisServerStore", "CodeAnalysisAgentTools",
+                    "CodeAnalysisServerChoice", "CodeAnalysisByteRipperStore"] {
             AppDefaults.store.removeObject(forKey: key)
         }
         UEFIToolModule.codeAnalysisRoot = previousRoot
@@ -363,6 +364,137 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(reason.contains("https://"), reason)
     }
 
+    // MARK: - The ByteRipper server and the person's own
+
+    /// A location of a build that comes with a server, on the files and
+    /// settings of `location`.
+    private func withByteRipperServer(_ url: String) throws -> CodeAnalysisLocation {
+        CodeAnalysisLocation(localRoot: location.localRoot, mirrorsRoot: location.mirrorsRoot,
+                             tokenFile: location.tokenFile, byteRipperServer: try XCTUnwrap(URL(string: url)))
+    }
+
+    /// The address and the token an earlier build kept stay the server in use,
+    /// connected and shown as the person's own.
+    func testAnUpdateKeepsTheAddressAndTheToken() async throws {
+        try location.connect(server: address, token: "secret")
+        let updated = try withByteRipperServer("https://built-in.invalid")
+        defer { updated.choose(.own); try? updated.removeToken() }
+        XCTAssertEqual(updated.choice, .own)
+        XCTAssertEqual(updated.server?.url.absoluteString, address)
+        updated.apply()
+        try await wait("the connection") { updated.state == .connected(store: try served.identity()) }
+        let tab = CodeAnalysisSettingsViewController()
+        tab.location = updated
+        tab.loadViewIfNeeded()
+        XCTAssertTrue(tab.showsChoice && tab.showsAddress && tab.showsKeptToken)
+        XCTAssertFalse(tab.showsGetToken || tab.canConnect)
+    }
+
+    /// A new installation has the ByteRipper server chosen and asks it nothing
+    /// without a token. Its address is in no text of the tab, connected or out
+    /// of reach.
+    func testANewInstallationHasTheByteRipperServerAndDoesNotShowItsAddress() async throws {
+        let new = try withByteRipperServer(address)
+        defer { try? new.removeToken() }
+        new.apply()
+        XCTAssertEqual(new.choice, .byteRipper)
+        XCTAssertNil(new.server)
+        XCTAssertEqual(new.state, .local)
+        let tab = CodeAnalysisSettingsViewController()
+        tab.location = new
+        tab.loadViewIfNeeded()
+        XCTAssertTrue(tab.showsChoice && tab.showsGetToken)
+        XCTAssertFalse(tab.showsAddress || tab.canConnect)
+        tab.typeTokenForTesting("secret")
+        XCTAssertTrue(tab.canConnect)
+        tab.connectForTesting()
+        try await wait("the connection") { new.state == .connected(store: try served.identity()) }
+        XCTAssertFalse(new.serverName.contains("127.0.0.1"))
+        XCTAssertTrue(tab.showsKeptToken)
+        XCTAssertFalse(tab.showsGetToken || tab.canConnect)
+        server.stop()
+        new.apply()
+        await wait("the failure") { if case .unreachable = new.state { return true } else { return false } }
+        guard case .unreachable(let reason) = new.state else { return XCTFail("\(new.state)") }
+        XCTAssertFalse(reason.contains("127.0.0.1"), reason)
+        tab.refresh()
+        XCTAssertFalse(Self.labels(in: tab.view).contains { $0.stringValue.contains("127.0.0.1") })
+        XCTAssertTrue(tab.canConnect, "a server out of reach can be tried at once")
+    }
+
+    /// Each server keeps its token: going to the other and back asks for none,
+    /// and neither server is sent the other's, typed or kept.
+    func testEachServerKeepsItsOwnToken() async throws {
+        try location.connect(server: address, token: "secret")
+        let both = try withByteRipperServer("http://127.0.0.1:1")
+        defer { for each in [CodeAnalysisLocation.Choice.byteRipper, .own] { both.choose(each); try? both.removeToken() } }
+        let tab = CodeAnalysisSettingsViewController()
+        tab.location = both
+        tab.loadViewIfNeeded()
+        tab.typeTokenForTesting("typed for the person's own")
+        tab.chooseForTesting(.byteRipper)
+        XCTAssertEqual(both.choice, .byteRipper)
+        XCTAssertNil(both.server, "the own server's token is not this one's")
+        XCTAssertFalse(tab.canConnect, "nor what was typed for it")
+        try both.connectToByteRipper(token: "the built-in's")
+        XCTAssertEqual(both.server?.token, "the built-in's")
+        tab.chooseForTesting(.own)
+        XCTAssertEqual(both.server?.url.absoluteString, address)
+        XCTAssertEqual(both.server?.token, "secret")
+        try await wait("the connection") { both.state == .connected(store: try served.identity()) }
+        tab.chooseForTesting(.byteRipper)
+        XCTAssertEqual(both.server?.token, "the built-in's")
+        try both.removeToken()
+        XCTAssertNil(both.server)
+        both.choose(.own)
+        XCTAssertEqual(both.server?.token, "secret", "removing one server's token leaves the other's")
+    }
+
+    /// The ByteRipper server's token without its address is sent nowhere, and
+    /// not taken for the address this build has.
+    func testAByteRipperTokenWithoutItsAddressIsNotUsed() throws {
+        let new = try withByteRipperServer("http://127.0.0.1:1")
+        defer { try? new.removeToken() }
+        try new.connectToByteRipper(token: "secret")
+        XCTAssertNotNil(new.server)
+        try FileManager.default.removeItem(at: KeptServerToken(file: new.byteRipperTokenFile).addressFile)
+        new.apply()
+        XCTAssertNil(new.server)
+        XCTAssertFalse(new.hasByteRipperToken)
+    }
+
+    /// The mirror of one server is not shown as the other's before that has
+    /// answered.
+    func testTheOtherServersCopyIsNotShown() async throws {
+        try location.connect(server: address, token: "secret")
+        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        let both = try withByteRipperServer("http://127.0.0.1:1")
+        defer { try? both.removeToken() }
+        both.choose(.byteRipper)
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, both.localRoot)
+        both.choose(.own)
+        XCTAssertNotEqual(UEFIToolModule.codeAnalysisRoot, both.localRoot)
+        // Nor where it has a token and has never answered.
+        try both.connectToByteRipper(token: "the built-in's")
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, both.localRoot)
+        both.choose(.own)
+        XCTAssertNotEqual(UEFIToolModule.codeAnalysisRoot, both.localRoot)
+        both.choose(.byteRipper)
+        XCTAssertNotNil(both.server)
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, both.localRoot)
+    }
+
+    /// A build without a server of its own is as it was.
+    func testWithoutAByteRipperServerThereIsNoChoice() {
+        let tab = CodeAnalysisSettingsViewController()
+        tab.location = location
+        tab.loadViewIfNeeded()
+        XCTAssertFalse(tab.showsChoice || tab.showsGetToken)
+        XCTAssertTrue(tab.showsAddress)
+        location.choose(.byteRipper)
+        XCTAssertEqual(location.choice, .own)
+    }
+
     /// A token an earlier build kept, without an address: the app goes on.
     func testAnEarlierBuildsTokenStaysConnected() async throws {
         try location.connect(server: address, token: "secret")
@@ -375,11 +507,11 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// A token the server refuses is not a server out of reach: the line says
     /// the token is refused, and the analyses already read stay readable
     /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
-    func testAWrongTokenSaysSoAndKeepsTryingWithoutTheLocalStore() async throws {
+    func testAWrongTokenSaysSoAndKeepsTrying() async throws {
         try location.connect(server: address, token: "wrong")
         await wait("the refusal") { if case .refused = location.state { return true } else { return false } }
         XCTAssertEqual(location.state, .refused(reason: L("The server does not accept the token.")))
-        XCTAssertNotEqual(UEFIToolModule.codeAnalysisRoot, directory.appendingPathComponent("local"))
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, location.localRoot, "nothing has been copied from this server")
         XCTAssertThrowsError(try location.connect(server: "not an address", token: nil))
     }
 

@@ -8,8 +8,10 @@ import HelpUI
 import Localization
 import ToolModuleKit
 
-/// The Code Analysis tab of the Settings window: the analysis server's address
-/// and token, and whether it is reached (`Design/SERVER_PLAN.md` §5). A token
+/// The Code Analysis tab of the Settings window: the ByteRipper server or one
+/// of the person's own with its address, the token, and whether the server is
+/// reached (`Design/SERVER_PLAN.md` §5). The ByteRipper server's address is not
+/// shown. A token
 /// this Mac keeps is shown as kept, never its text, and can be removed: the
 /// tab then says that only the copy on this Mac is read.
 final class CodeAnalysisSettingsViewController: NSViewController {
@@ -25,6 +27,13 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         didSet { refresh() }
     }
 
+    private let byteRipperRadio = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
+    private let ownRadio = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
+    /// Shown in a build that comes with a server.
+    private let choiceRows = NSStackView()
+    /// The address of the person's own server, the token, and where to get one.
+    private var grid = NSGridView()
+    private let getTokenButton = NSButton(title: "", target: nil, action: nil)
     private let addressField = NSTextField()
     private let tokenField = NSSecureTextField()
     /// Stands in the field's place while a token is kept.
@@ -58,7 +67,20 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let caption = small(L("A server is shared: every Mac that names it reads the same analyses."))
 
         // help: settings.code-analysis.server
-        let addressLabel = NSTextField(labelWithString: L("Server:"))
+        for (radio, title, help) in [
+            (byteRipperRadio, L("ByteRipper server"), L("Read the analyses from the server ByteRipper comes with")),
+            (ownRadio, L("Your own server"), L("Read the analyses from a server whose address you enter")),
+        ] {
+            radio.title = title
+            radio.target = self
+            radio.action = #selector(choiceChanged(_:))
+            ControlHelp.describe(radio, help)
+        }
+        choiceRows.setViews([byteRipperRadio, ownRadio], in: .leading)
+        choiceRows.orientation = .vertical
+        choiceRows.alignment = .leading
+        choiceRows.spacing = 6
+        let addressLabel = NSTextField(labelWithString: L("Address:"))
         addressField.placeholderString = "http://100.64.0.7:8765"
         ControlHelp.describe(addressField, L("The analysis server's address, as http://host:port"))
         addressField.delegate = self
@@ -74,6 +96,12 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         keptToken.setViews([keptMark, NSTextField(labelWithString: L("Kept on this Mac")), removeTokenButton], in: .leading)
         keptToken.spacing = 6
         let tokenCell = NSStackView(views: [tokenField, keptToken])
+        tokenField.delegate = self
+        getTokenButton.title = L("Get Token…")
+        getTokenButton.bezelStyle = .rounded
+        getTokenButton.target = self
+        getTokenButton.action = #selector(getToken)
+        ControlHelp.describe(getTokenButton, L("Open the server's site in the browser: a token is made there, in your account"))
         tokenCell.orientation = .vertical
         tokenCell.alignment = .leading
         connectButton.title = L("Connect")
@@ -81,16 +109,20 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         connectButton.target = self
         connectButton.action = #selector(connect)
         ControlHelp.describe(connectButton, L("Read the analyses from this server"))
-        let grid = NSGridView(views: [[addressLabel, addressField], [tokenLabel, tokenCell]])
+        grid = NSGridView(views: [[addressLabel, addressField], [tokenLabel, tokenCell], [NSGridCell.emptyContentView, getTokenButton]])
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
-        grid.row(at: 1).yPlacement = .center
+        for row in 0..<2 { grid.row(at: row).yPlacement = .center }
         addressField.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         tokenField.widthAnchor.constraint(equalTo: addressField.widthAnchor).isActive = true
 
         statusLabel.font = .systemFont(ofSize: 11)
         buildReviewAgents()
+        let server = NSStackView(views: [choiceRows, grid])
+        server.orientation = .vertical
+        server.alignment = .leading
+        server.spacing = 10
         let tail = NSStackView(views: [statusLabel, reviewAgents])
         tail.orientation = .vertical
         tail.alignment = .leading
@@ -116,7 +148,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let displayLabel = NSTextField(labelWithString: L("Display"))
         displayLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
 
-        for subview in [heading, caption, grid, connectButton, tail, displayLabel, readinessCheckbox, newMarksCheckbox, help] {
+        for subview in [heading, caption, server, connectButton, tail, displayLabel, readinessCheckbox, newMarksCheckbox, help] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
@@ -130,13 +162,13 @@ final class CodeAnalysisSettingsViewController: NSViewController {
             caption.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 38),
             caption.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
 
-            grid.topAnchor.constraint(equalTo: caption.bottomAnchor, constant: 12),
-            grid.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
+            server.topAnchor.constraint(equalTo: caption.bottomAnchor, constant: 12),
+            server.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
             connectButton.centerYAnchor.constraint(equalTo: tokenCell.centerYAnchor),
             connectButton.leadingAnchor.constraint(equalTo: grid.trailingAnchor, constant: 8),
             connectButton.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
 
-            tail.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
+            tail.topAnchor.constraint(equalTo: server.bottomAnchor, constant: 8),
             tail.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
             tail.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
 
@@ -290,6 +322,10 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     /// Reads the choice and the connection into the tab.
     func refresh() {
         guard isViewLoaded else { return }
+        choiceRows.isHidden = location.byteRipperServer == nil
+        let builtIn = location.choice == .byteRipper
+        byteRipperRadio.state = builtIn ? .on : .off
+        ownRadio.state = builtIn ? .off : .on
         showToken()
         readinessCheckbox.state = CodeReadinessDisplay.showsReadiness ? .on : .off
         newMarksCheckbox.state = CodeRevisionSeen.tracksNewMarks ? .on : .off
@@ -303,12 +339,26 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         checkReviewAgents()
     }
 
-    /// The kept token where the field above names the server it is for;
-    /// another server's has to be entered.
+    /// The kept token where the tab names the server it is for; another
+    /// server's has to be entered. Connect stands where there is something to
+    /// connect: a token typed, an address whose token is kept, or a server that
+    /// is not reached, to be tried at once.
     private func showToken() {
-        let kept = location.hasToken(for: addressField.stringValue)
+        let builtIn = location.choice == .byteRipper
+        let kept = builtIn ? location.hasByteRipperToken : location.hasToken(for: addressField.stringValue)
         tokenField.isHidden = kept
         keptToken.isHidden = !kept
+        let typed = addressField.stringValue.trimmingCharacters(in: .whitespaces)
+        var isConnected = false
+        if case .connected = location.state { isConnected = true }
+        connectButton.isHidden = kept && isConnected && (builtIn || typed == location.serverAddress)
+        connectButton.isEnabled = kept || !tokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let height = (grid.row(at: 0).isHidden, grid.row(at: 2).isHidden)
+        grid.row(at: 0).isHidden = builtIn
+        grid.row(at: 2).isHidden = !builtIn || kept
+        if height != (grid.row(at: 0).isHidden, grid.row(at: 2).isHidden) {
+            (view.window?.windowController as? SettingsWindowController)?.fitToCurrentTab()
+        }
     }
 
     /// Types an address or a token, and a click on Connect, for a test.
@@ -316,7 +366,18 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         addressField.stringValue = text
         showToken()
     }
-    func typeTokenForTesting(_ text: String) { tokenField.stringValue = text }
+    func typeTokenForTesting(_ text: String) {
+        tokenField.stringValue = text
+        showToken()
+    }
+    func chooseForTesting(_ choice: CodeAnalysisLocation.Choice) {
+        (choice == .byteRipper ? byteRipperRadio : ownRadio).performClick(nil)
+    }
+    /// What the tab shows, for a test.
+    var showsChoice: Bool { !choiceRows.isHidden }
+    var showsAddress: Bool { !grid.row(at: 0).isHidden }
+    var showsGetToken: Bool { !grid.row(at: 2).isHidden }
+    var canConnect: Bool { !connectButton.isHidden && connectButton.isEnabled }
     func connectForTesting() { connectButton.performClick(nil) }
 
     /// One line on where the analyses are read from now.
@@ -338,6 +399,18 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     }
 
     // MARK: - Actions
+
+    @objc private func choiceChanged(_ sender: NSButton) {
+        // What was typed for one server is not for the other.
+        tokenField.stringValue = ""
+        location.choose(sender === byteRipperRadio ? .byteRipper : .own)
+        refresh()
+    }
+
+    @objc private func getToken() {
+        guard let site = location.byteRipperServer else { return }
+        NSWorkspace.shared.open(site)
+    }
 
     /// The server shows a token's text once, so one removed by a slip is gone:
     /// asked first.
@@ -385,7 +458,12 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     @objc private func connect() {
         do {
             // What was typed while another address stood there is not for this one.
-            try location.connect(server: addressField.stringValue, token: tokenField.isHidden ? nil : tokenField.stringValue)
+            let token = tokenField.isHidden ? nil : tokenField.stringValue
+            if location.choice == .byteRipper {
+                try location.connectToByteRipper(token: token)
+            } else {
+                try location.connect(server: addressField.stringValue, token: token)
+            }
             tokenField.stringValue = ""
         } catch {
             return say(error)

@@ -241,7 +241,7 @@ final class AgentAnnotationTools {
         }
         codeNamesTask?.cancel()
         codeNamesTask = Task { @MainActor [weak self] in
-            let names = await Task.detached(priority: .utility) { () -> [String: [CodeAddress: String]] in
+            let names = await StoreReading.run { () -> [String: [CodeAddress: String]] in
                 guard let store = try? ContentStore(root: root, create: false) else { return [:] }
                 var names: [String: [CodeAddress: String]] = [:]
                 for module in modules {
@@ -252,7 +252,7 @@ final class AgentAnnotationTools {
                                                uniquingKeysWith: { first, _ in first })
                 }
                 return names
-            }.value
+            }
             guard !Task.isCancelled else { return }
             self?.applyCodeNames(names)
         }

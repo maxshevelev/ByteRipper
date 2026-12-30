@@ -29,7 +29,7 @@ public struct CodeIndexSource: Sendable {
     public static func store(_ root: URL, module: SHA256Digest, moduleBytes: Data? = nil) -> CodeIndexSource {
         CodeIndexSource(
             record: { artifact in
-                try await Task.detached(priority: .userInitiated) {
+                try await StoreReading.run {
                     let store = try ContentStore(root: root, create: false)
                     if let moduleBytes, store.partSource == nil, store.objectSource == nil,
                        !store.hasModuleBytes(module) {
@@ -37,17 +37,17 @@ public struct CodeIndexSource: Sendable {
                         _ = try? store.putModuleBytes(moduleBytes, module: module)
                     }
                     return try store.codeIndex(of: artifact, module: module)
-                }.value
+                }
             },
             nodes: { record in
-                try await Task.detached(priority: .userInitiated) {
+                try await StoreReading.run {
                     try ContentStore(root: root, create: false).codeIndexNodes(record)
-                }.value
+                }
             },
             parts: { names in
-                try await Task.detached(priority: .userInitiated) {
+                try await StoreReading.run {
                     try ContentStore(root: root, create: false).functionUsageParts(names)
-                }.value
+                }
             })
     }
 }

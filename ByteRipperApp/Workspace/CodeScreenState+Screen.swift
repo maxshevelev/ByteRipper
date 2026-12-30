@@ -81,8 +81,7 @@ extension CodeScreenState {
         else { return .failure(CodeRestoreFailure(reason: L("The saved description of the analysis could not be read."))) }
         let root = CodeAnalysisStore.root
         let silence = ServerSilence.current
-        let loaded = await Task.detached(priority: .userInitiated)
-        { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact), CodeRestoreFailure> in
+        let loaded = await StoreReading.run { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact), CodeRestoreFailure> in
             var store: ContentStore
             do {
                 store = try ContentStore(root: root, create: false)
@@ -129,7 +128,7 @@ extension CodeScreenState {
                 (manifest, artifact) = (latest, later)
             }
             return .success((manifest, artifact))
-        }.value
+        }
         return loaded.map { loaded in
             CodeScreen(manifest: loaded.manifest, artifact: loaded.artifact, bytes: Data(bytes),
                        selectedFunction: selectedFunction,

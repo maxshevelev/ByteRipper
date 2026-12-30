@@ -92,12 +92,12 @@ final class CodeServerIndicator: NSImageView {
                 weight = .bold
                 contentTintColor = SemanticColors.caution
                 ControlHelp.describe(self, location.serverHasNoHeartbeat
-                    ? L("This analysis server sends no heartbeat, so a lost connection shows late: %1$@", location.serverAddress)
-                    : L("The analysis server's heartbeat is late: %1$@", location.serverAddress))
+                    ? L("This analysis server sends no heartbeat, so a lost connection shows late: %1$@", location.serverName)
+                    : L("The analysis server's heartbeat is late: %1$@", location.serverName))
             } else {
                 symbol = "icloud"
                 contentTintColor = SemanticColors.quiet
-                ControlHelp.describe(self, L("The analysis server is available: %1$@", location.serverAddress))
+                ControlHelp.describe(self, L("The analysis server is available: %1$@", location.serverName))
             }
         case .refused(let reason), .unreachable(let reason):
             symbol = "xmark.icloud.fill"

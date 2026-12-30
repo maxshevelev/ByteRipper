@@ -91,12 +91,12 @@ extension AnalysisServerViewController {
     private static func read(_ state: CatalogPanelState) async -> PanelRead {
         guard let module = SHA256Digest(hex: state.module) else { return .notAtHand }
         let root = CodeAnalysisStore.root
-        let found = await Task.detached(priority: .userInitiated) { () -> (bytes: Data, wasHere: Bool)? in
+        let found = await StoreReading.run { () -> (bytes: Data, wasHere: Bool)? in
             guard let store = try? ContentStore(root: root, create: false) else { return nil }
             let wasHere = store.hasObject(module)
             guard let bytes = try? store.object(module), SHA256Digest(data: bytes) == module else { return nil }
             return (bytes, wasHere)
-        }.value
+        }
         guard let found else { return .notAtHand }
         return .read(bytes: found.bytes, screen: await state.code.screen(bytes: [UInt8](found.bytes)),
                      wasHere: found.wasHere)

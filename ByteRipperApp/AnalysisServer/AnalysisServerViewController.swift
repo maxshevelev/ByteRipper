@@ -52,6 +52,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     let outline = NSOutlineView()
     private let split = ALSplitView()
     private(set) var roots: [CatalogTreeNode] = []
+    /// The server `roots` were read from.
+    private var rootsServer: URL?
     private(set) var loading: Task<Void, Never>?
     /// The catalogue on screen is the server's, read in full: bringing the
     /// tab forward again does not read it again.
@@ -248,6 +250,15 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     private func locationChanged() {
         let wasShowingTree = !split.isHidden
+        // Another server's boards are not this one's, nor are their ids.
+        if let url = location.server?.url, url != rootsServer {
+            if rootsServer != nil {
+                loading?.cancel()
+                loading = nil
+                swap(to: [], open: [])
+            }
+            rootsServer = url
+        }
         if !isConnected { catalogueShown = false }
         if isConnected { retryPause = 2 }
         showState()
@@ -265,8 +276,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             showMessage(L("Connecting to the analysis server…"))
         case .connected:
             stateLabel.stringValue = location.isServerDoubtful
-                ? L("The analysis server's heartbeat is late: %1$@", location.serverAddress)
-                : L("The analysis server is available: %1$@", location.serverAddress)
+                ? L("The analysis server's heartbeat is late: %1$@", location.serverName)
+                : L("The analysis server is available: %1$@", location.serverName)
             if messageLabel.isHidden == false, !roots.isEmpty { showTree() }
         case .refused(let reason), .unreachable(let reason):
             stateLabel.stringValue = L("The analysis server is not available. %1$@", reason)

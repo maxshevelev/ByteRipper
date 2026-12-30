@@ -78,8 +78,7 @@ public struct UEFICodeOpening: Sendable {
         guard let module = UEFICodeCandidates.module(of: Data(bytes)) else { throw Failure.noAnalysis }
         let digest = module.digest
         let moduleBytes = [UInt8](module.bytes)
-        let loaded = await Task.detached(priority: .userInitiated)
-        { () -> (manifest: AnalysisManifest, artifact: CodeArtifact?)? in
+        let loaded = await StoreReading.run { () -> (manifest: AnalysisManifest, artifact: CodeArtifact?)? in
             let index = known ?? CodeAnalysisIndex.load(from: root)
             let manifest = preferred.flatMap { preferred in
                 // The preferred analysis as the store has it now: the tree
@@ -89,7 +88,7 @@ public struct UEFICodeOpening: Sendable {
             guard let manifest else { return nil }
             let artifact = try? ContentStore(root: root, create: false).artifactToShow(for: manifest)
             return (manifest, artifact)
-        }.value
+        }
         guard let loaded else {
             throw preferred == nil ? Failure.noAnalysis : Failure.changed
         }

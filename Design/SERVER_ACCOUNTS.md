@@ -72,6 +72,22 @@ permissions, and a user has those of the access level given to them (§8).
   build kept takes the address it was used with when the app next starts; until
   then `byteripper-cas` sends it where the caller says, as it does a token file
   the caller names, within the rule for plain http below.
+- **The app reads one of two servers** (the person, 2026-12-30): the one it
+  comes with, called "ByteRipper server", or one of the person's own, whose
+  address they enter.
+  - The address of the first is in the code (`CodeAnalysisLocation.builtInServer`)
+    and is shown nowhere in the app: not in the settings, not in a tooltip, not
+    in a failure's words. This is tidiness, not a secret: the source is public,
+    **Get Token…** opens the address in the browser, and a network monitor names
+    it.
+  - Each keeps its own token, in a file of its own (`Server/token-byteripper` and
+    `Server/token`), bound to its address as above. Changing the server sends
+    neither the other's token, and the person's own address stays.
+  - An address already in the settings, with its token, stays the server in use
+    after an update. Without one the ByteRipper server is chosen, and it is asked
+    nothing until a token is entered.
+  - `byteripper-cas` and the skills' scripts read `Server/token` alone.
+  - Until the address is in the code, the app offers the person's own server only.
 - Over plain http a token is sent only to this machine, a private address,
   Tailscale's (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and a name without a dot;
   any other address needs https (accepted on 2026-12-29). `TokenTransport`
