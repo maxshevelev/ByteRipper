@@ -32,6 +32,14 @@ struct CatalogStateRead: Sendable {
     /// Each recipe's manifest, by its change time and size; empty when a
     /// publish here set it, so the next answer looks again.
     var changed: [String]
+    /// The object of its English description.
+    var description: SHA256Digest?
+
+    init(manifest: AnalysisManifest, changed: [String]) {
+        state = CatalogModuleState(manifest: manifest)
+        description = manifest.reading?.description
+        self.changed = changed
+    }
 }
 
 /// `code_catalog`'s arguments (§20): at most one subject, and a page.
@@ -135,7 +143,7 @@ extension GhidraHost {
             }
             if let kept = catalogStates[module], kept.changed == changed { continue }
             if let manifest = try? store.analysis(module: module) {
-                catalogStates[module] = CatalogStateRead(state: CatalogModuleState(manifest: manifest), changed: changed)
+                catalogStates[module] = CatalogStateRead(manifest: manifest, changed: changed)
             } else {
                 catalogStates[module] = nil
             }
@@ -147,8 +155,7 @@ extension GhidraHost {
     /// A publish stored this manifest: the module's state as the catalogue
     /// shows it, read again at the next answer whatever the folder says.
     func catalogPublished(_ manifest: AnalysisManifest) {
-        catalogStates[manifest.module.sha256] = CatalogStateRead(state: CatalogModuleState(manifest: manifest),
-                                                                 changed: [])
+        catalogStates[manifest.module.sha256] = CatalogStateRead(manifest: manifest, changed: [])
     }
 
     // MARK: - A source at create (§20.2)

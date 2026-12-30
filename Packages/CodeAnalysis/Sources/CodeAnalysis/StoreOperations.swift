@@ -22,6 +22,8 @@ protocol StoreOperations {
     func refs() throws -> [AnalysisRef]
     func removeRef(_ name: String) throws -> Bool
     func verify() throws -> [String]
+    /// What is worth knowing and no damage.
+    func remarks() throws -> [String]
     func collectGarbage(dryRun: Bool, deleteUnreferencedAnalyses: Bool) throws -> GarbageReport
     func exportBundle(_ keys: [AnalysisKey], to url: URL) throws -> BundleInfo
     func importBundle(from url: URL) throws -> BundleImport
@@ -66,6 +68,7 @@ struct LocalOperations: StoreOperations {
     func refs() throws -> [AnalysisRef] { try store().refs() }
     func removeRef(_ name: String) throws -> Bool { try store().removeRef(name) }
     func verify() throws -> [String] { try store().verify() }
+    func remarks() throws -> [String] { try store().remarks() }
     func collectGarbage(dryRun: Bool, deleteUnreferencedAnalyses: Bool) throws -> GarbageReport {
         try store().collectGarbage(dryRun: dryRun, deleteUnreferencedAnalyses: deleteUnreferencedAnalyses)
     }
@@ -169,6 +172,8 @@ struct RemoteOperations: StoreOperations {
         let remote = self.remote
         return try wait { try await remote.verify() }
     }
+    /// The served answer names the problems alone.
+    func remarks() throws -> [String] { [] }
     func collectGarbage(dryRun: Bool, deleteUnreferencedAnalyses: Bool) throws -> GarbageReport {
         throw CodeAnalysisError.analysisMismatch(
             "a served store is collected on the server: run byteripper-cas gc there")

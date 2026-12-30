@@ -843,6 +843,22 @@ final class ServerTests: XCTestCase {
             let reached = try await call(method, path, admin, body: body).0
             XCTAssertNotEqual(reached, 403, "\(method) \(path)")
         }
+        // A draft of a translation is for the accounts that review: a reader
+        // is refused the list as well, and an agent gets it through the
+        // client the app relays with.
+        do {
+            _ = try await GhidraRemote(base: base, token: reader).translations(.init(.list, language: "ru"))
+            XCTFail("a reader listed the drafts")
+        } catch let error as GhidraHostError { XCTAssertEqual(error.status, 403) }
+        let translations = try await GhidraRemote(base: base, token: app).translations(.init(.list, language: "ru"))
+        XCTAssertNotNil((try JSONSerialization.jsonObject(with: translations) as? [String: Any])?["states"])
+        do {
+            _ = try await GhidraRemote(base: base, token: app).translations(.init(.read, language: "ru", module: someModule))
+            XCTFail("a module nobody has was read")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 404)
+            XCTAssertEqual(error.code, "no_module")
+        }
         // A publish lacks two rights, and one refusal names both — through
         // the client the app relays Ghidra calls with, as values.
         do {

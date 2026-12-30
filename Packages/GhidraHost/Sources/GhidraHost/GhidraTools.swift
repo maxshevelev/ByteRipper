@@ -23,6 +23,7 @@ public enum GhidraTools {
         tools.append(issuesTool(backend))
         tools.append(confirmIssueTool(backend))
         tools += ticketTools(backend)
+        tools += translationTools(backend)
         tools += typeProposalTools(backend)
         tools.append(guidAddTool(backend))
         tools += catalogTools(backend)
@@ -165,7 +166,9 @@ public enum GhidraTools {
         answer, and `ghidra_issue_confirm` says whether the fix works. What a verifying agent finds wrong in a module's review goes on the review board: one \
         ticket per module, read with `ghidra_tickets`, a remark written with `ghidra_ticket_remark`, \
         answered or verified with `ghidra_ticket_reply`, and the module's review closed with \
-        `ghidra_ticket_close` by an agent other than its reviewer.
+        `ghidra_ticket_close` by an agent other than its reviewer. A published description is translated with \
+        `description_translate` and given to readers with `description_translation_confirm` by an agent that wrote \
+        none of it; `description_translations` lists where each module stands.
 
         A review aims at decompiled C that reads like the module's source:
         1. Names, not constants: a value of a set becomes an enum member and the parameter, field or return \

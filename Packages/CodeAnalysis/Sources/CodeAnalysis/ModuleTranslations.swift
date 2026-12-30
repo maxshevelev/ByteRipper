@@ -13,6 +13,13 @@ public struct ModuleTranslations: Codable, Equatable, Sendable {
 
     public init(module: SHA256Digest) { self.module = module }
 
+    /// Every English text a section here was read in.
+    var englishObjects: Set<SHA256Digest> {
+        Set(languages.values.flatMap { language in
+            [language.confirmed?.sections, language.draft?.sections].compactMap { $0 }.flatMap { $0.values.map(\.englishObject) }
+        })
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
@@ -143,6 +150,7 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
     public struct Remark: Codable, Equatable, Sendable {
         public var by: String
         public var at: String
+        public var publisher: RevisionPublisher?
         public var note: String
     }
 
@@ -150,9 +158,10 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
         public var textDigest: SHA256Digest
         public var by: String
         public var at: String
+        public var publisher: RevisionPublisher?
         public var note: String
 
-        enum CodingKeys: String, CodingKey { case textDigest = "text_digest", by, at, note }
+        enum CodingKeys: String, CodingKey { case textDigest = "text_digest", by, at, publisher, note }
     }
 
     public var confirmed: Confirmed?
@@ -176,19 +185,32 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
     }
 
     /// Worked out at each read, never stored.
-    public func state(of english: DescriptionSections) -> State {
+    public func state(of english: DescriptionSections) -> State { state(of: Self.digests(english)) }
+
+    /// The same of the English sections' digests alone, in their order.
+    public func state(of english: [(name: String, digest: SHA256Digest)]) -> State {
         guard let confirmed else { return .missing }
         return Self.lists(confirmed.sections, english).isEmpty ? .confirmed : .stale
     }
 
     public static func lists(_ sections: [String: Section], _ english: DescriptionSections) -> Lists {
+        lists(sections, digests(english))
+    }
+
+    public static func lists(_ sections: [String: Section], _ english: [(name: String, digest: SHA256Digest)]) -> Lists {
         var lists = Lists()
-        for section in english.sections {
+        for section in english {
             guard let held = sections[section.name] else { lists.missing.append(section.name); continue }
             if held.source != section.digest { lists.outdated.append(section.name) }
         }
-        lists.extra = DescriptionSections.names.filter { sections[$0] != nil && english[$0] == nil }
+        lists.extra = DescriptionSections.names.filter { name in
+            sections[name] != nil && !english.contains { $0.name == name }
+        }
         return lists
+    }
+
+    private static func digests(_ english: DescriptionSections) -> [(name: String, digest: SHA256Digest)] {
+        english.sections.map { ($0.name, $0.digest) }
     }
 
     /// The whole text, in the English order; a section the English no longer
@@ -217,6 +239,13 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
         public var warnings: [TranslationCheck.Difference] = []
         /// What a confirmed draft had been returned with.
         public var notes: [String] = []
+
+        public init() {}
+        init(unchanged: Bool = false, warnings: [TranslationCheck.Difference] = [], notes: [String] = []) {
+            self.unchanged = unchanged
+            self.warnings = warnings
+            self.notes = notes
+        }
     }
 
     /// The text a write goes over: the draft, or the confirmed one.
@@ -337,7 +366,7 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
         guard draft.textDigest == text else { throw Self.changed(draft.textDigest) }
         let said = draft.returned ?? []
         if said.contains(where: { $0.by == author.name && $0.note == note }) { return Outcome(unchanged: true) }
-        self.draft?.returned = said + [Remark(by: author.name, at: author.at, note: note)]
+        self.draft?.returned = Self.last(said + [Remark(by: author.name, at: author.at, publisher: author.publisher, note: note)])
         return Outcome()
     }
 
@@ -350,7 +379,7 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
             guard let confirmed else { throw TranslationRefusal(.noConfirmed, "there is no confirmed text") }
             throw TranslationRefusal(.confirmedChanged, "another text is confirmed now", present: confirmed.textDigest)
         }
-        let remark = Remark(by: author.name, at: author.at, note: note)
+        let remark = Remark(by: author.name, at: author.at, publisher: author.publisher, note: note)
         if draft == nil {
             draft = Draft(sections: confirmed.sections, by: confirmed.by, at: confirmed.at,
                           publisher: confirmed.publisher, writers: confirmed.writers, returned: [remark])
@@ -358,12 +387,12 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
             // It probably began from the same mistake: its writers are told,
             // and nobody confirms their own sections that way.
             let said = draft?.returned ?? []
-            draft?.returned = said + [remark]
+            draft?.returned = Self.last(said + [remark])
             let writers = Self.joined(draft?.writers ?? [], confirmed.writers)
             draft?.writers = writers
         }
         self.confirmed = nil
-        withdrawn = Withdrawal(textDigest: text, by: author.name, at: author.at, note: note)
+        withdrawn = Withdrawal(textDigest: text, by: author.name, at: author.at, publisher: author.publisher, note: note)
         return Outcome()
     }
 
@@ -378,6 +407,9 @@ public struct DescriptionTranslation: Codable, Equatable, Sendable {
         draft = Draft(sections: sections, by: author.name, at: author.at, publisher: author.publisher,
                       writers: Self.joined(draft?.writers ?? [], [author.name]))
     }
+
+    /// The newest notes are kept; one more never stops a withdrawal.
+    private static func last(_ remarks: [Remark]) -> [Remark] { Array(remarks.suffix(50)) }
 
     private static func joined(_ one: [String], _ other: [String]) -> [String] {
         one + other.filter { !one.contains($0) }

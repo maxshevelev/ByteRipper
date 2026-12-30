@@ -705,6 +705,7 @@ public struct ContentStore: Sendable {
         problems += verifyProjects()
         problems += verifyTypeArchives()
         problems += verifyLibrarySources()
+        problems += verifyTranslations()
 
         let refEntries = contents(of: refsURL).filter { $0.pathExtension == "json" }
         for url in refEntries {
@@ -756,6 +757,7 @@ public struct ContentStore: Sendable {
             // The library registry's entries, every version its histories keep.
             .union(try libraryObjects())
             .union(journalObjects())
+            .union(try translationObjects())
         // A kept artifact's functions and sections are kept with it, and so
         // are its code index and its module's bytes.
         let keptParts = Set(keepObjects.flatMap { parts(of: $0) })
@@ -789,6 +791,7 @@ public struct ContentStore: Sendable {
                     try? FileManager.default.removeItem(at: folder)
                 }
             }
+            try dropStrayTranslations()
             for url in contents(of: tmpURL) {
                 try? removeFile(url)
             }

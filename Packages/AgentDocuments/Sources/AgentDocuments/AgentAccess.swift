@@ -24,7 +24,8 @@ public enum AgentAccess: Equatable, Sendable {
     /// out until `given` holds it. Any other tool is the app's own and is
     /// always listed.
     static func isOfCode(_ name: String) -> Bool {
-        name.hasPrefix("ghidra_") || name.hasPrefix("code_") || name.hasSuffix("_registry")
+        name.hasPrefix("ghidra_") || name.hasPrefix("code_") || name.hasPrefix("description_")
+            || name.hasSuffix("_registry")
     }
 
     static let registries: Set<String> = ["library_registry", "guid_registry", "register_registry"]

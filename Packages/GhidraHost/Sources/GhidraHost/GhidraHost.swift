@@ -292,6 +292,11 @@ public actor GhidraHost {
     /// Each published module's state as the catalogue shows it, read once
     /// and kept by every publish (`GhidraHost+Catalog`).
     var catalogStates: [SHA256Digest: CatalogStateRead] = [:]
+    /// The translations' records and the English descriptions' sections, as
+    /// the list last read them (`GhidraHost+Translations.swift`).
+    var translationReads: [SHA256Digest: TranslationRead] = [:]
+    var translationsUnreadable: Set<SHA256Digest> = []
+    var englishOutlines: [SHA256Digest: EnglishOutline] = [:]
     /// Dumps a composition differing from the kept one was sent for, until
     /// the next create from them says so (`bad_composition`).
     var catalogCompositionNotes: Set<SHA256Digest> = []

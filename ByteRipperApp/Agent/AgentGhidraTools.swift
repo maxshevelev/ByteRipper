@@ -131,6 +131,10 @@ struct CurrentGhidraBackend: GhidraBackend {
         try await resolve().tickets(request)
     }
 
+    func translations(_ request: GhidraHost.TranslationRequest) async throws -> Data {
+        try await resolve().translations(request)
+    }
+
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         try await resolve().typeProposals(request)
     }

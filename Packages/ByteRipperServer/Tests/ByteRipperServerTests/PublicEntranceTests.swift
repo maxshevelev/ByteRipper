@@ -71,6 +71,8 @@ final class PublicEntranceTests: XCTestCase {
             "POST /ghidra/v1/issues", "POST /ghidra/v1/issues/:id/confirm",
         ])
         XCTAssertThrowsError(try all.only([("GET", "/cas/v1/nothing")]))
+        // Drafts of translations are not the readers'.
+        XCTAssertNil(entrance.route(method: "POST", path: "/ghidra/v1/translations"))
     }
 
     func testATokenIsAnAccountsAndNoAdministrators() async throws {

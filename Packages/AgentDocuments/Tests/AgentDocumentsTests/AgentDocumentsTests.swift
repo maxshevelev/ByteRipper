@@ -1031,13 +1031,13 @@ final class AgentAccessTests: XCTestCase {
 
     /// A tool nobody has put on a list yet is left out below `review`.
     func testANewToolOfTheCodeIsLeftOutUntilItIsNamed() {
-        let new = ["ghidra_new", "code_new", "new_registry", "open_code"].map { name in
+        let new = ["ghidra_new", "code_new", "description_new", "new_registry", "open_code"].map { name in
             AgentTool(name: name, description: "New.") { _ in .json(.object([:])) }
         }
         for access in [AgentAccess.told(.reading), .told(.none), .unknown, .local] {
             XCTAssertEqual(access.tools(of: new).map(\.name), ["open_code"], "\(access)")
         }
-        XCTAssertEqual(AgentAccess.told(.review).tools(of: new).count, 4)
+        XCTAssertEqual(AgentAccess.told(.review).tools(of: new).count, 5)
     }
 
     /// No text of a listed tool names one that is not.

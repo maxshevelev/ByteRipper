@@ -4133,6 +4133,260 @@
       "openWorldHint" : false,
       "readOnlyHint" : true
     },
+    "description" : "Where the modules' descriptions stand in a `language`: for each published module with an English description its `state` — `missing` (readers get no translation), `confirmed`, or `stale` (they have one, and the English has changed since) — and its `draft`, `draft` or `returned` (sent back with a note), when there is one. `missing`, `outdated` and `extra` name the sections that keep the text in work from being the present English one's. `english_sections` marks a description whose headings are not the fixed ones: it cannot be translated until its review puts them right. `states` counts the modules the other filters leave; `without_description` those with no published description, which are not listed. A list comes in pages: pass `next` back as `after`. `store_unreadable` marks a module of which a file cannot be read, and names it. It writes nothing. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "after" : {
+          "description" : "The `next` of the page before.",
+          "type" : "string"
+        },
+        "draft" : {
+          "description" : "Only modules with this draft; `none`: with no draft.",
+          "enum" : [
+            "none",
+            "draft",
+            "returned"
+          ],
+          "type" : "string"
+        },
+        "kind" : {
+          "description" : "Only modules of this kind, as `ghidra_modules` gives it: `EC`, for one.",
+          "type" : "string"
+        },
+        "language" : {
+          "description" : "The language of the translation.",
+          "enum" : [
+            "ru"
+          ],
+          "type" : "string"
+        },
+        "limit" : {
+          "description" : "How many in a page: 1 to 200, default 50.",
+          "type" : "integer"
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "state" : {
+          "description" : "Only modules in this state.",
+          "enum" : [
+            "missing",
+            "confirmed",
+            "stale"
+          ],
+          "type" : "string"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "language"
+      ],
+      "type" : "object"
+    },
+    "name" : "description_translations",
+    "title" : "List the translated module descriptions"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : true,
+      "openWorldHint" : false,
+      "readOnlyHint" : true
+    },
+    "description" : "Reads a module's description in English and in a `language`, section by section: the draft when there is one, else the confirmed text; `place` asks for either. Each section has its `english`, the `source` digest a write of it names, the translated `text`, and `made_from`, the digest it was translated from: another than `source` means the English has changed. `changes: true` adds the English lines taken out (`- `) and put in (`+ `) since; null when the earlier text is no longer kept. `draft` and `confirmed` give each text's `text_digest`, which a write names as `base` and a confirm as `text`, with its writers, the notes it was `returned` with, and its `missing`, `outdated` and `extra` sections. `english_digest` is the whole English text's. A description too long for one answer comes without its texts and `truncated: true`: read it by `section`; a section too long comes in parts, `next` passed back as `after`. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "after" : {
+          "description" : "With `section`: the `next` of the part before.",
+          "type" : "string"
+        },
+        "changes" : {
+          "description" : "With what the English has changed since, for each outdated section.",
+          "type" : "boolean"
+        },
+        "language" : {
+          "description" : "The language of the translation.",
+          "enum" : [
+            "ru"
+          ],
+          "type" : "string"
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "place" : {
+          "description" : "Which text to read.",
+          "enum" : [
+            "draft",
+            "confirmed"
+          ],
+          "type" : "string"
+        },
+        "section" : {
+          "description" : "One section: `summary` (the title line and what stands before the first heading) or an English `## ` heading.",
+          "type" : "string"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module",
+        "language"
+      ],
+      "type" : "object"
+    },
+    "name" : "description_translation",
+    "title" : "Read a translated module description"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : false,
+      "openWorldHint" : false,
+      "readOnlyHint" : false
+    },
+    "description" : "Writes a `section` of a module's translated description, or with no `section` the whole text, its `## ` headings in English and in the English order. It goes into the draft, which no reader sees until another agent confirms it; the first write over a confirmed text starts a draft from it. `source` is the digest of the English it was made from: the section's `source`, or `english_digest` for the whole. `base` is the `text_digest` of the text you read — the draft's, or the confirmed one's when there is no draft — and is left out only when there is neither. Code spans, link targets, hexadecimal numbers, GUIDs, fenced blocks, tables' rows and columns and the `###` headings' number and level are the English ones, or the write is refused with each difference, as it is when only one of the two has a title line; `warnings` name a title in other words, decimal numbers, repeats and lengths that differ, and paragraphs left in English. When only the English moved and the translation holds, write the same text with the new `source`. `delete: true` takes the `section` out, or drops the whole draft with none named. No lease is needed, and no revision is made. A write already there answers `unchanged`. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "agent" : {
+          "description" : "Your own name as an agent, e.g. \"Review Manager\" or \"Verifier · devex-macbook\": several agents share one token, and the board tells them apart by it. Use the same name every time.",
+          "type" : "string"
+        },
+        "base" : {
+          "description" : "The `text_digest` of the text you read.",
+          "type" : "string"
+        },
+        "delete" : {
+          "description" : "Take the section out, or drop the draft.",
+          "type" : "boolean"
+        },
+        "dry_run" : {
+          "description" : "Check only: nothing is written.",
+          "type" : "boolean"
+        },
+        "language" : {
+          "description" : "The language of the translation.",
+          "enum" : [
+            "ru"
+          ],
+          "type" : "string"
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "section" : {
+          "description" : "One section: `summary` (the title line and what stands before the first heading) or an English `## ` heading.",
+          "type" : "string"
+        },
+        "source" : {
+          "description" : "The digest of the English it was made from.",
+          "type" : "string"
+        },
+        "text" : {
+          "description" : "The translated text; a section's without its heading.",
+          "type" : "string"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module",
+        "language",
+        "agent"
+      ],
+      "type" : "object"
+    },
+    "name" : "description_translate",
+    "title" : "Write a translated module description"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : false,
+      "openWorldHint" : false,
+      "readOnlyHint" : false
+    },
+    "description" : "Decides on a translated description. `confirm` gives the draft to the readers: name `text`, the draft's `text_digest`, and `english`, the `english_digest`, both as you read them. Every section has to be there and of the present English, and an agent that wrote any of it cannot confirm it. `return` sends the draft back with a `note` saying what is wrong. `withdraw` takes a confirmed text found wrong from the readers, who get the English at once: name its `text_digest` as `text`, and why in `note`; it becomes a returned draft, or its note joins the draft there is. Any agent may return or withdraw, its author too. Read both texts whole before you confirm: the mechanical check knows nothing of the language. The answer gives the state, the open `warnings` and the `notes` the draft had been returned with. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "action" : {
+          "description" : "What is decided.",
+          "enum" : [
+            "confirm",
+            "return",
+            "withdraw"
+          ],
+          "type" : "string"
+        },
+        "agent" : {
+          "description" : "Your own name as an agent, e.g. \"Review Manager\" or \"Verifier · devex-macbook\": several agents share one token, and the board tells them apart by it. Use the same name every time.",
+          "type" : "string"
+        },
+        "dry_run" : {
+          "description" : "Check only: nothing is written.",
+          "type" : "boolean"
+        },
+        "english" : {
+          "description" : "For `confirm`: the `english_digest` you read.",
+          "type" : "string"
+        },
+        "language" : {
+          "description" : "The language of the translation.",
+          "enum" : [
+            "ru"
+          ],
+          "type" : "string"
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "note" : {
+          "description" : "For `return` and `withdraw`: what is wrong, 1 to 2,000 characters.",
+          "type" : "string"
+        },
+        "text" : {
+          "description" : "The `text_digest` of the text you read.",
+          "type" : "string"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module",
+        "language",
+        "agent",
+        "action",
+        "text"
+      ],
+      "type" : "object"
+    },
+    "name" : "description_translation_confirm",
+    "title" : "Confirm, return or withdraw a translation"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : true,
+      "openWorldHint" : false,
+      "readOnlyHint" : true
+    },
     "description" : "Proposals to replace shared types and library registry entries, newest first. Each has the module that proposes; the types, each as the module defines it (`module_c`) and as the shared types hold it (`shared_c`), with the module that wrote the shared copy (`origins`); the registry entries by id (`entries`), each with every field the module's review changes, as the entry holds it (`held`) and as the module offers it (`offered`), and the module whose review the entry is (`held_by`); the author's `reason`, the votes, and its `state`: `open` (waiting, or held by an objection), `agreed` (2 agents other than the author agree and none objects: the module's next publish applies it), `applied`, `rejected` (by the person), `withdrawn`. Without `id`: the proposals narrowed by `state` and `module`, each with its types by name and its entries by id — the `fields` each changes and their size in `bytes` — but no texts. With `id`: that proposal, the types' C included, the entries as in the list. With `id` and `entry`: that entry's fields in full, `held` and `offered` — read each before you vote. A verifier reads `state: \"open\"` for what waits for its vote. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base); without `state` or `id` it lists only the live proposals (open, agreed), and a settled one (applied, withdrawn, rejected) comes as `id`, `state`, `names`, `author` and `decided`.",
     "inputSchema" : {
       "additionalProperties" : false,

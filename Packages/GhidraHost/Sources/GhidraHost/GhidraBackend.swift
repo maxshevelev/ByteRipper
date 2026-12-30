@@ -51,6 +51,8 @@ public protocol GhidraBackend: Sendable {
     func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data
     /// A call on the review board (`TicketBook`).
     func tickets(_ request: TicketBook.Request) async throws -> Data
+    /// A call on the translated module descriptions.
+    func translations(_ request: GhidraHost.TranslationRequest) async throws -> Data
     /// A call on the shared types' proposals (`TypeProposalBook`).
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data
     /// The library of shared types named, or the types that have none (TOOL_CONTRACTS §16.1).
@@ -105,6 +107,9 @@ public extension GhidraBackendWithoutServer {
     }
     func tickets(_ request: TicketBook.Request) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no review board: there is no analysis server to keep it.")
+    }
+    func translations(_ request: GhidraHost.TranslationRequest) async throws -> Data {
+        throw GhidraHostError(.install, "this backend keeps no translations: there is no analysis server to keep them.")
     }
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no type proposals: there is no analysis server to keep them.")
@@ -576,6 +581,11 @@ public struct GhidraRemote: GhidraBackend {
 
     public func tickets(_ request: TicketBook.Request) async throws -> Data {
         try await call("POST", "tickets", body: try JSONEncoder().encode(request), timeout: 30)
+    }
+
+    /// The first list after a server's start reads every description.
+    public func translations(_ request: GhidraHost.TranslationRequest) async throws -> Data {
+        try await call("POST", "translations", body: try JSONEncoder().encode(request), timeout: 60)
     }
 
     /// A proposal reads the module's publish first: as long as a dry run.

@@ -434,7 +434,10 @@ public enum CASCommand {
                 .recountStats(dryRun: !apply))
         case "verify":
             try parser.end()
-            output.stdout = try json(["problems": try store.verify()])
+            var found: [String: Any] = ["problems": try store.verify()]
+            let remarks = try store.remarks()
+            if !remarks.isEmpty { found["remarks"] = remarks }
+            output.stdout = try json(found)
         case "gc":
             let apply = parser.flag("--apply")
             let analyses = parser.flag("--analyses")

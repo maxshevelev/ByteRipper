@@ -79,10 +79,14 @@ final class ModuleTranslationsTests: XCTestCase {
 
     func testFactsMustBeTheSame() {
         XCTAssertEqual(kinds("# A\n", "# Б\n"), [.title])
+        for (one, other, refused) in [("# EC firmware\n", "# Прошивка EC\n", false), ("# A\n\nx\n", "x\n", true), ("x\n", "# A\n\nx\n", true)] {
+            XCTAssertEqual(TranslationCheck.differences(section: "", english: one, translation: other).map(\.isRefusal), [refused], other)
+        }
         XCTAssertEqual(kinds("### One\n", "### Один\n"), [])
         XCTAssertEqual(kinds("### One\n", "#### Один\n"), [.headings])
         XCTAssertEqual(kinds("Reads `Foo`.", "Читает `Bar`."), [.code])
         XCTAssertEqual(kinds("`Foo` and `Bar\nBaz` or `Qux`", "`Foo` и `Bar Baz` или\n`Qux`"), [], "a span wrapped over two lines")
+        XCTAssertEqual(kinds("- `Bar\n  Baz`", "- `Bar Baz`"), [], "and within a list's item")
         XCTAssertEqual(kinds("See [a](0x10).", "См. [а](0x20)."), [.links, .hexadecimal])
         XCTAssertEqual(kinds("At 0x1a.", "По адресу 0x1A."), [])
         XCTAssertEqual(kinds("At 0x1A.", "По адресу 0x1B."), [.hexadecimal])
@@ -100,6 +104,41 @@ final class ModuleTranslationsTests: XCTestCase {
         XCTAssertEqual(kinds("100 ms", "110 мс"), [.numbers])
         XCTAssertEqual(kinds("5 V and 5 A", "5 В"), [.repeated])
         XCTAssertTrue(TranslationCheck.differences(section: "", english: "100", translation: "110").allSatisfy { !$0.isRefusal })
+    }
+
+    /// The check runs with the store's lock held: a text that opens the same
+    /// thing over and over must not take longer than its length.
+    func testNoTextTakesTheCheckLong() {
+        let pieces = ["](", "[", "`", "``a", "` ", "|", "#", "# ", "1 000 ", "1,000.", "0x", "a\n\n", "x\n", " \n", "*a", "_a", "<", "https:",
+                      "https://a ", "[a]:", "\u{301}", "\u{200D}", "\u{1F1E6}", "\\|", "00000000-", "é"]
+        let size = DescriptionTranslation.limit
+        var texts = pieces.map { String(repeating: $0, count: size / $0.utf8.count) }
+        texts.append("`a" + String(repeating: " ", count: size) + "\nb`")
+        texts.append("a " + String(repeating: "\t", count: size) + "x")
+        for text in texts {
+            let start = Date()
+            _ = TranslationCheck.differences(section: "", english: text, translation: text)
+            _ = DescriptionSections.normalized(text)
+            let took = Date().timeIntervalSince(start)
+            XCTAssertLessThan(took, 5, "\(text.prefix(6).debugDescription)")
+        }
+    }
+
+    func testAHexadecimalNumberIsOneWithAnHToo() {
+        XCTAssertEqual(kinds("Answers 0Fh, E3h/80h.", "Отвечает 0Fh, E4h/80h."), [.hexadecimal])
+        XCTAssertEqual(kinds("Answers 80h.", "Отвечает 84h."), [.numbers])
+        XCTAssertEqual(kinds("Rests for 24h.", "Отдыхает 24 ч."), [])
+        XCTAssertEqual(kinds("Answers 0Fh on each beach.", "Отвечает 0Fh на каждом."), [])
+    }
+
+    func testAnAddressInAnyFormMustBeTheEnglishOne() {
+        XCTAssertEqual(kinds("See it.", "См. https://a.example/x"), [.links])
+        XCTAssertEqual(kinds("See it.", "См. <HTTPS://a.example>"), [.links])
+        XCTAssertEqual(kinds("See [it][a].\n\n[a]: b.html", "См. [его][a].\n\n[a]: c.html"), [.links])
+        XCTAssertEqual(kinds("See https://a.example/x now.", "См. https://a.example/x сейчас."), [])
+        XCTAssertEqual(kinds("`https://a`", "`https://a`"), [])
+        XCTAssertEqual(kinds("See https://a.example/x, which says.", "Описано на «https://a.example/x»."), [])
+        XCTAssertEqual(kinds("[Note]: The fan", "[Note]: Вентилятор крутит"), [])
     }
 
     func testAParagraphLeftInEnglishAndAShortTextAreWarnedOf() {

@@ -309,8 +309,9 @@ except the two silent completions listed in §7.5.
 1. **Shape.** The arguments against the tool's schema. An unknown argument is
    refused, never dropped.
 2. **Object.** The module, the function, the entry, the type named exist.
-3. **Right.** The caller holds the module, if the call writes. One exception: work
-   this call joins, or an answer kept for it (§8.6). For every write the right is asked
+3. **Right.** The caller holds the module, if the call writes. Two exceptions: work
+   this call joins, or an answer kept for it (§8.6); and the translations of a description, which
+   are no part of the review (§21). For every write the right is asked
    again as step 5 begins, with nothing let in between: a call that worked out its write
    for a while goes in under the lease it was allowed by, or not at all. The refusal is the
    one of step 3 (§2.1). A call that writes several times is asked each time, and what it
@@ -2589,3 +2590,196 @@ the document's bytes as read. A create with neither records no source.
 18. A module made from an undescribed app dump, and found by the walk in a described held dump:
    `catalog.firmware` is the held dump's firmware, not null; opened again by `module` with no
    document: the same `catalog`, and nothing recorded.
+
+## 21. Translations of module descriptions
+
+The `description_` tools (GitHub issue #50). A review writes the description in English; what readers of another language get is a record beside it. The rules have the prefix `L10N`.
+
+### 21.1 The record
+
+**L10N-1.** One file per module, `translations/<module-sha>.json`, in a folder of its own in the store. It is not a field of the
+reading: a change there makes a revision, needs the lease, and moves the module's fingerprint, so every client would read
+the module again for a corrected comma. The file carries a `version` (§5).
+
+**L10N-2.** Per language (`ru`) it holds two places for a text, and what was last withdrawn. A confirmed text stays with its readers until its successor is confirmed.
+
+| Place | Holds |
+|---|---|
+| `confirmed` | the sections, `by`, `at`, `writers`, `confirmed_by`, `confirmed_at` |
+| `withdrawn` | the last withdrawal of a confirmed text: `text_digest`, `by`, `at`, `note` |
+| `draft` | the sections, `by` (the last writer), `at`, `writers` (everyone who has written to it), and `returned`, every remark (`by`, `at`, `note`) it was sent back with since the last write |
+
+**L10N-3.** The text is in the record itself, not an object of the store. So one write is one file under one lock, read again
+inside it; no collection can come between; an older build's collection does not touch the folder; and `GET objects/:sha`
+cannot give a draft to anybody.
+
+**L10N-4.** A text is kept by sections: `summary`, the reserved name of the part before the first `## ` heading (the title line
+and the paragraph the UEFI tree shows), then each `## ` section under its English name. Each section holds its `text` and its
+own `source`: the digest of the English section it was made from. A digest is of the section's body without its heading, normalised;
+`text_digest` is worked out over the sections in one fixed order, `summary` and then the eight, whatever their order in the
+English. One function in shared code splits a text, for the server and the app, and it agrees with the owner's: fenced blocks are
+skipped, a `# ` line ends a section too.
+
+**L10N-5.** The English is `reading.description` of the module's newest manifest, the one the app and the catalogue read;
+one function decides it, for every caller. A description that is only in the Ghidra project is not translated.
+The owner normalises a text before it is stored, so digests are compared and nothing else.
+
+**L10N-6.** At most 256 KiB a text, UTF-8, normalised as the owner normalises, without a zero byte.
+Cyrillic takes two bytes a letter: the longest text of today is about 80 KB.
+
+**L10N-7.** `publisher` (P17) is kept beside the names: of the last writer, of who confirmed, returned or withdrew. The last 50 notes are kept.
+
+**L10N-8.** The English a section was made from is kept by the collection, so that `changes` can show what has moved: a section holds
+in `english_object` the digest of the whole English text it was read in, and the collection counts it as named. The writer does not send it: the server
+puts in the present one, `source` having just been found present. A record that cannot be read
+stops the collection, as a manifest does. When a module has neither an analysis nor a history left, the collection drops its
+record. `verify` checks the records; an English text only a translation names, dropped by an older
+build, is a remark there and no damage.
+
+**L10N-9.** A project file, an exported bundle and a sibling transfer carry no translation.
+
+### 21.2 States
+
+Worked out from the digests at each read, never stored. A section is *current* when its `source` is the digest of the present
+English section, else *outdated*. An unchanged section stays current by itself when another one changes.
+
+| State | When |
+|---|---|
+| `missing` | there is no confirmed text |
+| `confirmed` | the confirmed text has every section of the English and all are current |
+| `stale` | there is a confirmed text, and a section is outdated, missing or no longer in the English |
+
+A confirmed text whose English has got a heading outside the eight is `stale` too: its readers keep it.
+
+Beside the state, the draft where there is one: `draft` or `returned`, with the names of its sections that are
+`missing`, `outdated`, or `extra` (no longer in the English). If the English goes back to an earlier text, its translation is current again.
+
+### 21.3 Tools
+
+Four, for agents at the level `review`. At `analyse` and `read` they are not in the list, and the server refuses them all the same.
+
+| Tool | Does |
+|---|---|
+| `description_translations` | lists modules for a `language`, filtered by `state`, `draft`, `kind`, `module`; in pages; name, state, sizes, `missing`, `outdated`, `extra`. Modules without an English description are counted, not listed; one whose headings are not the fixed ones is listed with the mark `english_sections` |
+| `description_translation` | reads the draft or the confirmed text beside the English, whole or one `section`; with `changes: true`, for each outdated section, what the English has changed |
+| `description_translate` | writes a `section` of the draft, or the whole text; `delete: true` takes out a `section`, or drops the draft |
+| `description_translation_confirm` | `confirm`, `return` with a `note`, or `withdraw` a confirmed text found wrong, with a `note` (L10N-18) |
+
+What they answer: the list, its rows and the counts by state; the read, the text and the English by section with their digests, the state, the
+draft's lists, `returned`, `withdrawn`; a write, the new `text_digest`, the draft's lists and the warnings, or `unchanged`; the last tool,
+the new state, the note where there is one and every open warning. A `note` is 1 to 2,000 characters, neither blank nor with a zero byte.
+
+`module` is the whole SHA-256, as for every `ghidra_` tool.
+
+They write without the module's lease: a second exception to §3 step 3, to be named there. They do not move `writes`, make no
+revision and touch no readiness.
+
+- **L10N-10.** A write names `source`, the digest of the English section it was made from (of the whole text for a whole write). If it is
+  not the present one: `source_changed`, with the present digest.
+  The digest of the whole text is the one over the English sections, worked out as `text_digest`; `confirm` names the same as `english`.
+- **L10N-11.** A write names `base`, the `text_digest` of the text its author read: the draft, or the confirmed one when there is no
+  draft; null only when there is neither. Otherwise `draft_changed`.
+- **L10N-12.** The first write over a confirmed text starts the draft from it, every section with its own `source`. So what the author has
+  not touched stays marked outdated where the English moved. The confirmed text's `writers` do not pass to it: else whoever once corrected a
+word could never confirm that module again.
+- **L10N-13.** `confirm` names `text` and `english`, the two digests its reader has read. Either moved: `draft_changed` or
+  `source_changed`. Any section missing, outdated or extra: `sections_outdated`, with the three lists. `return` and `delete` name `text` too.
+- **L10N-14.** Who confirms is not among `writers`: `own_text`. A correction by the one who reads makes them a writer, a one-letter
+  slip included; meant so. Agents are told apart by the name they give, as in tickets; the server cannot prove more on the local socket.
+  A `delete` of a section makes its caller a writer too. A writer may `return` their own draft.
+- **L10N-15.** `confirm` moves the draft to `confirmed` and empties the draft place. `return` keeps the draft; the next write takes
+  `returned` away. The answer of `confirm` repeats every open warning of §21.4.
+- **L10N-16.** A repeat of a write whose answer was lost is `unchanged`: the same text with the same `source` already there is asked before
+  `base`. "There" is the place a write goes to: the draft, or the confirmed text when there is no draft. The same for a `confirm`, `return` or `withdraw` repeated by the same agent.
+- **L10N-17.** `translate` and `confirm` take `dry_run`: the same code, nothing written. A refusal changes nothing; every comparison is made
+  inside the lock.
+- **L10N-18.** `withdraw` names the confirmed text it means (`confirmed_changed` if another stands there now) and has a `note`. Anybody at `review` may, the
+  text's author included: it only takes away. Readers get the English at once. The text becomes the draft, returned with the note and with its `writers`; where a
+  draft exists it stays, and the note joins what is in its `returned`, since it probably began from the same mistake, and the withdrawn text's `writers` join the
+  draft's: nobody confirms their own sections that way. The record keeps the withdrawal, by which a repeat is told: the confirmed place is looked at first,
+  and a text that stands there is withdrawn; only then is the kept withdrawal asked, then `confirmed_changed` or `no_confirmed`.
+- **L10N-19.** A returned draft may be confirmed without another write, by somebody not among its `writers`; the answer repeats the note.
+
+**Refusals**
+
+| Code | Class | `next` |
+|---|---|---|
+| `no_description` | `refused` | the module has no published English description: publish one |
+| `no_draft` | `refused` | nothing to confirm or return: read the state |
+| `source_changed` | `refused` | read the English section again, carry the change over |
+| `draft_changed` | `refused` | read the draft again |
+| `no_confirmed` | `refused` | nothing to withdraw: read the state |
+| `confirmed_changed` | `refused` | read the confirmed text again |
+| `no_module`, `unknown_language`, `unknown_section` | `not_found` | correct the name |
+| `sections_outdated` | `refused` | write the sections missing or outdated, take out the extra ones |
+| `own_text` | `refused` | another agent confirms |
+| `english_sections` | `refused` | `translate` and `confirm` alone give it: the English has a `## ` heading outside the eight, or one twice; put it right in the review. A `return`, a `withdraw` and a `delete` work all the same |
+| `check_failed` | `invalid` | each item of §21.4 with its section and both values; of many, the first 20 and how many more |
+| `too_long`, `not_text` | `invalid` | split or clean the text |
+| `store_unreadable` | `failed` | the file to repair is named |
+
+**Reading in parts.** An agent's answer is bounded. A whole description over the bound comes with its digests, states and sizes and without
+its texts (`truncated`), and is read by `section`; a section over it comes in parts that join by a line break; a text that has ended is left out of the parts after. A page of the list is
+shortened to fit, and so are the notes of a read, the oldest left out first and counted. A module whose record cannot be read is listed with the mark
+`store_unreadable`; the others are listed as ever. A read and a write that is done answer without the English, with the mark `english_unreadable`,
+when its text cannot be read: a confirmed text can be withdrawn whatever became of it. A part names the two texts it was cut from; when one
+has changed, the next part is refused. A description whose headings are not the fixed ones is read all the same, with the mark `english_sections` and no English: its
+confirmed text may have to be withdrawn.
+
+### 21.4 The mechanical check
+
+Run at each write on what is written, and on the whole text at `confirm`. Each difference is named with its section and both values.
+
+**Refused:** another set of `## ` headings, which stand in the stored text in **English** and in the English order (the app draws the interface's
+words for the eight); another number or level of `###` headings, whose words are free; another set of `code` spans, link targets and other addresses,
+hexadecimal numbers (0x0F and 0Fh alike) or GUIDs; a fenced block changed; an empty section; a title line that only one of the two has; a table with another number of rows or columns.
+
+**Warned of:** a title line in other words: most are a module's name and stay as they are, one of ordinary words ("EC firmware") may be translated; decimal numbers that differ, 80h and 24h among them, since such a one may be hours, compared by their value (3.3 = 3,3; 1,000 = 1 000), a comma in the translation read as the decimal one: in the EC texts the facts a repair needs are
+of this kind; the same item another number of times; a paragraph left in English; a length far from the English.
+
+It does not judge the language, nor what may be said in public: a translation is as public as the English, and the rules of a
+description's content hold for it. Both are the reader's to look at before `confirm`. The reader sends remarks with `return` and
+leaves the writing to the author.
+Its time grows with the length of the text and no faster, whatever the text holds: it runs with the store's lock held.
+
+### 21.5 What readers get
+
+L10N-20 to L10N-24 are the next step: until it is in, no route gives a translation to a reader, and the app knows of none.
+
+**L10N-20.** The store's routes give **confirmed texts only**: no draft, no word that one exists, no note, no `withdrawn`.
+
+**L10N-21.** At the public entrance the served record has none of `by`, `confirmed_by`, `writers`, `publisher`, in the list and in one record
+alike (`WithoutNames`, SERVER_ACCOUNTS §9).
+
+**L10N-22.** `GET /cas/v1/translations` (the list, with a tag, through `ReadyLists`) gives per module and language the `text_digest`, each section's `source` and the times, no texts: all of
+them would be some 20 MB. The text comes from `/cas/v1/translations/:module`, when it is shown and the copy's digest is another. A module with nothing
+confirmed, a draft or not, answers an empty record, never 404, which means an older server. The app's copy takes the list at a full sync
+and drops what it no longer has.
+
+**L10N-23.** The change feed gets `translations: [module]`. It has its own folder watcher, its own rescan that does not walk the modules, and a
+fingerprint taken of the **served** form: a draft makes no step and wakes nobody. A step for a translation is no change of
+the analyses.
+
+**L10N-24.** The app: a switch *As the app / English / Russian* in the Description view, remembered. No confirmed text: English, with a line saying
+so; offline, one never opened here too. Stale: the Russian, with a line that the English is newer. The marks of what the last revision changed are shown on the
+English only. The summary in the UEFI tree follows the switch. The server console and the public site stay English.
+
+**L10N-25.** `code_query` and `ghidra_description` go on giving English and do not mention translations.
+
+### 21.6 Cost
+
+- A write reads and writes one record and the module's English.
+- `description_translations` opens no manifests and no texts of the whole store: the digests and sizes of the English sections are kept in
+  memory by the English text's digest, worked out once per changed description, for all modules at the first question after a start, and for this list
+  alone: `code_catalog` does not pay for it. The records are kept in memory too.
+- The feed's rescan for translations reads that folder alone.
+
+### 21.7 Old and new together
+
+A record of a newer `version` than the build knows is refused (`store_unreadable`), never read in part.
+
+| | |
+|---|---|
+| Old app, new server | passes over the feed's new field, never asks for the list, shows English |
+| New app, old server | the list answers 404: no translations, no error, as with the registries |
+| Way back to an old server build | the records stay on disk untouched. The old build's collection may drop an English text only a translation still names: `changes` then says that the earlier text is gone |

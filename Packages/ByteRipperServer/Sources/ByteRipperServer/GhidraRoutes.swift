@@ -157,6 +157,15 @@ enum GhidraRoutes {
             let data = try await answer { try await host.ticketCall(call, holder: holder(request)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
+        // The translated module descriptions, drafts included: for accounts
+        // that review alone. The body holds a whole text of 256 KiB as JSON.
+        router.add("POST", "\(prefix)/translations", maxBodyBytes: 1 << 20, access: .rights([.ghidraUse])) { request in
+            let call = try request.json(GhidraHost.TranslationRequest.self)
+            let data = try await answer {
+                try await GhidraHost.$publisher.withValue(publisher(request)) { try await host.translations(call) }
+            }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
         // Agents' proposals to replace shared types, and their votes
         // (`TypeProposalBook`): the holder is the token's name.
         router.add("POST", "\(prefix)/type-proposals", maxBodyBytes: 256 << 10, access: .rights([.ghidraUse])) { request in
