@@ -9,8 +9,9 @@
 # several bits written with a constant printed as that field, a short tail
 # that ends in a return copied into each branch that jumps to it, a tree
 # of compares of one value folded into a switch, a byte or halfword write
-# to a wider structure of bit fields printed as its fields, and a bit test after
-# branches that pick a byte of it made in each branch; and
+# to a wider structure of bit fields printed as its fields, a bit test after
+# branches that pick a byte of it made in each branch, and the cases of a Keil
+# C51 switch printed with the values of its table; and
 # rebuilt; the
 # stock install left as it was.
 #
@@ -52,6 +53,7 @@ tail_id=tail-split-2
 switch_id=compare-switch-1
 flat_id=flat-bitfields-1
 joined_id=joined-reads-1
+keil_id=keil-cases-1
 languages=Ghidra/Processors/x86/data/languages
 nds32=Ghidra/Processors/NDS32/data/languages
 cpp=Ghidra/Features/Decompiler/src/decompile/cpp
@@ -165,6 +167,7 @@ patch -s -p1 -d "$copy" < "$patches/$tail_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$switch_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$flat_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$joined_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$keil_id.patch"
 build="$(mktemp -d)"
 # The times kept, or `make` takes the parsers Ghidra ships for stale and asks
 # for a bison to write them again.
@@ -179,7 +182,7 @@ classes="$(mktemp -d)"
 (cd "$classes" && "$JAVA_HOME/bin/jar" uf "$copy/$modeling" ghidra/program/model/lang/ParamEntry*.class)
 rm -rf "$classes"
 {
-    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id+$multibit_id+$tail_id+$switch_id+$flat_id+$joined_id"
+    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id+$multibit_id+$tail_id+$switch_id+$flat_id+$joined_id+$keil_id"
     (cd "$copy" && shasum -a 256 "Ghidra/Features/Decompiler/os/$os/decompile" "$modeling")
 } > "$copy/byteripper-decompiler-patch"
 for spec in x86.slaspec x86-64.slaspec; do
@@ -192,6 +195,6 @@ done
     echo "x86:$id+NDS32:$nds32_id+NDS32:$bmski_id+NDS32:$push25_id"
     (cd "$copy" && shasum -a 256 "$languages/x86.sla" "$languages/x86-64.sla" "$nds32/nds32le.sla" "$nds32/nds32be.sla")
 } > "$copy/byteripper-language-patch"
-echo "made $copy: $id, $nds32_id, $bmski_id, $push25_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id, $tail_id, $switch_id, $flat_id, $joined_id"
+echo "made $copy: $id, $nds32_id, $bmski_id, $push25_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id, $tail_id, $switch_id, $flat_id, $joined_id, $keil_id"
 sed -n '2,$p' "$copy/byteripper-language-patch"
 sed -n '2,$p' "$copy/byteripper-decompiler-patch"

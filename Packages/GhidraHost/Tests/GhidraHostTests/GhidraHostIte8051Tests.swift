@@ -86,6 +86,18 @@ final class GhidraHostIte8051Tests: XCTestCase {
                 && code.functions.allSatisfy { other in other.entry.value <= function.entry.value || other.entry.value > 0xE028 }
         }, "no function with a switch around 0xE028")
         XCTAssertTrue((switching.c ?? "").contains("switch"), switching.c ?? "")
+        // Its cases are its table's values (keil-cases-1): rows of a target and
+        // a value up to a row of two zero bytes and the default.
+        let bytes = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path)))
+        var row = 0xE028 + 3, values: Set<UInt8> = []
+        while bytes[row] != 0 || bytes[row + 1] != 0 { values.insert(bytes[row + 2]); row += 3 }
+        XCTAssertGreaterThan(values.count, 1)
+        for value in values {
+            XCTAssertTrue((switching.c ?? "").contains("case \(value <= 10 ? String(value) : "0x" + String(value, radix: 16)):"),
+                          "\(value): \(switching.c ?? "")")
+        }
+        let unlabelled = code.functions.filter { ($0.c ?? "").contains("0xbad1abe1") }.map(\.entry)
+        XCTAssertEqual(unlabelled, [], "a case without its value")
 
         // A second run changes nothing.
         let again = try JSONSerialization.jsonObject(with: try await host.ecReapply(module, holder: nil)) as? [String: Any]

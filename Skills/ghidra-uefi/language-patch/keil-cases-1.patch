@@ -1,0 +1,149 @@
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
+@@ -1816,6 +1816,7 @@
+   startingvalue = 0;
+   hash = 0;
+   istrivial = false;
++  keiltable = false;
+ }
+ 
+ /// \param adtable is the list of externally provided addresses, which will be deduped
+@@ -1940,6 +1941,66 @@
+   istrivial = true;
+ }
+ 
++/// \brief Read the case values from the table a Keil C51 case helper searches
++///
++/// `LCALL ?C?CCASE` and `LCALL ?C?ICASE` are followed by rows of a big-endian target and a value,
++/// of one byte or two, up to a row that starts with two zero bytes and ends with the default target.
++/// The table is taken only if its targets are exactly the addresses given by the override.
++/// \param fd is the function containing the switch
++/// \param indop is the BRANCHIND the call reads as
++/// \return \b true if the addresses and values were taken from the table
++bool JumpBasicOverride::setupKeilTable(Funcdata *fd,PcodeOp *indop)
++
++{
++  map<uintb,Address> given;	// The override's addresses, as a table names them
++  set<Address>::const_iterator iter;
++  for(iter=adset.begin();iter!=adset.end();++iter)
++    given[(*iter).getOffset() & 0xffff] = *iter;
++  if (given.empty() || given.size() != adset.size()) return false;
++  LoadImage *loader = fd->getArch()->loader;
++  const Address &call(indop->getAddr());
++  for(int4 valsize=1;valsize<=2;++valsize) {
++    vector<uintb> vals;
++    vector<Address> addrs;
++    set<uintb> seen,used;
++    try {
++      uint1 buf[4];
++      loader->loadFill(buf,1,call);
++      if (buf[0] != 0x12) return false;		// LCALL
++      Address row = call + 3;
++      for(int4 count=0;count<=1024;++count) {	// More rows than any switch has
++	loader->loadFill(buf,4,row);		// The last row has 4 bytes, so 4 are there
++	bool last = (buf[0] == 0 && buf[1] == 0);
++	uintb target = last ? ((buf[2] << 8) | buf[3]) : ((buf[0] << 8) | buf[1]);
++	map<uintb,Address>::const_iterator found = given.find(target);
++	if (found == given.end()) break;
++	seen.insert(target);
++	if (last) {
++	  if (seen.size() != given.size()) break;
++	  vals.push_back(JumpValues::NO_LABEL);
++	  addrs.push_back((*found).second);
++	  values = vals;
++	  addrtable = addrs;
++	  varnodeIndex = 0;
++	  normalvn = pathMeld.getVarnode(0);
++	  istrivial = true;
++	  keiltable = true;
++	  return true;
++	}
++	uintb val = (valsize == 1) ? buf[2] : ((buf[2] << 8) | buf[3]);
++	if (used.insert(val).second) {		// The helper takes the first row of a value
++	  vals.push_back(val);
++	  addrs.push_back((*found).second);
++	}
++	row = row + (2 + valsize);
++      }
++    } catch(DataUnavailError &err) {
++      // No table of this shape
++    }
++  }
++  return false;
++}
++
+ /// \brief Find a potential normalized switch variable
+ ///
+ /// This method is called if the normalized switch variable is not explicitly provided.
+@@ -1997,6 +2058,8 @@
+ {
+   clearCopySpecific();
+   findDeterminingVarnodes(indop,0);
++  if ((hash == 0)&&setupKeilTable(fd,indop))
++    return true;
+   if (!istrivial) {		// If we haven't previously decided to use trivial model
+     Varnode *trialvn = (Varnode *)0;
+     if (hash != 0) {
+@@ -2032,10 +2095,14 @@
+   uintb addr;
+ 
+   for(uint4 i=0;i<values.size();++i) {
+-    try {
+-      addr = backup2Switch(fd,values[i],normalvn,switchvn);
+-    } catch(EvaluationError &err) {
+-      addr = JumpValues::NO_LABEL;
++    if (keiltable && values[i] == JumpValues::NO_LABEL)
++      addr = JumpValues::NO_LABEL;		// The default has no value
++    else {
++      try {
++	addr = backup2Switch(fd,values[i],normalvn,switchvn);
++      } catch(EvaluationError &err) {
++	addr = JumpValues::NO_LABEL;
++      }
+     }
+     label.push_back(addr);
+     if (label.size() >= addresstable.size()) break; // This should never happen
+@@ -2047,6 +2114,15 @@
+   }
+ }
+ 
++bool JumpBasicOverride::foldInGuards(Funcdata *fd,JumpTable *jump)
++
++{
++  if (!keiltable) return false;
++  int4 origVal = jump->getDefaultBlock();
++  jump->setLastAsDefault();
++  return (origVal != jump->getDefaultBlock());
++}
++
+ JumpModel *JumpBasicOverride::clone(JumpTable *jt) const
+ 
+ {
+@@ -2070,6 +2146,7 @@
+   values.clear();
+   addrtable.clear();
+   istrivial = false;
++  keiltable = false;
+ }
+ 
+ void JumpBasicOverride::encode(Encoder &encoder) const
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
+@@ -467,6 +467,8 @@
+   Address normaddress;		///< Dynamic info for recovering normalized switch variable
+   uint8 hash;			///< if (hash==0) there is no normalized switch (use trivial model)
+   bool istrivial;		///< \b true if we use a trivial value model
++  bool keiltable;		///< \b true if the values are read from a Keil C51 case table; its last row is the default
++  bool setupKeilTable(Funcdata *fd,PcodeOp *indop);
+   int4 findStartOp(Varnode *vn);
+   int4 trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance);
+   void setupTrivial(void);
+@@ -485,7 +487,7 @@
+   // findUnnormalized inherited from JumpBasic
+   virtual void buildLabels(Funcdata *fd,vector<Address> &addresstable,vector<uintb> &label,const JumpModel *orig) const;
+   // foldInNormalization inherited from JumpBasic
+-  virtual bool foldInGuards(Funcdata *fd,JumpTable *jump) { return false; }
++  virtual bool foldInGuards(Funcdata *fd,JumpTable *jump);
+   virtual bool sanityCheck(Funcdata *fd,PcodeOp *indop,vector<Address> &addresstable,
+ 			   vector<LoadTable> &loadpoints,vector<int4> *loadcounts) { return true; }
+   virtual JumpModel *clone(JumpTable *jt) const;

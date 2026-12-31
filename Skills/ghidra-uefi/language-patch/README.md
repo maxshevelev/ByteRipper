@@ -753,3 +753,33 @@ The rule applies when all of these hold:
 - The marker names it after `flat-bitfields-1`.
 - ItEcNmE681: ChgUcsiControlWrite and ChgUcsiPortPlugPresent. ItEcNmD562,
   ItEcNmD711, PeiVariable, BdsDxe, AmdPspSmmV2, PeiCore and AmdSocFp6CznPei: none.
+
+# The decompiler patch: the cases of a Keil C51 switch (keil-cases-1)
+
+`keil-cases-1.patch` is applied after `joined-reads-1`. It changes
+`JumpBasicOverride` in `jumptable.cc`.
+
+Keil C51 compiles a sparse `switch` to `LCALL ?C?CCASE` (or `?C?ICASE`)
+followed by a table of targets and values. The 8051 pass gives Ghidra the
+targets as a jump-table override, which has no place for the values, so every
+case printed the decompiler's mark for a missing label.
+
+| before | after |
+|---|---|
+| `case 0xbad1abe1bad1abe1:` at every case | `case 0x20:`, `case 0x30:`, …, `default:` |
+
+The decompiler now reads the table itself, from the bytes after the call:
+
+- a row is a big-endian target and a value of one byte (`?C?CCASE`) or two
+  (`?C?ICASE`); a row that starts with two zero bytes ends the table and holds
+  the default target;
+- the table is taken only when its targets are exactly the override's. Any
+  other override reads as before;
+- several values of one target print as several `case` lines, and the last row
+  is the `default`.
+
+## What depends on it
+
+- The marker names it after `joined-reads-1`.
+- Every function of an 8051 module with such a switch. No other processor: the
+  byte at the switch has to be an `LCALL` with such a table behind it.
