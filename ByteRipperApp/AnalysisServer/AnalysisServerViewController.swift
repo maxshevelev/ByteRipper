@@ -289,7 +289,6 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     var storeHasAnswered: Bool { isConnected && !location.isCopyingList || location.state == .local }
 
     private func locationChanged() {
-        let wasShowingTree = !split.isHidden
         // Another server's boards are not this one's, nor are their ids.
         if let url = location.server?.url, url != rootsServer {
             if rootsServer != nil {
@@ -303,7 +302,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         if isConnected { retryPause = 2 }
         showState()
         // Not one under way: the end of the list's copying is told of too.
-        if isConnected, loading == nil, !wasShowingTree || roots.isEmpty { loadCatalogue() }
+        if isConnected, loading == nil, !catalogueShown { loadCatalogue() }
         if isConnected, storeHasAnswered { openWaitingPanels() }
     }
 
@@ -331,7 +330,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         case .connecting:
             mark(nil)
             stateLabel.stringValue = L("Connecting to the analysis server…")
-            showMessage(L("Connecting to the analysis server…"))
+            keepTree(or: L("Connecting to the analysis server…"))
         case .connected:
             mark(location.isServerDoubtful ? "exclamationmark.circle.fill" : "checkmark.circle.fill",
                  location.isServerDoubtful ? SemanticColors.caution : SemanticColors.good)
@@ -347,9 +346,19 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             if messageLabel.isHidden == false, !roots.isEmpty { showTree() }
         case .refused(let reason), .unreachable(let reason):
             mark("xmark.circle.fill", SemanticColors.bad)
-            stateLabel.stringValue = L("The analysis server is not available. %1$@", reason)
-            showMessage(L("The analysis server is not available. %1$@", reason))
+            let text = L("The analysis server is not available. %1$@", reason)
+            stateLabel.stringValue = text
+            if case .refused = location.state { showMessage(text) } else { keepTree(or: text) }
         }
+    }
+
+    /// The server is away, maybe for seconds: the tree on screen stays, with
+    /// its branches and its choice, and the state line says what is wrong. The
+    /// catalogue is read again in place once connected. With no tree, `text`.
+    private func keepTree(or text: String) {
+        guard !split.isHidden, !roots.isEmpty else { return showMessage(text) }
+        loading?.cancel()
+        loading = nil
     }
 
     private func showMessage(_ text: String) {
@@ -488,7 +497,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 // scroll, while the read is tried again: a blip of the
                 // network does not take the person's place away. Only a
                 // read with nothing to show puts up the reason.
-                if !self.catalogueShown {
+                // So does one kept while the server was away, unless the
+                // server now refuses this token, or keeps no catalogue.
+                let isRefused = (error as? GhidraHostError).map {
+                    [401, 403].contains($0.status) || $0.status == 404 && $0.code == nil
+                } ?? false
+                if !self.catalogueShown, self.split.isHidden || self.roots.isEmpty || isRefused {
                     self.roots = []
                     self.outline.reloadData()
                     self.showMessage(Self.failure(error))
@@ -589,10 +603,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     /// A firmware's or "Unknown"'s modules, read the first time it is opened.
     private func loadModules(of node: CatalogTreeNode) {
-        guard node.children == nil, !node.isLoading, let client else { return }
-        node.isLoading = true
+        guard node.children == nil, !node.isLoading else { return }
         node.loadingChild = CatalogTreeNode(loadingText: L("Reading the modules…"))
         outline.reloadItem(node, reloadChildren: true)
+        // With the server away, they are read with the catalogue once it is back.
+        guard let client else { return }
+        node.isLoading = true
         Task { [weak self, weak node] in
             let result: Result<[CatalogClient.Module], Error>
             do {

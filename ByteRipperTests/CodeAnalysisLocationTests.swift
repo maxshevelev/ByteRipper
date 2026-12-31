@@ -895,6 +895,78 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(cloud.symbolName, "icloud")
     }
 
+    /// What a server is told to refuse, counted down.
+    private final class Refusals: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left = 0
+        func set(_ count: Int) { lock.withLock { left = count } }
+        func take() -> Bool { lock.withLock { left > 0 ? { left -= 1; return true }() : false } }
+        var isSpent: Bool { lock.withLock { left == 0 } }
+    }
+
+    /// A poll of the feed that fails while the heartbeat is heard is asked
+    /// again: the server is not called lost, and what changed still arrives.
+    func testAPollThatFailsInPassingIsNoLostServer() async throws {
+        service.heartbeatInterval = 0.1
+        server.stop()
+        let refusals = Refusals()
+        server = HTTPServer(configuration: .init(port: 0, authorizer: StaticAuthorizer(token: "secret"), screen: { request in
+            request.path.hasSuffix("/changes") && refusals.take() ? HTTPError(.unavailable, "busy") : nil
+        }), router: service.routes())
+        address = "http://127.0.0.1:\(try await server.start())"
+        refusals.set(1)
+        var states: [CodeAnalysisLocation.State] = []
+        let token = NotificationCenter.default.addObserver(forName: CodeAnalysisLocation.didChange, object: location, queue: nil) { _ in
+            MainActor.assumeIsolated { states.append(self.location.state) }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        try location.connect(server: address, token: "secret")
+        await wait("the refused poll") { refusals.isSpent }
+        // Published while no poll is under way: the repeated one brings it.
+        try served.putAnalysis(module: module("later"), recipe: recipe, artifact: artifact(3))
+        let mirror = try ContentStore(root: StoreMirror.root(of: try served.identity(), in: directory.appendingPathComponent("mirrors")), create: false)
+        await service.feed.rescan()
+        try await wait("the module in the mirror") { try mirror.analysis(module: module("later").sha256) != nil }
+        guard case .connected = location.state else { return XCTFail("\(location.state)") }
+        XCTAssertFalse(states.contains { if case .unreachable = $0 { return true } else { return false } }, "\(states)")
+    }
+
+    /// While the server is away for a moment, the tab keeps its tree with what
+    /// is open and chosen, and the state line says what is wrong; once it is
+    /// back, the catalogue is read again in place. A refused token takes the
+    /// tree away.
+    func testTheTreeStaysWhileTheServerIsAway() async throws {
+        let tab = AnalysisServerViewController(location: location)
+        tab.clientForTesting = CatalogClient(call: { _ in
+            Data(#"{"catalogue_version":\#(CatalogBook.currentSchema),"next":null,"unknown":{"complete":0,"mechanical":0,"partial":0},"boards":[{"id":"b","board":"NM-D711","title":"NM-D711","model":null,"devices":[],"firmware":[{"id":"fw9","profile":"uefi","version":"H1CN56WW","chip":null,"devices":[],"counts":{"complete":0,"mechanical":0,"partial":1}}]}]}"#.utf8)
+        })
+        let window = makeTestWindow(width: 900, height: 500)
+        window.contentViewController = tab
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try location.connect(server: address, token: "secret")
+        await wait("the tree") { tab.outline.numberOfRows > 0 && !tab.outline.isHiddenOrHasHiddenAncestor }
+        tab.outline.expandItem(tab.roots.first)
+        tab.outline.selectRowIndexes([1], byExtendingSelection: false)
+        XCTAssertEqual(tab.outline.numberOfRows, 2)
+
+        location.networkChanged(satisfied: false)
+        guard case .unreachable = location.state else { return XCTFail("\(location.state)") }
+        XCTAssertFalse(tab.outline.isHiddenOrHasHiddenAncestor, "the tree stays")
+        XCTAssertEqual(tab.outline.numberOfRows, 2)
+        XCTAssertEqual(tab.outline.selectedRow, 1)
+        let before = tab.roots.first
+        location.networkChanged(satisfied: true)
+        await wait("the catalogue read again") { tab.roots.first !== before }
+        XCTAssertFalse(tab.outline.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(tab.outline.numberOfRows, 2, "the branch is still open")
+        XCTAssertEqual(tab.outline.selectedRow, 1)
+
+        try location.connect(server: address, token: "wrong")
+        await wait("the refusal") { if case .refused = location.state { return true } else { return false } }
+        XCTAssertTrue(tab.outline.isHiddenOrHasHiddenAncestor, "a refused token shows no tree")
+    }
+
     /// The cloud is a button: a press opens the Analysis Server tab.
     func testTheCloudOpensTheAnalysisServerTab() throws {
         NSToolbar.analysisLocation = location

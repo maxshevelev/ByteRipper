@@ -236,7 +236,9 @@ final class CodeAnalysisLocation {
         }
     }
     private var heartbeatWatch = HeartbeatWatch()
-    private var listening: Task<Void, Never>?
+    /// Which heartbeat streams are open, and the task on each, by its number.
+    private var heartbeats = HeartbeatStreams()
+    private var listening: [Int: Task<Void, Never>] = [:]
     private var heartbeatTimer: Timer?
     private var pathMonitor: NWPathMonitor?
     private var hasNetwork = true
@@ -298,9 +300,12 @@ final class CodeAnalysisLocation {
     private func watchTheConnection(_ remote: RemoteStore) {
         heartbeatWatch = HeartbeatWatch()
         hasNetwork = true
-        listening = Task { [weak self] in await self?.listen(to: remote) }
+        openHeartbeat(to: remote)
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkHeartbeat(at: Date()) }
+            MainActor.assumeIsolated {
+                self?.tendHeartbeats(to: remote)
+                self?.checkHeartbeat(at: Date())
+            }
         }
         // The Mac's own side: known at once, where a heartbeat takes seconds.
         // A tunnel keeps its path satisfied when what is behind it goes, so
@@ -315,8 +320,10 @@ final class CodeAnalysisLocation {
     }
 
     private func stopWatchingTheConnection() {
-        listening?.cancel()
-        listening = nil
+        listening.values.forEach { $0.cancel() }
+        listening = [:]
+        // Numbers go on: a beat still on its way is no later stream's.
+        heartbeats.closeAll()
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
         pathMonitor?.cancel()
@@ -324,29 +331,60 @@ final class CodeAnalysisLocation {
         isServerDoubtful = false
     }
 
-    /// Stays on the heartbeat, connecting again whenever it ends. A server from
-    /// before the heartbeat answers 404 and is asked again only now and then: it
-    /// may be updated. So is one that refuses the token; a busy one sooner.
-    private func listen(to remote: RemoteStore) async {
-        while !Task.isCancelled {
+    /// Listens on a stream of heartbeats, and on another in its place whenever
+    /// none is left. A server from before the heartbeat answers 404 and is
+    /// asked again only now and then: it may be updated. So is one that refuses
+    /// the token; a busy one, or a relay that got no answer, sooner.
+    private func openHeartbeat(to remote: RemoteStore) {
+        listen(on: heartbeats.open(at: Date()), to: remote)
+    }
+
+    private func listen(on stream: Int, to remote: RemoteStore) {
+        listening[stream] = Task { [weak self] in
+            var pause: UInt64 = 2
             do {
-                try await remote.listenToHeartbeat { [weak self] in
-                    await self?.heartbeatHeard()
+                try await remote.listenToHeartbeat { await self?.heartbeatHeard(on: stream) }
+            } catch let failure as RemoteStore.Failure {
+                if case .refused(let status, _, _) = failure {
+                    pause = failure.isPassing ? 5 : 60
+                    if status == 404, !Task.isCancelled { self?.serverSendsNoHeartbeat() }
                 }
-            } catch RemoteStore.Failure.refused(status: 404, _, _) {
-                heartbeatWatch.serverHasNoHeartbeat()
-                checkHeartbeat(at: Date())
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                continue
-            } catch RemoteStore.Failure.refused(let status, _, _) {
-                try? await Task.sleep(nanoseconds: (status == 429 || status == 503 ? 5 : 60) * 1_000_000_000)
-                continue
             } catch {}
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.heartbeats.ended(stream, at: Date()) else {
+                self.listening[stream] = nil
+                return
+            }
+            try? await Task.sleep(nanoseconds: pause * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self.listening[stream] = nil
+            self.openHeartbeat(to: remote)
         }
     }
 
-    private func heartbeatHeard() {
+    private func cancelHeartbeat(_ stream: Int?) {
+        guard let stream else { return }
+        listening.removeValue(forKey: stream)?.cancel()
+    }
+
+    /// Each second: a second stream beside one gone quiet, or one in vain let go.
+    private func tendHeartbeats(to remote: RemoteStore) {
+        let step = heartbeats.tick(at: Date())
+        cancelHeartbeat(step.cancel)
+        if let stream = step.open { listen(on: stream, to: remote) }
+    }
+
+    private func serverSendsNoHeartbeat() {
+        heartbeatWatch.serverHasNoHeartbeat()
+        checkHeartbeat(at: Date())
+    }
+
+    private func heartbeatHeard(on stream: Int) {
+        // One of a connection given up is no word of this one.
+        guard listening[stream] != nil else { return }
+        let beat = heartbeats.beat(on: stream, at: Date())
+        cancelHeartbeat(beat.cancel)
+        guard beat.counts else { return }
         heartbeatWatch.beat(at: Date())
         isServerDoubtful = false
     }
@@ -441,8 +479,19 @@ final class CodeAnalysisLocation {
                 NotificationCenter.default.post(name: Self.translationsMayHaveChanged, object: self)
                 try? await mirror.collectGarbage()
                 pause = 2
+                var failed = 0
                 while !Task.isCancelled {
-                    try await mirror.follow(wait: 25)
+                    do {
+                        try await mirror.follow(wait: 25)
+                        failed = 0
+                    } catch let failure as RemoteStore.Failure where failure.isPassing && failed < 3 {
+                        // One poll cut short is no server lost while its
+                        // heartbeat is heard: the same question again.
+                        guard heartbeats.isHeard(at: Date()), await mirror.servedStoreID == storeID else { throw failure }
+                        failed += 1
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        continue
+                    }
                     if await mirror.translationsMayHaveChanged {
                         NotificationCenter.default.post(name: Self.translationsMayHaveChanged, object: self)
                     }
@@ -470,6 +519,7 @@ final class CodeAnalysisLocation {
     private func answered(_ storeID: String) {
         guard !Task.isCancelled else { return }
         heartbeatWatch.connected(at: Date())
+        heartbeats.connected()
         isCopyingList = true
         state = .connected(store: storeID)
     }

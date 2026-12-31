@@ -114,7 +114,7 @@ carries `Authorization: Bearer <token>`.
 | `POST import` | a bundle as the body → the import report |
 | `POST export` | `{keys}` → a bundle |
 | `GET verify` | the report, read-only |
-| `GET heartbeat` | a stream the server pushes, `data: {"beat":<n>}` every 5 s: what a client watches to see the connection |
+| `GET heartbeat` | a stream the server pushes, `data: {"beat":<n>}` every 5 s: what a client watches to see the connection. When a beat is late, it opens a second stream beside the first and lets the first go once the second is heard (`HeartbeatStreams`) |
 | `GET changes?since=<seq>&wait=<s>` | long poll: `{store, seq, modules: […]}` — the modules whose manifests or histories changed since `seq`; `library`, `guids`, `registers` when those registries changed, and `catalogue: true` when the catalogue's book (`catalog/book.json`) changed, `translations: true` when what readers get of the translations did |
 
 - **Garbage collection is not served.** It runs on the server's own

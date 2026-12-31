@@ -44,6 +44,16 @@ public struct RemoteStore: Sendable {
             case .unexpected(let reason): return "the analysis server answered unexpectedly: \(reason)"
             }
         }
+
+        /// It may pass by itself: no answer, a busy server, or a relay in
+        /// front of it that got none.
+        public var isPassing: Bool {
+            switch self {
+            case .unreachable: return true
+            case .refused(let status, _, _): return [429, 502, 503, 504].contains(status)
+            case .unexpected: return false
+            }
+        }
     }
 
     /// - Parameter base: the server, `http://host:port`; the store's prefix is
