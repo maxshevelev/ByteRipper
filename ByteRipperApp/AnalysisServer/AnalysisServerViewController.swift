@@ -205,11 +205,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         split.translatesAutoresizingMaskIntoConstraints = false
 
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stateLine)
-        // What the dock lies over: the tree and the card, or the message in
-        // their place. The state line stays above it, as a dump's header does.
+        // What the dock lies over: the header, and the tree and the card or
+        // the message in their place — as in a dump's window, where a panel
+        // and its shade cover the panes' headers too.
         let content = NSView()
         content.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stateLine)
         content.addSubview(split)
         content.addSubview(messageLabel)
         let area = NSView()
@@ -218,21 +219,21 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         root.addSubview(area)
         fragments.install(in: area, over: content)
         NSLayoutConstraint.activate([
-            stateLine.topAnchor.constraint(equalTo: root.topAnchor),
-            stateLine.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            stateLine.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            area.topAnchor.constraint(equalTo: stateLine.bottomAnchor),
+            stateLine.topAnchor.constraint(equalTo: content.topAnchor),
+            stateLine.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stateLine.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            area.topAnchor.constraint(equalTo: root.topAnchor),
             area.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             area.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             area.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: area.trailingAnchor),
-            split.topAnchor.constraint(equalTo: content.topAnchor),
+            split.topAnchor.constraint(equalTo: stateLine.bottomAnchor),
             split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             split.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             messageLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            messageLabel.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            messageLabel.centerYAnchor.constraint(equalTo: split.centerYAnchor),
             messageLabel.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -80)
         ])
         view = root

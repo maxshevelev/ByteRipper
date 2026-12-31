@@ -67,6 +67,20 @@ final class AnalysisServerDockTests: XCTestCase {
         XCTAssertGreaterThan(tab.fragments.strip.frame.height, 0)
     }
 
+    /// The panel and its shade lie over the tab's header too, as over a
+    /// dump's panes and their headers: the panel's top is measured from the
+    /// tab's top, not from under the header.
+    func testThePanelCoversTheHeader() throws {
+        let (tab, _) = makeTab()
+        let id = try XCTUnwrap(tab.fragments.openCode(of: opening(), animated: false))
+        tab.view.layoutSubtreeIfNeeded()
+        let panel = try XCTUnwrap(tab.fragments.panelView(id))
+        let header = tab.stateLine.convert(tab.stateLine.bounds, to: nil)
+        let host = try XCTUnwrap(panel.superview)
+        XCTAssertTrue(host.convert(host.bounds, to: nil).contains(header), "the shade covers the header")
+        XCTAssertLessThan(panel.convert(panel.bounds, to: nil).maxY, header.maxY, "it ends above the header's foot")
+    }
+
     func testTheSameModuleIsRaisedNotOpenedTwice() throws {
         let (tab, _) = makeTab()
         let first = tab.fragments.openCode(of: try opening(), animated: false)
