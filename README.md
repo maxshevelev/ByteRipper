@@ -12,7 +12,7 @@ It grew out of bench work, so the comparison stays deliberately simple: the byte
 
 ## Download
 
-[**ByteRipper 1.0**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later. Signed, notarized by Apple, and it updates itself.
+[**ByteRipper 1.0.1**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later. Signed, notarized by Apple, and it updates itself.
 
 **On Windows or Linux** — [ByteRipperWeb](https://github.com/maxshevelev/ByteRipperWeb): [an installer, a portable `.exe` and a `.zip`](https://github.com/maxshevelev/ByteRipperWeb/releases/latest) for Windows, or [open it in the browser](https://maxshevelev.github.io/ByteRipperWeb/) with nothing to install. The dumps stay on your machine.
 
