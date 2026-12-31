@@ -81,7 +81,7 @@ A universal (arm64 + x86_64) Release build, signed with the keychain's
 **Developer ID Application** identity, the hardened runtime and a secure
 timestamp, regardless of the machine's `Signing.local.xcconfig`. The team is
 read off the certificate and never written into the repository. The app is
-notarized (`notarytool`, keychain profile `successor-notary`) and stapled,
+notarized (`notarytool`, keychain profile `apps-notary`) and stapled,
 then packed as a compressed APFS image, volume `ByteRipper <version>`, holding
 `ByteRipper.app`, a link to `/Applications`, and the texts of `LICENSE` and
 `THIRD_PARTY_NOTICES.md`, which are in the app too; the image is signed, notarized

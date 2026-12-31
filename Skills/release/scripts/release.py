@@ -22,7 +22,7 @@ published from a build nobody looked at.
 
 The team is read off the certificate in the keychain, never written down
 here (`Signing.xcconfig`). Notarization uses the `notarytool` keychain
-profile `successor-notary`. `--skip-notarization` signs and checks without
+profile `apps-notary`. `--skip-notarization` signs and checks without
 submitting anything — a dry run; its image is not for publishing.
 
 Standard library only, like every script under Skills/.
@@ -49,7 +49,7 @@ ARCHS = {"arm64", "x86_64"}
 # What the app and the image carry beside the program: name there, file here.
 LICENCE_TEXTS = {"LICENSE.txt": "LICENSE", "THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.md"}
 IDENTITY = "Developer ID Application"
-NOTARY_PROFILE = "successor-notary"
+NOTARY_PROFILE = "apps-notary"
 REPOSITORY = "https://github.com/maxshevelev/ByteRipper"
 # The feed the app's updater (Sparkle) reads: the newest release's own
 # appcast.xml, uploaded after its image, so it never names an image that is
