@@ -106,7 +106,7 @@ that drifts there goes back to be cut down.
    a tool answer, never from a short form.
 2. **Brief a reviewer.** Start a fresh subagent with `Agent`, in the
    background if the program can. Its brief is all it knows, so it carries:
-   - the rules to read, each as its full address (`byteripper://kit/…/….md`)
+   - the rules to read, each as its full address (`byteripper://kit/ghidra-review/SKILL.md`)
      on the MCP server `byteripper`: `roles/reviewer.md`, the common rules
      `ghidra-review`, and the one set for the module's kind, `ghidra-uefi` or
      `ghidra-ec`. Say in the brief: read these before `ghidra_take`; if one
