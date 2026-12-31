@@ -187,6 +187,9 @@ enum PublicEntrance {
     static func client(of request: HTTPRequest) -> String? {
         guard let text = request.headers["x-forwarded-for"] else { return nil }
         var v4 = in_addr(), v6 = in6_addr()
+        // A Mac's `inet_pton` takes a zone after the address ("fe80::1%eth0"),
+        // Linux's refuses it, and so does the entrance.
+        guard !text.contains("%") else { return nil }
         return inet_pton(AF_INET, text, &v4) == 1 || inet_pton(AF_INET6, text, &v6) == 1 ? text : nil
     }
 }
