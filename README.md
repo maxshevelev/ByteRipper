@@ -12,7 +12,7 @@ It grew out of bench work, so the comparison stays deliberately simple: the byte
 
 ## Download
 
-[**ByteRipper 0.12.3**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later. Signed, notarized by Apple, and it updates itself.
+[**ByteRipper 1.0**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later. Signed, notarized by Apple, and it updates itself.
 
 **On Windows or Linux** — [ByteRipperWeb](https://github.com/maxshevelev/ByteRipperWeb): [an installer, a portable `.exe` and a `.zip`](https://github.com/maxshevelev/ByteRipperWeb/releases/latest) for Windows, or [open it in the browser](https://maxshevelev.github.io/ByteRipperWeb/) with nothing to install. The dumps stay on your machine.
 
@@ -34,9 +34,9 @@ The **FIT Table** panel lists the microcodes in the image, the processors each o
 
 ![Choosing an Intel microcode from the catalogue](Design/readme/microcode.png)
 
-### Checks the ME region
+### Checks and cleans the ME region
 
-**ME Analyzer** reads the Intel ME firmware: its version and SKU, whether the region is clean or already initialized, the Boot Guard profile, the manufacturing lock — what you need to know before an image goes to another board.
+**ME Analyzer** reads the Intel ME firmware: its version and SKU, whether the region is clean or already initialized, the Boot Guard profile, the manufacturing lock — what you need to know before an image goes to another board. For CSME 11 to 16, 18 and 19 it also returns a used region to its factory state and opens the flash descriptor.
 
 ![ME Analyzer on a CSME 15 image](Design/readme/me-analyzer.png)
 
