@@ -404,33 +404,22 @@ public struct CodeReaderState: Sendable {
         layOutNodes(searchText.lowercased())
     }
 
-    /// The module's other code ahead of the functions, in the orders by
-    /// address and by calls: a heading per kind that has nodes the search
-    /// finds, and its nodes by name while it is open. A search opens every
-    /// kind it finds in. By groups only the peripherals; the rest are the
-    /// groups' and Other's.
+    /// The peripherals ahead of the groups: the chip's, never a subsystem's,
+    /// so no group holds them. The other nodes are the groups' and Other's,
+    /// and a library's type is listed with its functions. A search opens the
+    /// heading it finds in. By address and by calls the list is the functions
+    /// alone, with or without a search.
     private mutating func layOutNodes(_ needle: String) {
-        // The call tree lists functions only: no node and no library type,
-        // with or without a search.
-        guard functionOrder != .calls else { return }
+        guard functionOrder == .groups else { return }
         var rows: [FunctionRow] = []
-        // By groups only the peripherals head the list: the chip's, never a
-        // subsystem's, so no group holds them.
-        let kinds = functionOrder == .groups ? [CodeNodes.Kind.peripheral] : CodeNodes.Kind.allCases
-        for kind in kinds {
-            let members = nodes.nodes(of: kind).filter {
-                !isSharedLibraryNode($0)
-                    && (functionOrder != .groups || nodes.nodes[$0].group == nil) && nodeMatches($0, needle)
-            }
-            guard !members.isEmpty else { continue }
-            kindCounts[kind] = members.count
-            rows.append(.nodeKind(kind))
-            guard needle.isEmpty ? !collapsedKinds.contains(kind) : true else { continue }
-            rows.append(contentsOf: members.map(FunctionRow.node))
+        let members = nodes.nodes(of: .peripheral).filter {
+            !isSharedLibraryNode($0) && nodes.nodes[$0].group == nil && nodeMatches($0, needle)
         }
-        // By address the library types follow the module's own; by groups
-        // they are with the library functions.
-        if functionOrder != .groups { rows += libraryRows(functions: [], needle: needle) }
+        if !members.isEmpty {
+            kindCounts[.peripheral] = members.count
+            rows.append(.nodeKind(.peripheral))
+            if !needle.isEmpty || !collapsedKinds.contains(.peripheral) { rows += members.map(FunctionRow.node) }
+        }
         guard !rows.isEmpty else { return }
         let shift = rows.count
         functionRows = rows + functionRows
@@ -573,7 +562,7 @@ public struct CodeReaderState: Sendable {
     /// Shared Libraries: each library the module uses, its types first, then
     /// its functions (TOOL_CONTRACTS §16.1 L4); a library with none the
     /// search finds is not shown. The other orders list the functions where
-    /// they stand in the code, and only the types here.
+    /// they stand in the code, and no type.
     private mutating func libraryRows(functions: [Int], needle: String) -> [FunctionRow] {
         let types = nodes.nodes.indices.filter { nodes.nodes[$0].library != nil && nodeMatches($0, needle) }
             .sorted { byKindAndName($0, $1, [.type, .constant]) }

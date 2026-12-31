@@ -295,11 +295,10 @@ final class CodeReaderStateTests: XCTestCase {
                        "← goes from a type or a function to its library, and from a library to Shared Libraries")
 
         state.show(.address)
-        XCTAssertEqual(Array(state.functionRows.prefix(4)), [
-            .nodeKind(.type), .group(.library), .section(.amd), .node(1)
-        ], "by address the library types follow the module's own, closed, without the functions")
-        XCTAssertTrue(state.functionRows.contains(.function(0, level: 0)), "the function stays in its place")
+        XCTAssertEqual(state.functionRows, [.function(0, level: 0), .function(1, level: 0)],
+                       "by address the functions alone, a library's in its place")
 
+        state.show(.groups)
         state.toggleSectionExpanded(.amd)
         XCTAssertFalse(state.functionRows.contains(.node(1)))
         XCTAssertTrue(state.selectNode(1), "choosing a library type opens its library")
@@ -335,7 +334,7 @@ final class CodeReaderStateTests: XCTestCase {
 
     /// TOOL_CONTRACTS §16.1 L4: a shared type with no library named is in
     /// Shared Libraries itself, above the named libraries and under none of
-    /// them, and never among the module's own types — in any order; choosing
+    /// them, and never among the module's own types; choosing
     /// it opens Shared Libraries.
     func testASharedTypeWithNoLibraryIsAboveTheLibraries() throws {
         let artifact = try throughARegistry("""
@@ -362,13 +361,7 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertEqual(state.groupCount(at: 2), 3, "Shared Libraries counts it")
 
         state.show(.address)
-        XCTAssertEqual(Array(state.functionRows.prefix(5)), [
-            .nodeKind(.type), .group(.library), .node(1), .section(.amd), .node(2)
-        ], "by address it heads Shared Libraries")
-        state.toggleKindExpanded(.type)
-        XCTAssertEqual(Array(state.functionRows.prefix(3)), [.nodeKind(.type), .node(0), .group(.library)],
-                       "and the module's types do not hold it")
-        XCTAssertEqual(state.functionRows.filter { $0 == .node(1) }.count, 1)
+        XCTAssertEqual(state.functionRows, [.function(0, level: 0), .function(1, level: 0)], "by address no type is listed")
 
         state.show(.groups)
         state.toggleGroupExpanded(.library)

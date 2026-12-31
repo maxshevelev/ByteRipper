@@ -25,22 +25,30 @@ final class CodeNodesNavigatorTests: XCTestCase {
         """#.utf8))
     }
 
-    func testTheKindsHeadTheListClosedAndOpenOnAClickOrASearch() throws {
+    /// By address the list is the functions alone, with a search too; by
+    /// groups the peripherals head it, closed, and a search opens them.
+    func testByAddressOnlyFunctionsAreListedAndByGroupsThePeripheralsHeadTheList() throws {
         let artifact = try artifact()
         var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil),
                                     nodes: CodeNodes(artifact: artifact, moduleBytes: nil))
-        XCTAssertEqual(Array(state.functionRows.prefix(3)),
-                       [.nodeKind(.type), .nodeKind(.peripheral), .nodeKind(.variable)],
-                       "the variables' groups under a heading of their own")
-        XCTAssertEqual(state.row(ofFunction: 0), 3, "the functions follow the kinds")
+        XCTAssertEqual(state.functionOrder, .address)
+        XCTAssertEqual(state.functionRows, [.function(0, level: 0)])
+        state.search("gpower")
+        XCTAssertEqual(state.functionRows, [], "a variable is not a function")
+        state.search("")
+
+        state.show(.groups)
+        XCTAssertEqual(state.functionRows, [.nodeKind(.peripheral), .node(0), .node(2), .function(0, level: 0)])
         XCTAssertEqual(state.groupCount(at: 0), 1)
         state.toggleKindExpanded(.peripheral)
-        XCTAssertEqual(state.functionRow(at: 2), .node(1))
+        XCTAssertEqual(state.functionRow(at: 1), .node(1))
         XCTAssertEqual(state.nodes.nodes[1].name, "GPIO")
         XCTAssertEqual(state.row(ofFunction: 0), 4)
         state.toggleKindExpanded(.peripheral)
+        state.search("gpio")
+        XCTAssertTrue(state.functionRows.contains(.node(1)), "a search opens the peripherals: \(state.functionRows)")
         state.search("gpower")
-        XCTAssertEqual(state.functionRows, [.nodeKind(.variable), .node(2)], "a search finds a variable in its group")
+        XCTAssertEqual(state.functionRows, [.node(2)], "a search finds a variable in its group")
         state.search("")
         state.selectNode(2)
         XCTAssertEqual(state.node, 2)
@@ -88,9 +96,6 @@ final class CodeNodesNavigatorTests: XCTestCase {
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
         view.indexNowForTests()
-        view.state.toggleKindExpanded(.type)
-        view.state.toggleKindExpanded(.variable)
-        view.functionTableForTests.reloadData()
         return view
     }
 
@@ -99,6 +104,9 @@ final class CodeNodesNavigatorTests: XCTestCase {
     /// front takes its C back.
     func testANodeKeepsItsRowAndBackAndTheCallTreeReturnToTheFunction() throws {
         let view = try pane()
+        // The order is kept for the next pane: the others' tests start by address.
+        view.setFunctionOrder(.groups)
+        defer { view.setFunctionOrder(.address) }
         let row = try XCTUnwrap(view.state.row(ofNode: 0))
         view.functionTableForTests.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         view.selectNavigatorRow(row)
@@ -109,9 +117,7 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertNil(view.state.node)
         XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"), view.cTextViewForTests.string)
 
-        // The order is kept for the next pane: the others' tests start by address.
         view.setFunctionOrder(.calls)
-        defer { view.setFunctionOrder(.address) }
         view.selectNode(0)
         let function = try XCTUnwrap(view.state.row(ofFunction: 0))
         view.selectNavigatorRow(function)
@@ -259,6 +265,8 @@ final class CodeNodesNavigatorTests: XCTestCase {
     /// a group keeps it.
     func testTheChosenNodeKeepsItsRowWhenANewMarkGoesAndWhenAGroupFolds() throws {
         let view = try pane()
+        view.setFunctionOrder(.groups)
+        defer { view.setFunctionOrder(.address) }
         view.markNodeChanges(from: CodeNodes(artifact: try artifact(comment: "old"), moduleBytes: Data(count: 0x1000)))
         view.selectNode(0)
         view.selectNode(2)
