@@ -132,6 +132,30 @@ final class PlatformTests: XCTestCase {
                                                 environment: [:], ownSession: false))
     }
 
+    /// A worker thread blocks nearly all signals, and what it blocks is
+    /// inherited: a program it starts is to end when it is told to.
+    func testAProgramStartedFromAThreadThatBlocksSignalsHearsThem() throws {
+        var term = sigset_t(), before = sigset_t()
+        sigemptyset(&term)
+        sigaddset(&term, SIGTERM)
+        pthread_sigmask(SIG_BLOCK, &term, &before)
+        defer { pthread_sigmask(SIG_SETMASK, &before, nil) }
+        let pid = try Platform.spawn(URL(fileURLWithPath: "/bin/sleep"), ["30"],
+                                     log: folder.appendingPathComponent("log"), environment: [:], ownSession: true)
+        kill(pid, SIGTERM)
+        var status: Int32 = 0, ended: pid_t = 0
+        for _ in 0..<100 where ended == 0 {
+            ended = waitpid(pid, &status, WNOHANG)
+            if ended == 0 { usleep(20_000) }
+        }
+        if ended == 0 {
+            kill(pid, SIGKILL)
+            waitpid(pid, &status, 0)
+        }
+        XCTAssertEqual(ended, pid)
+        XCTAssertEqual(status & 0x7F, SIGTERM)
+    }
+
     func testAFolderComesBackFromItsArchive() throws {
         let source = folder.appendingPathComponent("source"), archive = folder.appendingPathComponent("a.zip")
         try FileManager.default.createDirectory(at: source.appendingPathComponent("in side"),

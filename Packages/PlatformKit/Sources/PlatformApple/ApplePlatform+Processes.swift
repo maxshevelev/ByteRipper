@@ -14,9 +14,18 @@ extension ApplePlatform {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        if ownSession {
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-        }
+        // The program gets SIGPIPE back, and hears every signal: a worker
+        // thread blocks nearly all of them, what it blocks is inherited, and
+        // the program would not hear SIGTERM (as on Linux).
+        var defaults = sigset_t()
+        sigemptyset(&defaults)
+        sigaddset(&defaults, SIGPIPE)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        var blocked = sigset_t()
+        sigemptyset(&blocked)
+        posix_spawnattr_setsigmask(&attributes, &blocked)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF) | Int16(POSIX_SPAWN_SETSIGMASK)
+            | (ownSession ? Int16(POSIX_SPAWN_SETSID) : 0))
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
         let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
