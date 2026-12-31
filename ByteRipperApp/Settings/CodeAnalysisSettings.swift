@@ -366,7 +366,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         showToken()
         readinessCheckbox.state = CodeReadinessDisplay.showsReadiness ? .on : .off
         newMarksCheckbox.state = CodeRevisionSeen.tracksNewMarks ? .on : .off
-        statusLabel.stringValue = Self.statusText(of: location.state)
+        statusLabel.stringValue = Self.statusText(of: location.state, copyingList: location.isCopyingList)
         switch location.state {
         case .unreachable, .refused:
             statusLabel.textColor = SemanticColors.bad
@@ -418,14 +418,15 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     func connectForTesting() { connectButton.performClick(nil) }
 
     /// One line on where the analyses are read from now.
-    static func statusText(of state: CodeAnalysisLocation.State) -> String {
+    static func statusText(of state: CodeAnalysisLocation.State, copyingList: Bool = false) -> String {
         switch state {
         case .local:
             return L("No token: only the analyses copied to this Mac are shown.")
         case .connecting:
             return L("Connecting to the analysis server…")
         case .connected:
-            return L("Connected. Analyses are read from the server and follow it.")
+            return copyingList ? L("Connected. The list of analyses is being loaded…")
+                : L("Connected. Analyses are read from the server and follow it.")
         case .refused(let reason):
             // The reason is the whole story — no token kept, a token the
             // server does not know, a right it lacks — so it leads the line.

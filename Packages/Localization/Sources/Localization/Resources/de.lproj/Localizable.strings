@@ -1925,6 +1925,7 @@
 "Remove Token" = "Token entfernen";
 "Enter the server's token." = "Geben Sie das Token des Servers ein.";
 "Connecting to the analysis server…" = "Verbindung mit dem Analyseserver …";
+"Connected. The list of analyses is being loaded…" = "Verbunden. Die Liste der Analysen wird geladen…";
 "Connected. Analyses are read from the server and follow it." = "Verbunden. Die Analysen werden vom Server gelesen und folgen ihm.";
 "The server cannot be reached; what this Mac has read is shown. %1$@" = "Der Server ist nicht erreichbar; gezeigt wird, was dieser Mac bereits gelesen hat. %1$@";
 "The token lacks the %1$@ right." = "Dem Token fehlt das Recht %1$@.";

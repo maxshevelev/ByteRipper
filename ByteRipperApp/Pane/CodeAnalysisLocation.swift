@@ -99,7 +99,8 @@ final class CodeAnalysisLocation {
         case local
         /// Reaching the server; the mirror it last copied, if any, is read.
         case connecting
-        /// The mirror follows the server.
+        /// The server has taken the token, and the mirror follows it; while
+        /// `isCopyingList`, the mirror is still being brought up to it.
         case connected(store: String)
         /// The server answered and will not serve this Mac's token: it does
         /// not know it, or the token lacks a right. The reason names which
@@ -167,9 +168,36 @@ final class CodeAnalysisLocation {
     private(set) var state: State = .local {
         didSet {
             guard state != oldValue else { return }
+            if case .connected = state {} else { isCopyingList = false }
             NotificationCenter.default.post(name: Self.didChange, object: self)
         }
     }
+
+    /// The server is connected, and its list of analyses is being copied: what
+    /// is read from the mirror may be older than what the server has, or not
+    /// there yet. Its end is told of by `didChange`.
+    private(set) var isCopyingList = false {
+        didSet {
+            guard isCopyingList != oldValue else { return }
+            NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+    }
+
+    /// Returns when no list is being copied, or the task is cancelled.
+    func listCopied() async {
+        while isCopyingList, !Task.isCancelled { try? await Task.sleep(nanoseconds: 50_000_000) }
+    }
+
+    /// This build, for the mirror's tags: another build of the same version is
+    /// another writer. A debug build's code is in a library beside the executable.
+    static let buildMark: String = {
+        let executable = Bundle.main.executableURL?.path ?? ""
+        let files = [executable, executable + ".debug.dylib"].map { path -> String in
+            let file = try? FileManager.default.attributesOfItem(atPath: path)
+            return "\(file?[.size] ?? 0) \((file?[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0)"
+        }
+        return files.joined(separator: " ")
+    }()
 
     /// The server this Mac connects to and its token; nil without either,
     /// where the token was given for another server, and where it would travel
@@ -246,7 +274,7 @@ final class CodeAnalysisLocation {
         }
         let remote = RemoteStore(base: server.url, token: server.token, name: serverName)
         let asked = timesApplied
-        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot, agentTools: { [weak self] word in
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot, writer: Self.buildMark, agentTools: { [weak self] word in
             await self?.told(word, asked: asked, of: server)
         }, givesModules: { [weak self] word in
             await self?.told(givesModules: word, asked: asked)
@@ -404,13 +432,12 @@ final class CodeAnalysisLocation {
         var pause: UInt64 = 2
         while !Task.isCancelled {
             do {
-                let store = try await mirror.connect()
+                let store = try await mirror.connect { [weak self] storeID in await self?.answered(storeID) }
                 guard !Task.isCancelled else { return }
                 let storeID = store.root.lastPathComponent
                 AppDefaults.store.set(storeID, forKey: storeKey)
                 UEFIToolModule.codeAnalysisRoot = store.root
-                heartbeatWatch.connected(at: Date())
-                state = .connected(store: storeID)
+                isCopyingList = false
                 NotificationCenter.default.post(name: Self.translationsMayHaveChanged, object: self)
                 try? await mirror.collectGarbage()
                 pause = 2
@@ -436,6 +463,15 @@ final class CodeAnalysisLocation {
                 pause = min(pause * 2, 60)
             }
         }
+    }
+
+    /// The server has taken the token: connected, from here on, whatever the
+    /// copying of its list still takes. Called by the task that connects.
+    private func answered(_ storeID: String) {
+        guard !Task.isCancelled else { return }
+        heartbeatWatch.connected(at: Date())
+        isCopyingList = true
+        state = .connected(store: storeID)
     }
 
     /// What the tab says about a failed connection: a token the server

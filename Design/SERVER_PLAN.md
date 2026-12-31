@@ -141,7 +141,12 @@ carries `Authorization: Bearer <token>`.
   decided them — through a `ContentStore` entry that writes a decided file
   under the lock without applying the reading table. At start, and when the
   store id or sequence says so, everything; otherwise the modules the change
-  feed names.
+  feed names. The app is connected as soon as `hello` has answered, and the
+  copying goes on behind it. Each list's tag is kept in the mirror
+  (`served-tags.json`) for the next start of the same build, so an unchanged
+  list is answered 304 and not read again. A mirror damaged in part is
+  therefore trusted until that list changes; deleting its folder copies
+  everything again.
 - **Objects on demand.** `ContentStore.object(_:)` gains an optional fallback
   source: a missing object is fetched, checked against its hash and written to
   the mirror before it is returned. Reads already happen off the main actor.

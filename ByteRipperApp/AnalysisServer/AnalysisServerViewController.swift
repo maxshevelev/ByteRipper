@@ -284,8 +284,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     }
 
     /// The server, or with none set the store on this Mac, says what there is;
-    /// while it is being reached or is out of reach, nobody does.
-    var storeHasAnswered: Bool { isConnected || location.state == .local }
+    /// while it is being reached, its list is being copied or it is out of
+    /// reach, nobody does.
+    var storeHasAnswered: Bool { isConnected && !location.isCopyingList || location.state == .local }
 
     private func locationChanged() {
         let wasShowingTree = !split.isHidden
@@ -301,8 +302,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         if !isConnected { catalogueShown = false }
         if isConnected { retryPause = 2 }
         showState()
-        if isConnected, !wasShowingTree || roots.isEmpty { loadCatalogue() }
-        if isConnected { openWaitingPanels() }
+        // Not one under way: the end of the list's copying is told of too.
+        if isConnected, loading == nil, !wasShowingTree || roots.isEmpty { loadCatalogue() }
+        if isConnected, storeHasAnswered { openWaitingPanels() }
     }
 
     private func showState() {
@@ -749,6 +751,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         // modules reads only the one it stops at.
         cardReads.append(Task { [weak self] in
             try? await Task.sleep(nanoseconds: 150_000_000)
+            // A module of a list still being copied is not in the mirror yet.
+            await self?.location.listCopied()
             guard !Task.isCancelled else { return }
             async let ids: Set<String>? = { guard let client else { return nil }
                 return try? await client.firmwareIDs(ofModule: sha) }()
@@ -862,6 +866,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         openingModule = module
         showOpening()
         openingTask = Task { [weak self] in
+            await self?.location.listCopied()
+            guard !Task.isCancelled else { return }
             do {
                 let opening = try await CatalogModuleOpening.load(module, root: root)
                 guard !Task.isCancelled, let self else { return }

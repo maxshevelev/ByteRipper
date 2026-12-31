@@ -674,6 +674,91 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(quiet.modules, [])
     }
 
+    /// The server's answer is told before its list is copied; the next run of
+    /// the same build does not read an unchanged list again, another build does.
+    func testAMirrorKeepsWhatItReadForTheNextRunOfItsBuild() async throws {
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        let mirrors = directory.appendingPathComponent("mirrors")
+        let root = StoreMirror.root(of: try served.identity(), in: mirrors)
+        let manifests = root.appendingPathComponent("analyses/\(module("a").sha256.hex)")
+        func run(_ writer: String?) async throws -> Bool {
+            let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrors, writer: writer)
+            _ = try await mirror.connect()
+            return FileManager.default.fileExists(atPath: manifests.path)
+        }
+        actor Answered { var modules: Int?; func set(_ count: Int) { modules = count } }
+        let answered = Answered()
+        let first = StoreMirror(remote: remote, mirrorsRoot: mirrors, writer: "one")
+        try await first.connect { id in
+            await answered.set((try? ContentStore(root: StoreMirror.root(of: id, in: mirrors), create: false).modules().count) ?? 0)
+        }
+        let before = await answered.modules
+        XCTAssertEqual(before, 0, "told before the copying")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: manifests.path))
+
+        // Taken away behind the mirror's back: only a whole read brings it back.
+        try FileManager.default.removeItem(at: manifests)
+        let same = try await run("one")
+        XCTAssertFalse(same, "an unchanged list is not read again")
+        let other = try await run("two")
+        XCTAssertTrue(other, "another build reads it whole")
+        try FileManager.default.removeItem(at: manifests)
+        let changed = try await run("one")
+        XCTAssertTrue(changed, "and what it wrote is not the first one's")
+
+        // Changed on the server while the app was away.
+        try served.putAnalysis(module: module("b"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        _ = try await run("one")
+        XCTAssertEqual(try ContentStore(root: root, create: false).modules(), served.modules())
+        let file = root.appendingPathComponent(StoreMirror.tagsFile)
+        try Data("not JSON".utf8).write(to: file)
+        try FileManager.default.removeItem(at: manifests)
+        let damaged = try await run("one")
+        XCTAssertTrue(damaged, "a file that cannot be read says nothing")
+    }
+
+    /// Two builds on one mirror: neither's tags outlive what the other writes.
+    func testATagDoesNotOutliveAnotherBuildsWriting() async throws {
+        try served.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        let mirrors = directory.appendingPathComponent("mirrors")
+        let root = StoreMirror.root(of: try served.identity(), in: mirrors)
+        let file = root.appendingPathComponent(StoreMirror.tagsFile)
+        func manifests(_ label: String) -> URL { root.appendingPathComponent("analyses/\(module(label).sha256.hex)") }
+        func mirror(_ writer: String?) -> StoreMirror { StoreMirror(remote: remote, mirrorsRoot: mirrors, writer: writer) }
+        func isThere(_ label: String) -> Bool { FileManager.default.fileExists(atPath: manifests(label).path) }
+
+        // The other one is stopped after the server's answer, before it has copied anything.
+        for other in ["two", nil] {
+            try await mirror("one").connect()
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+            let stopped = mirror(other)
+            let task = Task { try await stopped.connect { _ in withUnsafeCurrentTask { $0?.cancel() } } }
+            _ = await task.result
+            XCTAssertFalse((try? String(contentsOf: file, encoding: .utf8))?.contains("\"one\"") ?? false, "\(other ?? "none")")
+        }
+
+        // Both alive: the first writes a change after the second took over.
+        let one = mirror("one"), two = mirror("two")
+        try await one.connect()
+        try await two.connect()
+        try served.putAnalysis(module: module("b"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        try await one.follow(wait: 0)
+        XCTAssertTrue(isThere("b"))
+        let kept = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(kept["writer"] as? String, "one")
+        XCTAssertEqual((kept["tags"] as? [String: String])?.count, 0, "not the tags it had before the other wrote")
+        // And connecting again it goes by none of them.
+        try await one.connect()
+        try await two.connect()
+        try FileManager.default.removeItem(at: manifests("a"))
+        try await one.connect()
+        XCTAssertTrue(isThere("a"))
+    }
+
     /// The mirror hands on whether modules are given: at its connection, and
     /// again from a server started anew under a feed that goes on.
     func testAMirrorTellsWhetherModulesAreGiven() async throws {

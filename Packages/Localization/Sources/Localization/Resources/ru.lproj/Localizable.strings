@@ -1925,6 +1925,7 @@
 "Remove Token" = "Удалить токен";
 "Enter the server's token." = "Введите токен сервера.";
 "Connecting to the analysis server…" = "Подключение к серверу разборов…";
+"Connected. The list of analyses is being loaded…" = "Подключено. Загружается список разборов…";
 "Connected. Analyses are read from the server and follow it." = "Подключено. Разборы читаются с сервера и обновляются вместе с ним.";
 "The server cannot be reached; what this Mac has read is shown. %1$@" = "Сервер недоступен; показано то, что этот Mac уже прочитал. %1$@";
 "The token lacks the %1$@ right." = "В токене нет права %1$@.";

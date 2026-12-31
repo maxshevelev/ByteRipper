@@ -129,7 +129,7 @@ func wireCodeRevisions(_ codePane: CodePaneView,
         .sink { [weak codePane] note in
             MainActor.assumeIsolated {
                 guard let codePane, let location = note.object as? CodeAnalysisLocation,
-                      case .connected = location.state else { return }
+                      case .connected = location.state, !location.isCopyingList else { return }
                 codePane.readIndexAgain(from: .store(CodeAnalysisStore.root, module: manifest.module.sha256,
                                                      moduleBytes: codePane.moduleBytes))
             }

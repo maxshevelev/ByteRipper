@@ -248,7 +248,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         defer { NotificationCenter.default.removeObserver(observer) }
 
         try location.connect(server: address, token: "secret")
-        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try location.state == .connected(store: try served.identity()) && !location.isCopyingList }
         let mirrorRoot = StoreMirror.root(of: try served.identity(), in: directory.appendingPathComponent("mirrors"))
         XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, mirrorRoot)
         XCTAssertGreaterThan(rootChanges, 0)
@@ -312,7 +312,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         let elsewhere = "http://127.0.0.1:\(try await other.start())"
         defer { other.stop() }
         try location.connect(server: address, token: "secret")
-        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try location.state == .connected(store: try served.identity()) && !location.isCopyingList }
 
         let tab = CodeAnalysisSettingsViewController()
         tab.location = location
@@ -327,7 +327,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(try location.readToken(), "secret", "what was typed for the other server is not kept for this one")
         tab.typeAddressForTesting(address)
         tab.connectForTesting()
-        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try location.state == .connected(store: try served.identity()) && !location.isCopyingList }
 
         XCTAssertThrowsError(try location.connect(server: elsewhere, token: ""))
         XCTAssertEqual(location.serverAddress, address, "a refusal changes nothing")
@@ -364,18 +364,37 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(reason.contains("https://"), reason)
     }
 
+    /// Connected as soon as the server has taken the token; its list is copied
+    /// behind that, and the tab says so.
+    func testTheConnectionDoesNotWaitForTheList() async throws {
+        var told: [String] = []
+        let watch = NotificationCenter.default.addObserver(forName: CodeAnalysisLocation.didChange, object: location, queue: nil) { [location] _ in
+            MainActor.assumeIsolated {
+                guard let location, case .connected = location.state else { return }
+                told.append(CodeAnalysisSettingsViewController.statusText(of: location.state, copyingList: location.isCopyingList))
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        try location.connect(server: address, token: "secret")
+        await wait("the list") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
+        XCTAssertEqual(told, [L("Connected. The list of analyses is being loaded…"),
+                              L("Connected. Analyses are read from the server and follow it.")])
+        try location.removeToken()
+        XCTAssertFalse(location.isCopyingList)
+    }
+
     /// The server's word alone decides whether a module's code is offered, and
     /// it goes with the connection it came on.
     func testWhetherModulesAreGivenIsTheServersWord() async throws {
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         XCTAssertTrue(location.givesModules)
 
         let entrance = HTTPServer(configuration: .init(port: 0, token: "secret"), router: service.routes(outside: true))
         let port = try await entrance.start()
         defer { entrance.stop() }
         try location.connect(server: "http://127.0.0.1:\(port)", token: "secret")
-        await wait("the entrance") { if case .connected = location.state { return true } else { return false } }
+        await wait("the entrance") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         XCTAssertFalse(location.givesModules)
         let tab = AnalysisServerViewController(location: location)
         tab.loadViewIfNeeded()
@@ -411,7 +430,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(updated.choice, .own)
         XCTAssertEqual(updated.server?.url.absoluteString, address)
         updated.apply()
-        try await wait("the connection") { updated.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try updated.state == .connected(store: try served.identity()) && !updated.isCopyingList }
         let tab = CodeAnalysisSettingsViewController()
         tab.location = updated
         tab.loadViewIfNeeded()
@@ -437,7 +456,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         tab.typeTokenForTesting("secret")
         XCTAssertTrue(tab.canConnect)
         tab.connectForTesting()
-        try await wait("the connection") { new.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try new.state == .connected(store: try served.identity()) && !new.isCopyingList }
         XCTAssertFalse(new.serverName.contains("127.0.0.1"))
         XCTAssertTrue(tab.showsKeptToken)
         XCTAssertFalse(tab.showsGetToken || tab.canConnect)
@@ -470,7 +489,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         tab.chooseForTesting(.own)
         XCTAssertEqual(both.server?.url.absoluteString, address)
         XCTAssertEqual(both.server?.token, "secret")
-        try await wait("the connection") { both.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try both.state == .connected(store: try served.identity()) && !both.isCopyingList }
         tab.chooseForTesting(.byteRipper)
         XCTAssertEqual(both.server?.token, "the built-in's")
         try both.removeToken()
@@ -496,7 +515,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// answered.
     func testTheOtherServersCopyIsNotShown() async throws {
         try location.connect(server: address, token: "secret")
-        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try location.state == .connected(store: try served.identity()) && !location.isCopyingList }
         let both = try withByteRipperServer("http://127.0.0.1:1")
         defer { try? both.removeToken() }
         both.choose(.byteRipper)
@@ -529,7 +548,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         try location.connect(server: address, token: "secret")
         try FileManager.default.removeItem(at: KeptServerToken(file: location.tokenFile).addressFile)
         location.apply()
-        try await wait("the connection") { location.state == .connected(store: try served.identity()) }
+        try await wait("the connection") { try location.state == .connected(store: try served.identity()) && !location.isCopyingList }
         XCTAssertTrue(location.hasToken(for: address))
     }
 
@@ -554,7 +573,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(location.state, .local)
 
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         try location.connect(server: address, token: "")
         XCTAssertEqual(location.server?.token, "secret", "the kept token is used")
     }
@@ -639,7 +658,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// kit is refused to, and the analyses on this Mac, show none.
     func testTheReviewAgentsShowWhenTheServerGivesTheirRoles() async throws {
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
                                     "ghidra-review/SKILL.md": "# Rules"])
         let manifest = try JSONEncoder().encode(kit.manifest)
@@ -699,7 +718,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         AppDefaults.store.removeObject(forKey: key)
         defer { AppDefaults.store.removeObject(forKey: key) }
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
                                     "ghidra-review/SKILL.md": "# Rules"])
         let manifest = try JSONEncoder().encode(kit.manifest)
@@ -770,7 +789,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         try location.connect(server: address, token: "secret")
         XCTAssertTrue(cloud.isPulsing, "connecting")
         XCTAssertEqual(cloud.symbolName, "icloud")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         XCTAssertFalse(cloud.isHidden)
         XCTAssertEqual(cloud.symbolName, "icloud")
         XCTAssertNotNil(cloud.image)
@@ -853,7 +872,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         address = "http://127.0.0.1:\(try await server.start())"
         let cloud = CodeServerIndicator(location: location)
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         // A beat has been heard: nothing says so but what silence then means.
         await wait("the doubt") {
             location.checkHeartbeat(at: Date().addingTimeInterval(HeartbeatWatch.doubtfulAfter + 1))
@@ -872,7 +891,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         location.checkHeartbeat(at: Date().addingTimeInterval(HeartbeatWatch.lostAfter + 1))
         XCTAssertEqual(cloud.symbolName, "xmark.icloud.fill", "the server is up, and the heartbeat says otherwise")
         XCTAssertEqual(location.state, .unreachable(reason: L("The server's heartbeat has stopped.")))
-        await wait("connecting again") { if case .connected = location.state { return true } else { return false } }
+        await wait("connecting again") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         XCTAssertEqual(cloud.symbolName, "icloud")
     }
 
@@ -895,12 +914,12 @@ final class CodeAnalysisLocationTests: XCTestCase {
     func testTheMacsNetworkGoingIsALostConnection() async throws {
         let cloud = CodeServerIndicator(location: location)
         try location.connect(server: address, token: "secret")
-        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        await wait("the connection") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         location.networkChanged(satisfied: false)
         XCTAssertEqual(cloud.symbolName, "xmark.icloud.fill")
         XCTAssertEqual(cloud.contentTintColor, SemanticColors.bad)
         location.networkChanged(satisfied: true)
-        await wait("connecting again") { if case .connected = location.state { return true } else { return false } }
+        await wait("connecting again") { if case .connected = location.state { return !location.isCopyingList } else { return false } }
         XCTAssertEqual(cloud.symbolName, "icloud")
     }
 

@@ -21,10 +21,67 @@ public actor StoreMirror {
     private var epoch: String?
     private var seq = 0
     /// The tags of the lists the mirror holds as the server gave them, so that
-    /// connecting again reads only what is new. For this run: another build may
-    /// keep more of a list than the one that wrote the mirror. Two builds that
-    /// run on one mirror at a time are not provided for.
+    /// connecting again reads only what is new. Kept in the mirror for the next
+    /// run of the same `writer`: another build may keep more of a list than the
+    /// one that wrote the mirror, and reads it whole. They count only while the
+    /// file there is this writer's: two builds may run on one mirror, and what
+    /// the other wrote is not what these name.
     private var tags: [String: String] = [:]
+    private let writer: String?
+
+    private struct KeptTags: Codable {
+        var writer: String
+        var tags: [String: String]
+    }
+
+    static let tagsFile = "served-tags.json"
+
+    private func tagsURL(_ root: URL) -> URL { root.appendingPathComponent(Self.tagsFile, isDirectory: false) }
+
+    /// The tags this writer left in the mirror; nil where the file is not its own.
+    private func keptTags(in root: URL) -> [String: String]? {
+        guard let writer, let data = try? Data(contentsOf: tagsURL(root)),
+              let kept = try? JSONDecoder().decode(KeptTags.self, from: data), kept.writer == writer else { return nil }
+        return kept.tags
+    }
+
+    /// The tags to go on with in a mirror just opened. A file that is not this
+    /// writer's goes before anything is written beside it.
+    private func takeTags(in root: URL) throws -> [String: String] {
+        if let kept = keptTags(in: root) { return kept }
+        try removeTags(in: root)
+        return [:]
+    }
+
+    private func removeTags(in root: URL) throws {
+        let url = tagsURL(root)
+        do { try FileManager.default.removeItem(at: url) } catch {
+            if FileManager.default.fileExists(atPath: url.path) { throw error }
+        }
+    }
+
+    /// Drops the tags in memory once another writer has taken the mirror over.
+    private func dropTagsNotOurs() -> Bool {
+        guard writer != nil, let mirror, keptTags(in: mirror.root) == nil else { return false }
+        tags = [:]
+        return true
+    }
+
+    /// A list's tag, kept at once: none before the list is written and its own
+    /// after, so that a copy cut short is read again.
+    private func setTag(_ tag: String?, of list: String) throws {
+        let lost = dropTagsNotOurs()
+        guard lost || tags[list] != tag else { return }
+        tags[list] = tag
+        guard let writer, let mirror else { return }
+        do {
+            try JSONEncoder().encode(KeptTags(writer: writer, tags: tags)).write(to: tagsURL(mirror.root), options: .atomic)
+        } catch {
+            // An older word left there would pass for this one's.
+            try removeTags(in: mirror.root)
+        }
+    }
+
     /// Told the server's word on what an agent may be given
     /// (`ServedStoreProtocol.AgentTools`) as each answer brings it, before
     /// anything is copied; nil from a server that predates it.
@@ -37,11 +94,14 @@ public actor StoreMirror {
 
     /// - Parameter mirrorsRoot: the folder holding one mirror per served
     ///   store; `CodeAnalysisPaths.mirrorsRoot` for the app.
-    public init(remote: RemoteStore, mirrorsRoot: URL,
+    /// - Parameter writer: names the build that writes the mirror; nil keeps no
+    ///   tags for the next run.
+    public init(remote: RemoteStore, mirrorsRoot: URL, writer: String? = nil,
                 agentTools: @escaping @Sendable (String?) async -> Void = { _ in },
                 givesModules: @escaping @Sendable (Bool?) async -> Void = { _ in }) {
         self.givesModules = givesModules
         self.agentTools = agentTools
+        self.writer = writer
         self.remote = remote
         self.mirrorsRoot = mirrorsRoot
     }
@@ -51,9 +111,10 @@ public actor StoreMirror {
     }
 
     /// The mirror, made current: read the server's hello, open the mirror
-    /// directory for its store and copy every module.
+    /// directory for its store and copy every module. `answered` is told the
+    /// store's id once the server has taken the token, before the copying.
     @discardableResult
-    public func connect() async throws -> ContentStore {
+    public func connect(answered: @Sendable (String) async -> Void = { _ in }) async throws -> ContentStore {
         let hello = try await remote.hello()
         await agentTools(hello.agentTools)
         await givesModules(hello.givesModules)
@@ -61,6 +122,7 @@ public actor StoreMirror {
         // and must go on asking that other.
         try Task.checkCancellation()
         let store = try open(hello.store)
+        await answered(hello.store)
         try await syncAll(into: store)
         epoch = hello.epoch
         seq = hello.seq
@@ -114,7 +176,7 @@ public actor StoreMirror {
             return []
         }
         catalogueMayHaveChanged = changes.catalogue == true || !changes.modules.isEmpty
-        if !changes.modules.isEmpty { tags["analyses"] = nil }
+        if !changes.modules.isEmpty { try setTag(nil, of: "analyses") }
         for module in changes.modules {
             try store.mirror(try await remote.module(module))
         }
@@ -136,7 +198,7 @@ public actor StoreMirror {
     /// it was.
     public func refresh(_ modules: [SHA256Digest]) async throws {
         guard let store = mirror else { return }
-        tags["analyses"] = nil
+        try setTag(nil, of: "analyses")
         for module in Set(modules) {
             try store.mirror(try await remote.module(module))
         }
@@ -196,11 +258,12 @@ public actor StoreMirror {
             return mirror
         }
         let store = try ContentStore(root: try register(storeID: id))
+        let kept = try takeTags(in: store.root)
         mirror = store
         storeID = id
         epoch = nil
         seq = 0
-        tags = [:]
+        tags = kept
         return store
     }
 
@@ -208,13 +271,16 @@ public actor StoreMirror {
     /// tag is kept once all of it is copied.
     private func copy<T: Decodable & Sendable>(_ list: String, _ write: (T) throws -> Void) async throws {
         let asked = storeID
+        _ = dropTagsNotOurs()
         let (value, tag): (T?, String?) = try await remote.list(list, unless: tags[list])
         // Another store was opened meanwhile: the answer is not of this one.
         guard storeID == asked else { throw CancellationError() }
         guard let value else { return }
-        tags[list] = nil
+        try setTag(nil, of: list)
         try write(value)
-        tags[list] = tag
+        // Another build wrote meanwhile: the list is read once more next time.
+        if dropTagsNotOurs() { return }
+        try setTag(tag, of: list)
     }
 
     private func copyLibrary(into store: ContentStore) async throws {
@@ -255,7 +321,7 @@ public actor StoreMirror {
             try await copyTranslations(into: store)
         } catch RemoteStore.Failure.refused(status: 404, _, _) {
             // The same list from a newer build later is one to read again.
-            tags["translations"] = nil
+            try setTag(nil, of: "translations")
             try store.mirrorTranslations(.init(modules: []))
         }
         // Nor one before the register registry.
