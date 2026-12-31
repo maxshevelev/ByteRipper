@@ -1234,7 +1234,7 @@ public class ExportCode extends GhidraScript {
     }
 
     /**
-     * The comments the program held before anyone reviewed it, as `offset/kind/text`:
+     * The comments the program held before anyone reviewed it, as `address/kind/text`, the address linear:
      * what Function ID's plate and any other analyzer left. The owner sets them
      * from its baseline. They are not a review's text, whatever a review would
      * make of them.
@@ -1243,7 +1243,7 @@ public class ExportCode extends GhidraScript {
 
     /** Whether this comment is one the program held before any review. */
     static boolean writtenByAnalysis(Address at, String kind, String text) {
-        return analysisComments.contains(at.getOffset() + "/" + kind + "/" + text);
+        return analysisComments.contains(linear(at) + "/" + kind + "/" + text);
     }
 
     /** The function's plate, unless analysis wrote it: nil when no review has. */

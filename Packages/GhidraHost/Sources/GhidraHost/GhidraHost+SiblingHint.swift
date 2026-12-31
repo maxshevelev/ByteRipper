@@ -75,7 +75,9 @@ extension GhidraHost {
         for key in ["level", "score", "found_by"] { if let value = pair[key] { sibling[key] = value } }
         if let revision = try await writer.reviewHistory(module: source)?.revisions.last {
             answer["source_revision"] = revision.rev
-            let review = (try? JSONSerialization.jsonObject(with: try await writer.readObject(revision.review))) as? [String: Any]
+            var review = (try? JSONSerialization.jsonObject(with: try await writer.readObject(revision.review))) as? [String: Any]
+            // Its name comes from the code where the document's places are not right.
+            if let document = review, let state = try? project(source).state() { review = Self.trusted(document, state) }
             let functions = review?["functions"] as? [String: Any] ?? [:]
             let reviewed = functions.first { SiblingTransfer.address($0.key) == sourceEntry }?.value as? [String: Any]
             if let name = reviewed?["name"] { sibling["name"] = name }

@@ -24,7 +24,21 @@ extension GhidraHost {
         let imageSize: Int
     }
 
+    /// Whether a review document gives each place its own address. One of an
+    /// 8051 module an earlier build published has the offset in the bank, so
+    /// two functions share a key (`Harvest.ADDRESSES`, issue b428438a).
+    static func tellsBanksApart(_ document: [String: Any], _ state: ProjectState) -> Bool {
+        ecFamily(state)?.architecture != .i8051 || document["addresses"] as? String == "linear"
+    }
+
     /// The source's last published revision paired with the target's program.
+    /// The document with only what its keys place rightly: its comments,
+    /// types, groups and records always were (W15).
+    static func trusted(_ document: [String: Any], _ state: ProjectState) -> [String: Any] {
+        guard !tellsBanksApart(document, state) else { return document }
+        return document.filter { !["functions", "data", "equates"].contains($0.key) }
+    }
+
     func siblingPairing(target: SHA256Digest, source: SHA256Digest) async throws -> SiblingPairing {
         guard target != source else {
             throw GhidraHostError(.refused, "the source and the target are the same module", status: 400)
@@ -40,6 +54,11 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "two builds are paired for EC modules of one chip family only: \(sourceState.module.name) "
                                   + "is \(sourceState.module.kind) \(sourceState.module.ec?.family ?? ""), \(targetState.module.name) is "
                                   + "\(targetState.module.kind) \(targetState.module.ec?.family ?? "")", status: 422)
+        }
+        // The shift is read from NDS32's instructions.
+        guard Self.ecFamily(sourceState)?.architecture != .i8051 else {
+            throw GhidraHostError(.refused, "two builds are compared by their bytes for NDS32 modules only; between two "
+                                  + "8051 modules ghidra_sibling_transfer carries by `pairs`", status: 422)
         }
         guard let revision = try await writer.reviewHistory(module: source)?.revisions.last,
               let artifactDigest = revision.artifact else {
@@ -157,12 +176,17 @@ extension GhidraHost {
         // The source's review, and the one a previous carry took.
         let revision = pairing.revision
         let sourceDocument = try await jsonObject(revision.review)
+        let sourceState = try self.project(source).state()
+        guard Self.tellsBanksApart(sourceDocument, sourceState) else {
+            throw GhidraHostError(.refused, "\(sourceState.module.name)'s last revision keeps the functions of different "
+                                  + "banks under one address: publish the source again, then carry", status: 409)
+        }
         let sourceDescription = try await text(revision.description)
         let earlier = state.carried?.last { $0.from == source.hex && ($0.pairs != nil) == (pairList != nil) }
         var previous: [String: Any]?
         var previousDescription: String?
         if let earlier, let before = try await writer.reviewHistory(module: source)?.revisions.first(where: { $0.rev == earlier.rev }) {
-            previous = try await jsonObject(before.review)
+            previous = Self.trusted(try await jsonObject(before.review), sourceState)
             previousDescription = try await text(before.description)
         }
 

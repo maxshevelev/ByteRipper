@@ -36,6 +36,20 @@ final class ECDataRAMAnswerTests: XCTestCase {
         XCTAssertNil(GhidraHost.ecCreated(state(.init(start: 0xF00000, end: 0xF01000, from: "family"), family: "ite-8051"))["warnings"])
     }
 
+    /// W15: a carry reads an 8051 module's review only where it gives each
+    /// bank's places addresses of their own (issue b428438a).
+    func testAnEightyFiftyOnesReviewByOffsetsIsNotCarriedFrom() {
+        for family in ["ite-8051", "ene-8051"] {
+            XCTAssertFalse(GhidraHost.tellsBanksApart(["functions": [:]], state(nil, family: family)), family)
+            XCTAssertTrue(GhidraHost.tellsBanksApart(["addresses": "linear"], state(nil, family: family)), family)
+        }
+        XCTAssertTrue(GhidraHost.tellsBanksApart(["functions": [:]], state(nil)))
+        // What its keys did not misplace is still compared with.
+        let old: [String: Any] = ["functions": [:], "data": [:], "equates": [:], "comments": [], "types": []]
+        XCTAssertEqual(Set(GhidraHost.trusted(old, state(nil, family: "ene-8051")).keys), ["comments", "types"])
+        XCTAssertEqual(GhidraHost.trusted(old, state(nil)).count, 5)
+    }
+
     func testAModuleMadeBeforeHasTheFamilysRange() {
         XCTAssertTrue(GhidraHost.ecCreated(state(nil)).isEmpty)
         XCTAssertEqual(GhidraHost.ecRAM(state(nil), .iteNDS32), 0x80000..<0x83000)

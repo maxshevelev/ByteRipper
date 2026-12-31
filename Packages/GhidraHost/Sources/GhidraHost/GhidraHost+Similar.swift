@@ -44,6 +44,11 @@ extension GhidraHost {
                                   + "\(targetState.module.name) is \(targetState.module.kind) \(targetState.module.ec?.family ?? "")",
                                   status: 422)
         }
+        // The matching reads the bytes back and follows NDS32's `gp`.
+        guard family.architecture != .i8051 else {
+            throw GhidraHostError(.refused, "functions are matched between NDS32 modules only; between two 8051 modules "
+                                  + "ghidra_sibling_transfer carries by `pairs`", status: 422)
+        }
         // The source is a review to carry, so it has one; the target may be
         // a firmware nobody has reviewed yet (`publishedCode`).
         func side(_ module: SHA256Digest, _ state: ProjectState,

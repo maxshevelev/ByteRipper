@@ -735,15 +735,15 @@ public class Owner {
         int fragmentsOnly = 0;
         String contains = query.get("name_contains");
         String source = query.get("name_source");
-        Long from = query.containsKey("address_from") ? address(query.get("address_from")).getOffset() : null;
-        Long to = query.containsKey("address_to") ? address(query.get("address_to")).getOffset() : null;
+        Long from = query.containsKey("address_from") ? ExportCode.linear(address(query.get("address_from"))) : null;
+        Long to = query.containsKey("address_to") ? ExportCode.linear(address(query.get("address_to"))) : null;
         JsonArray matched = new JsonArray();
         int scanned = 0;
         for (Function function : program.getFunctionManager().getFunctions(true)) {
             if (contains != null && !function.getName().toLowerCase(java.util.Locale.ROOT)
                     .contains(contains.toLowerCase(java.util.Locale.ROOT))) continue;
             if (source != null && !function.getSymbol().getSource().toString().equalsIgnoreCase(source)) continue;
-            long entry = function.getEntryPoint().getOffset();
+            long entry = ExportCode.linear(function.getEntryPoint());
             if (from != null && entry < from) continue;
             if (to != null && entry > to) continue;
             // Counted inside the range and the name filters: `summary.functions`

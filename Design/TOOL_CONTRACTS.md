@@ -2191,6 +2191,24 @@ calls in one image) and took the callers' code and the rows of calls across page
 A project made before stays as it is:
 a function wrongly marked there stays marked until a review clears it by the signature.
 
+**W15. An address of an 8051 module is one number, also in its published review.** A place in a bank is
+its offset in the image; a place in another space stands at that space's base: XDATA at 0xF00000, IDATA at 0xE00000,
+SFR at 0xE10000, bit addresses at 0xE20000 (W13). So the tools and the code write them, and so a range of
+addresses is read. The review document says it does with
+`addresses: "linear"`. A revision an earlier build published lacks that word: its functions, data and
+equates stand under the offset in their own space, and of two that share an offset one is missing. The word decides,
+not the date. The program and the published code were right all along.
+- The next `ghidra_publish` writes the document whole and makes a new revision, also when nothing was written since:
+  the document differs. It needs the module in work, as any publish. `ghidra_done` alone does not: it publishes only
+  what §9.1 names. Nothing publishes such a module again by itself.
+- `ghidra_sibling_transfer` refuses such a revision as its source and says to publish the source again. It would give
+  a function of the common code the name of a bank's. Such a revision as the one an earlier carry came from is still
+  compared with, but for its functions, data and equates: one of those the source has changed since is a conflict.
+- `ghidra_sibling_hint` takes the partner's name from such a revision's code, which is right, and leaves its
+  signature out.
+- `ghidra_sibling_match`, `ghidra_similar_match` and a transfer without `pairs` compare NDS32 modules only and refuse two
+  8051 modules, naming `pairs`.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

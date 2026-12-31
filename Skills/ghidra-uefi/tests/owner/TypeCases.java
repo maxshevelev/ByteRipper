@@ -177,6 +177,51 @@ final class TypeCases {
             String printed = b.c("Q");
             Bench.check(b.define(printed).get("unchanged").getAsBoolean(), printed);
         });
+        bench.test("8051 a review keeps the functions, data and equates of each bank apart", b -> {
+            int transaction = b.program.startTransaction("banks");
+            try {
+                b.program.getOptions("ByteRipper").setString("addressMap", "{\"banks\": {\"window_start\": 2048, "
+                    + "\"window_end\": 3072, \"first_bank\": 4096, \"overlays\": {\"BANK0\": 0, \"BANK1\": 1}}}");
+                var window = b.program.getAddressFactory().getDefaultAddressSpace().getAddress(0x800);
+                for (String name : new String[] { "BANK0", "BANK1" }) {
+                    b.program.getMemory().createInitializedBlock(name, window, new java.io.ByteArrayInputStream(new byte[0x400]),
+                        0x400, ghidra.util.task.TaskMonitor.DUMMY, true);
+                }
+                ExportCode.addressMap = ExportCode.AddressMap.of(b.program);
+                var user = ghidra.program.model.symbol.SourceType.USER_DEFINED;
+                long[] places = { 0x810, 0x1010, 0x1410 };
+                for (long place : places) {
+                    var at = ExportCode.addressMap.at(b.program, place);
+                    b.program.getListing().createFunction("At" + Long.toHexString(place), at,
+                        new ghidra.program.model.address.AddressSet(at), user);
+                    b.program.getSymbolTable().createLabel(at.add(0x20), "Data" + Long.toHexString(place), user);
+                    b.program.getEquateTable().createEquate("Eq" + Long.toHexString(place), place).addReference(at.add(0x40), 0);
+                    b.program.getListing().setComment(at, ghidra.program.model.listing.CommentType.PLATE, "analysis");
+                }
+                // As a program kept before holds it: keyed by the offset, and
+                // the last bank's function over the others'.
+                b.program.getOptions(Harvest.OPTIONS).setString(Harvest.BASELINE, "{\"comments\": [{\"address\": \"0x1410\", "
+                    + "\"kind\": \"plate\", \"text\": \"analysis\"}], \"data\": {}, \"types\": [], \"functions\": "
+                    + "{\"0x810\": {\"name\": \"At1410\"}}}");
+                var review = com.google.gson.JsonParser.parseString(new String(Harvest.of(b.program, "case", "case").bytes,
+                    java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                Bench.same(review.getAsJsonObject("functions").keySet(), "[0x810, 0x1010]");
+                Bench.same(review.getAsJsonObject("data").keySet(), "[0x830, 0x1030, 0x1430]");
+                Bench.same(review.getAsJsonObject("equates").keySet(), "[0x850, 0x1050, 0x1450]");
+                Bench.same(Bench.text(review, "addresses"), "linear");
+                // A range of one bank lists that bank's functions alone.
+                var listed = (JsonObject) b.call("functions", java.util.Map.of("address_from", "0x1400", "address_to", "0x17FF"));
+                Bench.same(listed.getAsJsonArray("functions").size(), 1);
+                Bench.same(Bench.text(listed.getAsJsonArray("functions").get(0).getAsJsonObject(), "entry"), "0x1410");
+                ExportCode.analysisComments = Harvest.baselineComments(b.program);
+                Bench.check(ExportCode.writtenByAnalysis(ExportCode.addressMap.at(b.program, 0x1410), "plate", "analysis"), "a bank's comment");
+                Bench.check(!ExportCode.writtenByAnalysis(ExportCode.addressMap.at(b.program, 0x810), "plate", "analysis"), "another place's");
+            } finally {
+                ExportCode.analysisComments = java.util.Set.of();
+                ExportCode.addressMap = ExportCode.AddressMap.IDENTITY;
+                b.program.endTransaction(transaction, true);
+            }
+        });
         bench.test("8051 fields the two compilers place apart are refused", b -> {
             b.refused("invalid", x -> x.define("typedef struct _M { unsigned char A:3; unsigned short B:3; } M;"));
             b.refused("invalid", x -> x.define("typedef union _U { unsigned char A:3; unsigned char All; } U;"));

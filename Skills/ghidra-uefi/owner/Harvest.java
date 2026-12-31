@@ -103,12 +103,22 @@ final class Harvest {
     }
 
     static final String BASELINE = "baseline";
+    /**
+     * How a document of a program with banks or several spaces writes its
+     * places: `linear`, each address the one number the artifact gives it. One
+     * without it was written by an earlier build, by the offset in its space:
+     * functions of two banks shared a key, and one was lost (issue b428438a).
+     */
+    static final String ADDRESSES = "addresses";
+    static final String LINEAR = "linear";
 
     /** Records the baseline once; a program that has one keeps it. */
     static boolean recordBaseline(Program program) {
         Options options = program.getOptions(OPTIONS);
         if (options.getString(BASELINE, null) != null) return false;
-        options.setString(BASELINE, decisions(program).toString());
+        JsonObject held = decisions(program);
+        if (!ExportCode.addressMap.isIdentity()) held.addProperty(ADDRESSES, LINEAR);
+        options.setString(BASELINE, held.toString());
         return true;
     }
 
@@ -129,7 +139,7 @@ final class Harvest {
     static Document of(Program program, String moduleSha, String projectId) {
         JsonObject now = decisions(program);
         String text = program.getOptions(OPTIONS).getString(BASELINE, null);
-        if (text != null) subtract(now, JsonParser.parseString(text).getAsJsonObject());
+        if (text != null) subtract(program, now, JsonParser.parseString(text).getAsJsonObject());
         JsonObject functions = now.getAsJsonObject("functions");
         JsonArray comments = now.getAsJsonArray("comments");
         JsonObject data = now.getAsJsonObject("data");
@@ -147,6 +157,9 @@ final class Harvest {
             // review whose own types all became held is still published.
             || !takenTypes(program).isEmpty();
         JsonObject document = new JsonObject();
+        // Only where it says something: a program of one space harvests to the
+        // bytes it did before.
+        if (!ExportCode.addressMap.isIdentity()) document.addProperty(ADDRESSES, LINEAR);
         document.add("comments", comments);
         document.add("data", data);
         // Only when there are any: a review that names no constant harvests
@@ -422,13 +435,21 @@ final class Harvest {
      * Removes from `now` whatever `baseline` already held: a field of a
      * function that has not changed, a parameter, local, comment or datum
      * equal to the one there was. A changed one stays whole.
+     *
+     * A baseline without `addresses` in a program of several spaces is keyed
+     * by the offset in the space, and is asked by it. Where two places shared
+     * a key it holds one of them; what analysis gave the other stays in the
+     * review.
      */
-    private static void subtract(JsonObject now, JsonObject baseline) {
+    private static void subtract(Program program, JsonObject now, JsonObject baseline) {
+        boolean byOffset = !ExportCode.addressMap.isIdentity() && !baseline.has(ADDRESSES);
+        java.util.function.UnaryOperator<String> was = key -> byOffset
+            ? String.format("0x%X", ExportCode.addressMap.at(program, Long.decode(key)).getOffset()) : key;
         JsonObject functions = now.getAsJsonObject("functions");
         JsonObject before = baseline.getAsJsonObject("functions");
         for (String entry : new java.util.ArrayList<>(functions.keySet())) {
             JsonObject function = functions.getAsJsonObject(entry);
-            JsonObject old = before.has(entry) ? before.getAsJsonObject(entry) : new JsonObject();
+            JsonObject old = before.has(was.apply(entry)) ? before.getAsJsonObject(was.apply(entry)) : new JsonObject();
             for (String field : new java.util.ArrayList<>(function.keySet())) {
                 JsonElement value = function.get(field);
                 if (value.isJsonArray() && old.has(field) && old.get(field).isJsonArray()) {
@@ -453,13 +474,13 @@ final class Harvest {
         JsonObject data = now.getAsJsonObject("data");
         JsonObject oldData = baseline.getAsJsonObject("data");
         for (String address : new java.util.ArrayList<>(data.keySet())) {
-            if (data.get(address).equals(oldData.get(address))) data.remove(address);
+            if (data.get(address).equals(oldData.get(was.apply(address)))) data.remove(address);
         }
         // A baseline recorded before equates were harvested holds none.
         JsonObject equates = now.getAsJsonObject("equates");
         JsonObject oldEquates = baseline.has("equates") ? baseline.getAsJsonObject("equates") : new JsonObject();
         for (String address : new java.util.ArrayList<>(equates.keySet())) {
-            if (equates.get(address).equals(oldEquates.get(address))) equates.remove(address);
+            if (equates.get(address).equals(oldEquates.get(was.apply(address)))) equates.remove(address);
         }
     }
 
@@ -516,7 +537,7 @@ final class Harvest {
                 locals.values().forEach(list::add);
                 entry.add("locals", list);
             }
-            if (entry.size() > 0) functions.put(at.getOffset(), sorted(entry));
+            if (entry.size() > 0) functions.put(ExportCode.linear(at), sorted(entry));
         }
 
         // Comments of every kind, in address order, then kind order.
@@ -533,7 +554,7 @@ final class Harvest {
                 item.addProperty("address", hex(address));
                 item.addProperty("kind", type.name().toLowerCase());
                 item.addProperty("text", text);
-                byPlace.put(String.format("%016X/%s", address.getOffset(), type.name()), item);
+                byPlace.put(String.format("%016X/%s", ExportCode.linear(address), type.name()), item);
             }
         }
         byPlace.values().forEach(comments::add);
@@ -549,7 +570,7 @@ final class Harvest {
             item.addProperty("name", symbol.getName());
             Data datum = listing.getDefinedDataAt(symbol.getAddress());
             if (datum != null) item.addProperty("type", datum.getDataType().getDisplayName());
-            data.put(symbol.getAddress().getOffset(), item);
+            data.put(ExportCode.linear(symbol.getAddress()), item);
         }
 
         // The names given to constants, by the instruction that holds them:
@@ -569,7 +590,7 @@ final class Harvest {
                 item.addProperty("name", equate.getDisplayName());
                 put(item, "enum", owner);
                 item.addProperty("value", String.format("0x%X", equate.getValue()));
-                equates.computeIfAbsent(reference.getAddress().getOffset(), key -> new JsonObject())
+                equates.computeIfAbsent(ExportCode.linear(reference.getAddress()), key -> new JsonObject())
                        .add(Integer.toString(reference.getOpIndex()), item);
             }
         }

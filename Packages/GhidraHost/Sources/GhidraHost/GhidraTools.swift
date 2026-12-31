@@ -736,6 +736,7 @@ public enum GhidraTools {
                 name: "ghidra_sibling_match",
                 title: "Pair two builds of a firmware",
                 description: """
+                    NDS32 modules only (between two 8051 modules `ghidra_sibling_transfer` carries by `pairs`). \
                     Two builds of one EC firmware, function by function: `source` is the build whose \
                     review was published, `module` the other. The shift between them is read from the \
                     bytes — `shifts` (`start`, `end` half-open, `delta`), and `unsettled`, where the bytes \
@@ -763,6 +764,7 @@ public enum GhidraTools {
                 name: "ghidra_similar_match",
                 title: "Match two firmwares for one chip",
                 description: """
+                    NDS32 modules only (between two 8051 modules `ghidra_sibling_transfer` carries by `pairs`). \
                     Two EC firmwares for one chip that are not builds of one another (two boards, two \
                     compilers): which of `source`'s functions and data are which of `module`'s. Found \
                     from what the code does — the registers and RAM a function touches, its constants, \
@@ -1859,7 +1861,7 @@ public enum GhidraTools {
                   + "revision it carried: a later run carries only what the source changed since. Functions only "
                   + "this module has are listed by ghidra_sibling_match, never deleted. `dry_run` answers what "
                   + "would be written and writes nothing. Nothing is published: publish when it reads right. "
-                  + "Between two firmwares of one chip that are not builds of one another, `pairs` places "
+                  + "Between two firmwares of one chip that are not builds of one another, and between any two 8051 modules, `pairs` places "
                   + "everything in place of the shift: `functions` rows {source_entry, target_entry, level: "
                   + "exact|ram|similar}, `data` rows {source_address, target_address} (RAM and image alike; the "
                   + "chip's registers stay where they are), and `instructions` by source entry, a list of "
