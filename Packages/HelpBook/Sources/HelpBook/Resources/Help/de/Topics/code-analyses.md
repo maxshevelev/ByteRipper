@@ -1,4 +1,4 @@
-@source-sha e46855d21b1f89a1189c1130d6ff2b684d42cc638c143bc885c5bddd41c1a16b
+@source-sha 66b7286572884273bc1ac4d02bc8a988e9bda451412ae13d3bfe2686c8de65af
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines EC-Controllers gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle mit ihm verbundenen Macs gemeinsam nutzen.
@@ -78,7 +78,7 @@ Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Serve
 
 ## Der Tab „Analyseserver“
 
-**Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt den Server und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
+Der Tab ist verfügbar, sobald unter **Einstellungen ▸ Codeanalyse** ein Token eingetragen ist. **Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt den Server und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
 
 Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen oder, wo sich die Firmware einer Platine zwischen den Modellen unterscheidet, mit Platine und Modell. Unter einer Platine stehen ihre Firmware-Images, nach ihrer Version benannt; ein Firmware-Image ohne bekannte Version heißt **BIOS-Dump** oder **EC-Dump**. Die Zahl hinter einem Firmware-Image ist die Anzahl seiner Module. **Unbekannt**, der letzte Knoten, enthält die veröffentlichten Module, die noch keiner Platine zugeordnet sind, und erscheint nur, solange es solche Module gibt.
 

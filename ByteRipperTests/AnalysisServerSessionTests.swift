@@ -242,11 +242,83 @@ final class AnalysisServerSessionTests: XCTestCase {
     /// file an agent opens then finds no tab to stand beside.
     func testTheClosedAnalysisServerTabIsNoTabToAnAgent() throws {
         let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        try offerTheServer()
         app.showAnalysisServerWindow(nil)
         let window = try XCTUnwrap(app.analysisServerWindowIfMade)
         let isListed = { app.tabsFrontmostFirst().contains { $0.viewIfLoaded?.window === window } }
         XCTAssertTrue(isListed())
         window.close()
         XCTAssertFalse(isListed())
+    }
+
+    /// A token for a server that never answers: the app offers the tab.
+    private func offerTheServer() throws {
+        NSToolbar.analysisLocation = location
+        addTeardownBlock { @MainActor [location] in
+            try? location?.removeToken()
+            NSToolbar.analysisLocation = .shared
+            for key in ["CodeAnalysisServer", "CodeAnalysisServerStore", "CodeAnalysisAgentTools",
+                        "CodeAnalysisServerChoice", "CodeAnalysisByteRipperStore"] {
+                AppDefaults.store.removeObject(forKey: key)
+            }
+        }
+        try location.connect(server: "http://127.0.0.1:9", token: "secret")
+    }
+
+    /// Without a token neither the command nor the tab is there, and a tab
+    /// that is open goes with the token.
+    func testWithoutATokenThereIsNoAnalysisServerTab() throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let item = NSMenuItem(title: "", action: #selector(AppDelegate.showAnalysisServerWindow(_:)), keyEquivalent: "")
+        item.target = app
+        let menu = NSMenu()
+        menu.addItem(item)
+        let isUp = { app.analysisServerWindowIfMade?.isVisible == true }
+        NSToolbar.analysisLocation = location
+        menu.update()
+        XCTAssertTrue(item.isHidden)
+        XCTAssertFalse(item.isEnabled)
+        app.showAnalysisServerWindow(nil)
+        XCTAssertFalse(isUp())
+
+        try offerTheServer()
+        menu.update()
+        XCTAssertFalse(item.isHidden, "a hidden command is asked again")
+        XCTAssertTrue(item.isEnabled)
+        app.showAnalysisServerWindow(nil)
+        XCTAssertTrue(isUp())
+
+        try location.removeToken()
+        XCTAssertFalse(isUp())
+        menu.update()
+        XCTAssertTrue(item.isHidden)
+        XCTAssertTrue(app.restoreAppTabs([AppTabState(kind: "analysisServer", position: 0, isSelected: false)], into: nil).isEmpty,
+                      "a session's tab is passed over")
+        XCTAssertFalse(isUp())
+    }
+
+    /// An edit in a panel is asked about before the tab goes with the token.
+    func testTheTokensGoingAsksAboutAnEditedPanel() async throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let module = try store(0x90, name: "CpuPei")
+        try offerTheServer()
+        app.showAnalysisServerWindow(nil)
+        let window = try XCTUnwrap(app.analysisServerWindowIfMade)
+        let tab = try XCTUnwrap(window.contentViewController as? AnalysisServerViewController)
+        let id = try await openPanel(module, in: tab)
+        try XCTUnwrap(tab.fragments.pane(id)).applyToolWrites([(offset: 0, bytes: [0x01])], named: "Patch")
+        var asked = 0
+        AppModal.responder = { _ in asked += 1; return .alertThirdButtonReturn }
+        defer { AppModal.responder = nil }
+        try location.removeToken()
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(window.isVisible, "Cancel keeps the tab")
+        XCTAssertEqual(tab.unsavedDocumentCount(keeping: { _ in false }), 1)
+
+        try location.connect(server: "http://127.0.0.1:9", token: "secret")
+        AppModal.responder = { _ in .alertSecondButtonReturn }
+        try location.removeToken()
+        XCTAssertFalse(window.isVisible, "Don't Save lets it go")
+        XCTAssertTrue(tab.fragments.isEmpty)
     }
 }

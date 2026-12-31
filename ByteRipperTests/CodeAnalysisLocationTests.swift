@@ -849,6 +849,9 @@ final class CodeAnalysisLocationTests: XCTestCase {
 
     /// The cloud is a button: a press opens the Analysis Server tab.
     func testTheCloudOpensTheAnalysisServerTab() throws {
+        NSToolbar.analysisLocation = location
+        defer { NSToolbar.analysisLocation = .shared }
+        try location.connect(server: address, token: "secret")
         let cloud = CodeServerIndicator(location: location)
         XCTAssertEqual(cloud.accessibilityRole(), .button)
         func server() -> NSWindow? {

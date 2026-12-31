@@ -418,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// tabs of `window` — or the first of them on its own when there is no
     /// window — each at its place, left to right. A kind this build does not
     /// know is passed over.
-    private func restoreAppTabs(_ states: [AppTabState], into window: NSWindow?)
+    func restoreAppTabs(_ states: [AppTabState], into window: NSWindow?)
         -> [(window: NSWindow, selected: Bool)] {
         var restored: [(window: NSWindow, selected: Bool)] = []
         var anchor = window
@@ -429,6 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             case .agent: made = agentWindowController.window
             case .cpuidLookup: made = cpuidLookupWindowController.window
             case .analysisServer:
+                guard offersAnalysisServer else { continue }
                 made = analysisServerWindowController.window
                 // It reads the server's catalogue as when it is first shown.
                 analysisServerWindowController.serverController.refresh()
@@ -792,9 +793,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.serverController.makeSiblingTab = { [weak self, weak controller] in
             self?.makeWindow(tabbedWith: controller?.window).mainViewController
         }
+        analysisServerObserver = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closeAnalysisServerWithoutToken() }
+        }
         return controller
     }()
     private var analysisServerWindowMade = false
+    private var analysisServerObserver: NSObjectProtocol?
+
+    /// Without a token there is no server to show: no Analysis Server tab, no
+    /// command for it, as there is no cloud (`syncAnalysisServerItem`).
+    /// Settings ▸ Code Analysis, where a token is entered, is always there.
+    var offersAnalysisServer: Bool { NSToolbar.analysisLocation.state != .local }
+
+    /// The token is gone: the open tab goes with it, asked first about an
+    /// edited panel, as at a quit. On Cancel the tab stays with its edit.
+    private func closeAnalysisServerWithoutToken() {
+        guard !offersAnalysisServer, let window = analysisServerWindowIfMade,
+              AppTabWindow.isOpen(window) || window.isMiniaturized else { return }
+        askToClose([analysisServerWindowController.serverController], keeping: { _ in false }) { [weak self] agreed in
+            // A token may have been entered while a question was up.
+            guard agreed, let self, !self.offersAnalysisServer else { return }
+            // Not the app's last window: that would leave nothing on screen.
+            if self.windowControllers.isEmpty, !self.openAppTabWindows.contains(where: { $0 !== window }) { self.makeWindow() }
+            window.close()
+        }
+    }
 
     /// The Analysis Server window, if it has been made — for the workspace
     /// recorder.
@@ -806,6 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// toolbar: the connection's state and the server's catalogue, as a tab
     /// beside the dump in front, or brought forward where it is.
     @objc func showAnalysisServerWindow(_ sender: Any?) {
+        guard offersAnalysisServer else { return }
         analysisServerWindowController.present(tabbedWith: appTabAnchor)
     }
 
@@ -878,6 +905,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return (menuItem.representedObject as? String).map(FileManager.default.fileExists(atPath:)) ?? false
         case #selector(clearRecentFiles(_:)):
             return !RecentFilesStore.recent.isEmpty
+        case #selector(showAnalysisServerWindow(_:)):
+            menuItem.isHidden = !offersAnalysisServer
+            return offersAnalysisServer
         default:
             return true
         }

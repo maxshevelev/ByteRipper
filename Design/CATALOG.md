@@ -325,6 +325,10 @@ C11. **Formats.** The book (dumps' descriptions, sources, devices, firmware,
 C12. **The app's Analysis Server tab.**
     - **Opening.** From the Window menu, and always from a click on the
       server's cloud.
+    - **Without a token** (the user, 2026-12-31) there is no tab: no command in
+      the Window menu, no cloud, and a tab a session kept is passed over. An
+      open tab closes when the token goes, asked first about an edited panel.
+      Settings ▸ Code Analysis, where a token is entered, is always there.
     - **The connection.** It shows the connection's state (the server,
       whether it answers, since when) and a button to Settings ▸ Code
       Analysis. With no connection, only the error.
@@ -347,8 +351,8 @@ C12. **The app's Analysis Server tab.**
     - **A server of another catalogue version.** The tab shows the
       connection's state and a sentence saying the server is newer or older
       than the app, and no tree.
-    - **The workspace.** The tab comes back with the session, and its code
-      panels with it (`FRAGMENT_PANELS_PLAN.md`, DK11). A module put in a tab
+    - **The workspace.** With a token, the tab comes back with the session, and
+      its code panels with it (`FRAGMENT_PANELS_PLAN.md`, DK11). A module put in a tab
       of its own is not kept, as before.
 
 ## Order of the work

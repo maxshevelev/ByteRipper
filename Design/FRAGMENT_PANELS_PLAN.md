@@ -398,6 +398,8 @@ window's.
   - **What.** The module's SHA-256, its code screen (`CodeScreenState`: the
     analysis, the place, ASM or C), its marks, and which panel was up. Not its
     bytes, which are read again from the store.
+  - **Without a token** the tab is passed over (`CATALOG.md`, C12) and its
+    panels are dropped, in a session and in a project alike.
   - **Not at hand.** A panel whose module cannot be read at launch stays in the
     tab's record and is written again with every snapshot until it opens. It
     opens when the server answers, as a pill, not over what the reader is

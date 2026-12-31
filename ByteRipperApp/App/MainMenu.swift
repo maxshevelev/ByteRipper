@@ -128,6 +128,9 @@ import Localization
         let serverItem = NSMenuItem(title: L("Analysis Server"),
                                     action: #selector(AppDelegate.showAnalysisServerWindow(_:)), keyEquivalent: "")
         serverItem.target = appTarget
+        // Hidden without a token: a shortcut the person gave it is still
+        // matched, so it works again as soon as a token is there.
+        serverItem.allowsKeyEquivalentWhenHidden = true
         windowMenu.addItem(command(serverItem, MenuCommandID.analysisServer))
         windowItem.submenu = windowMenu
 
