@@ -148,6 +148,22 @@ final class CodeAnalysisLocation {
         agentAccess = AgentAccess(word: word)
     }
 
+    /// Whether the server gives out modules' own bytes, by its word in `hello`
+    /// (`Design/SERVER_ACCOUNTS.md` §9): where it does not, a module's code opens
+    /// only from a dump that holds it, and nothing offers to open it without
+    /// one. True until a server says otherwise.
+    private(set) var givesModules = true {
+        didSet {
+            guard givesModules != oldValue else { return }
+            NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+    }
+
+    private func told(givesModules word: Bool?, asked: Int) {
+        guard asked == timesApplied else { return }
+        givesModules = word ?? true
+    }
+
     private(set) var state: State = .local {
         didSet {
             guard state != oldValue else { return }
@@ -215,6 +231,9 @@ final class CodeAnalysisLocation {
         if choice == .own, let url = chosenURL { try? kept.adopt(url) }
         let server = self.server
         timesApplied += 1
+        // After the state of this server is set: its change is told of, and
+        // under the last one's it would pass for a connection.
+        defer { givesModules = true }
         restoreAccess(for: server)
         guard let server else {
             UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
@@ -227,9 +246,11 @@ final class CodeAnalysisLocation {
         }
         let remote = RemoteStore(base: server.url, token: server.token, name: serverName)
         let asked = timesApplied
-        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot) { [weak self] word in
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot, agentTools: { [weak self] word in
             await self?.told(word, asked: asked, of: server)
-        }
+        }, givesModules: { [weak self] word in
+            await self?.told(givesModules: word, asked: asked)
+        })
         self.remote = remote
         self.mirror = mirror
         state = .connecting

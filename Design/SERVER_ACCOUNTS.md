@@ -458,6 +458,11 @@ reaches the part of the site that is about them.
   account's level: a person reads the analysis beside a dump of their own (the
   person, 2026-12-28). A request for them is answered as for an object the store
   does not have. Inside, a `cas.read` token still gets them.
+  The entrance says so itself: `hello` answers `gives_modules: false` there and
+  `true` inside, and an app offers to open a module's code from the catalogue
+  only where it is not `false`. The app goes by nothing else, neither the address
+  nor the choice in its settings. A server that predates the word says nothing,
+  and the app offers it, as before.
 - The first stage is reading only: no module is created, taken or published
   there (the person, 2026-12-27). Its address, for the time of the trial service,
   is `https://bserver.taila1bfc9.ts.net`.

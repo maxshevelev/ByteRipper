@@ -32,9 +32,14 @@ public enum ServedStoreProtocol {
         public var seq: Int
         /// `AgentTools`, in its word. Nil from a server that predates it.
         public var agentTools: String?
+        /// Whether a module's own bytes are given where this was asked: false
+        /// at the public entrance, whatever the account's level. Nil from a
+        /// server that predates it, and says nothing of the bytes then.
+        public var givesModules: Bool?
 
         public init(protocolVersion: Int = ServedStoreProtocol.version, store: String,
-                    epoch: String, seq: Int, agentTools: AgentTools? = nil) {
+                    epoch: String, seq: Int, agentTools: AgentTools? = nil, givesModules: Bool? = nil) {
+            self.givesModules = givesModules
             self.agentTools = agentTools?.rawValue
             self.protocolVersion = protocolVersion
             self.store = store
@@ -46,6 +51,7 @@ public enum ServedStoreProtocol {
             case protocolVersion = "protocol"
             case store, epoch, seq
             case agentTools = "agent_tools"
+            case givesModules = "gives_modules"
         }
     }
 

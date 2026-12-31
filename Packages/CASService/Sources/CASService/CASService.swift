@@ -69,22 +69,25 @@ public struct CASService: Sendable {
         // Lists of its own, since they are not the same.
         let lists = outside ? ReadyLists() : self.lists
         let heartbeatInterval = self.heartbeatInterval
+        // What `hello` says of a module's own bytes, and what the routes do.
+        let givesModules = !outside
 
         router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { request in
             .json(ServedStoreProtocol.Hello(store: feed.storeID, epoch: feed.epoch, seq: await feed.current,
-                                            agentTools: request.principal.map(Self.agentTools)))
+                                            agentTools: request.principal.map(Self.agentTools),
+                                            givesModules: givesModules))
         }
 
         router.add("GET", "\(prefix)/objects/:sha", access: .rights([.casRead])) { request in
             let digest = try Self.digest(request.parameters["sha"])
             return .bytes(try Self.answer {
-                try outside ? Self.objectButNoImage(digest, in: store) : store.object(digest)
+                try givesModules ? store.object(digest) : Self.objectButNoImage(digest, in: store)
             })
         }
         router.add("GET", "\(prefix)/objects/:sha/root", access: .rights([.casRead])) { request in
             let digest = try Self.digest(request.parameters["sha"])
             // Only an object the store cut has a root, and an image is not one.
-            guard !outside || !store.isModule(digest) else {
+            guard givesModules || !store.isModule(digest) else {
                 throw HTTPError(.notFound, "object \(digest.hex) is not cut")
             }
             // The root's own file for a client that takes gzip, as URLSession
@@ -130,7 +133,7 @@ public struct CASService: Sendable {
             for name in names.sha256 {
                 var file = Data()
                 do {
-                    file = try outside ? Self.gzippedButNoImage(name, in: store) : store.gzippedObject(name)
+                    file = try givesModules ? store.gzippedObject(name) : Self.gzippedButNoImage(name, in: store)
                 } catch CodeAnalysisError.objectMissing {
                     // Stays empty: the client knows what it lacks.
                 }

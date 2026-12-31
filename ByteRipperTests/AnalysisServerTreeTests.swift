@@ -1,4 +1,5 @@
 import CodeAnalysis
+import Localization
 import XCTest
 @testable import ByteRipper
 
@@ -176,6 +177,35 @@ final class AnalysisServerTreeTests: XCTestCase {
         tab.stopOpening()
         XCTAssertTrue(load.isCancelled)
         XCTAssertFalse(tab.card.showsOpeningBar)
+    }
+
+    /// Where the server gives out no modules, nothing offers a module's code:
+    /// not the row's menu, not the card, not its hint.
+    func testNothingOffersTheCodeWhereTheServerGivesOutNoModules() async throws {
+        let tab = await makeTab()
+        func menu() -> [String] {
+            let menu = NSMenu()
+            tab.fill(menu, forRow: 2)
+            return menu.items.map(\.title)
+        }
+        let open = L("Open with Code")
+        XCTAssertTrue(menu().contains(open))
+        XCTAssertTrue(try XCTUnwrap(tab.card.shownHint).contains("Double-click"))
+        tab.outline.selectRowIndexes([2], byExtendingSelection: false)
+        XCTAssertTrue(tab.card.showsOpenButton)
+
+        let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent("no-store-\(UUID().uuidString)")
+        tab.open(SHA256Digest(data: Data([0])), root: nowhere)
+        let load = try XCTUnwrap(tab.openingTask)
+        tab.offersCodeForTesting = false
+        tab.refresh()
+        XCTAssertTrue(load.isCancelled, "an opening under way ends without an error")
+        XCTAssertEqual(menu(), [L("Copy Name")])
+        XCTAssertFalse(tab.card.showsOpenButton)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(tab.card.shownCodeNote, "", "a restriction is no missing module")
+        tab.outline.deselectAll(nil)
+        XCTAssertFalse(try XCTUnwrap(tab.card.shownHint).contains("Double-click"))
     }
 
     func testAPublishShowsInAnOpenBranch() async {

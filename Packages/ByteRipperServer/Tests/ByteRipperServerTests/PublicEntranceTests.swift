@@ -138,6 +138,9 @@ final class PublicEntranceTests: XCTestCase {
         let names = try JSONEncoder().encode(ServedStoreProtocol.Parts(sha256: [module, document, missing]))
 
         for (router, given) in [(all!, true), (entrance!, false)] {
+            // It says of itself what it does.
+            let hello = await ask(router, "GET", "/cas/v1/hello", reader)
+            XCTAssertEqual(try JSONDecoder().decode(ServedStoreProtocol.Hello.self, from: hello.body).givesModules, given)
             for method in ["GET", "HEAD"] {
                 let whole = await ask(router, method, "/cas/v1/objects/\(module.hex)", reader)
                 XCTAssertEqual(whole.status.code, given ? 200 : 404)

@@ -364,6 +364,35 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(reason.contains("https://"), reason)
     }
 
+    /// The server's word alone decides whether a module's code is offered, and
+    /// it goes with the connection it came on.
+    func testWhetherModulesAreGivenIsTheServersWord() async throws {
+        try location.connect(server: address, token: "secret")
+        await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        XCTAssertTrue(location.givesModules)
+
+        let entrance = HTTPServer(configuration: .init(port: 0, token: "secret"), router: service.routes(outside: true))
+        let port = try await entrance.start()
+        defer { entrance.stop() }
+        try location.connect(server: "http://127.0.0.1:\(port)", token: "secret")
+        await wait("the entrance") { if case .connected = location.state { return true } else { return false } }
+        XCTAssertFalse(location.givesModules)
+        let tab = AnalysisServerViewController(location: location)
+        tab.loadViewIfNeeded()
+        XCTAssertFalse(tab.offersCode)
+        XCTAssertFalse(tab.card.offersCode)
+
+        var toldAsConnected = 0
+        let watch = NotificationCenter.default.addObserver(forName: CodeAnalysisLocation.didChange, object: location, queue: nil) { [location] _ in
+            MainActor.assumeIsolated { if case .connected = location?.state { toldAsConnected += 1 } }
+        }
+        try location.connect(server: address, token: "secret")
+        NotificationCenter.default.removeObserver(watch)
+        XCTAssertTrue(location.givesModules, "the last server's word is not this one's")
+        XCTAssertEqual(toldAsConnected, 0, "not connected to this one yet")
+        try location.removeToken()
+    }
+
     // MARK: - The ByteRipper server and the person's own
 
     /// A location of a build that comes with a server, on the files and

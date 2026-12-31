@@ -35,8 +35,13 @@ final class CatalogNodeCard: NSView {
     /// The button to the module's code was pressed.
     var onOpenCode: (() -> Void)?
 
-    private let hint = NSTextField(wrappingLabelWithString:
-        L("Choose a board, a firmware or a module to see what it is. Double-click a module to open its code."))
+    /// Whether the server gives out modules, so that their code opens from here.
+    /// Where it does not, the card has no button and no word on it.
+    var offersCode = true {
+        didSet { if offersCode != oldValue { render() } }
+    }
+
+    private let hint = NSTextField(wrappingLabelWithString: "")
     private let titleIcon = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let fieldsHolder = NSStackView()
@@ -226,6 +231,9 @@ final class CatalogNodeCard: NSView {
     private func render() {
         let font = ToolPanelFont.body()
         hint.font = font
+        hint.stringValue = offersCode
+            ? L("Choose a board, a firmware or a module to see what it is. Double-click a module to open its code.")
+            : L("Choose a board, a firmware or a module to see what it is.")
         guard let content else {
             hint.isHidden = false
             body.isHidden = true
@@ -256,7 +264,7 @@ final class CatalogNodeCard: NSView {
         sentence.font = font
         sentence.stringValue = content.sentence ?? ""
         sentence.isHidden = content.sentence == nil
-        openButton.superview?.isHidden = !content.isModule
+        openButton.superview?.isHidden = !content.isModule || !offersCode
         codeNote.font = font
         descriptionReader.isHidden = !content.isModule
     }
@@ -268,6 +276,7 @@ final class CatalogNodeCard: NSView {
     var shownSentence: String? { sentence.isHidden ? nil : sentence.stringValue }
     var shownHint: String? { hint.isHidden ? nil : hint.stringValue }
     var canOpenCode: Bool { !openButton.isHidden && openButton.superview?.isHidden == false && openButton.isEnabled }
+    var showsOpenButton: Bool { !body.isHidden && openButton.superview?.isHidden == false }
     var showsOpeningBar: Bool { !openingBar.isHidden }
     var shownCodeNote: String { codeNote.stringValue }
     var shownDescription: String { descriptionReader.shownText }

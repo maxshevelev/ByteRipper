@@ -30,10 +30,17 @@ public actor StoreMirror {
     /// anything is copied; nil from a server that predates it.
     private let agentTools: @Sendable (String?) async -> Void
 
+    /// Told whether the server gives a module's own bytes, as each `hello`
+    /// brings it, before anything is copied; nil from a server that predates
+    /// the word.
+    private let givesModules: @Sendable (Bool?) async -> Void
+
     /// - Parameter mirrorsRoot: the folder holding one mirror per served
     ///   store; `CodeAnalysisPaths.mirrorsRoot` for the app.
     public init(remote: RemoteStore, mirrorsRoot: URL,
-                agentTools: @escaping @Sendable (String?) async -> Void = { _ in }) {
+                agentTools: @escaping @Sendable (String?) async -> Void = { _ in },
+                givesModules: @escaping @Sendable (Bool?) async -> Void = { _ in }) {
+        self.givesModules = givesModules
         self.agentTools = agentTools
         self.remote = remote
         self.mirrorsRoot = mirrorsRoot
@@ -49,6 +56,7 @@ public actor StoreMirror {
     public func connect() async throws -> ContentStore {
         let hello = try await remote.hello()
         await agentTools(hello.agentTools)
+        await givesModules(hello.givesModules)
         // Given up meanwhile for another server: its store may be the same one,
         // and must go on asking that other.
         try Task.checkCancellation()
@@ -96,6 +104,8 @@ public actor StoreMirror {
             return []
         }
         if changes.resync || changes.epoch != epoch {
+            // Another epoch is a server started anew, maybe another build.
+            if changes.epoch != epoch { await givesModules(try await remote.hello().givesModules) }
             try await syncAll(into: store)
             self.epoch = changes.epoch
             seq = changes.seq

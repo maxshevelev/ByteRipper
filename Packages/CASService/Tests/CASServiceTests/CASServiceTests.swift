@@ -674,6 +674,33 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(quiet.modules, [])
     }
 
+    /// The mirror hands on whether modules are given: at its connection, and
+    /// again from a server started anew under a feed that goes on.
+    func testAMirrorTellsWhetherModulesAreGiven() async throws {
+        actor Said { var words: [Bool?] = []; func add(_ word: Bool?) { words.append(word) } }
+        let said = Said()
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"),
+                                 givesModules: { await said.add($0) })
+        try await mirror.connect()
+        try await mirror.follow(wait: 0)
+        var words = await said.words
+        XCTAssertEqual(words, [true])
+
+        server.stop()
+        let again = try CASService(store: served)
+        server = HTTPServer(configuration: .init(port: UInt16(port), token: "token"), router: again.routes(outside: true))
+        _ = try await server.start()
+        try await mirror.follow(wait: 0)
+        words = await said.words
+        XCTAssertEqual(words, [true, false])
+        try await mirror.follow(wait: 0)
+        words = await said.words
+        XCTAssertEqual(words.count, 2)
+
+        let older = Data(#"{"protocol":1,"store":"s","epoch":"e","seq":0}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(ServedStoreProtocol.Hello.self, from: older).givesModules)
+    }
+
     // MARK: - The library registry
 
     private func libraryProposal(_ name: String) throws -> LibraryProposal {

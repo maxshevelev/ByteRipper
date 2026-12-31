@@ -314,6 +314,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             labelAfterIcon.isActive = symbol != nil
             labelAtEdge.isActive = symbol == nil
         }
+        if card.offersCode != offersCode {
+            card.offersCode = offersCode
+            // What is being opened would end in an error about the bytes.
+            if !offersCode { stopOpening() }
+            showCard()
+        }
         let ours = location.choice == .byteRipper
         switch location.state {
         case .local:
@@ -727,6 +733,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         let sha = module.module
         if redraw { card.setOpeningCode(sha == openingModule) }
         let client = client
+        let offersCode = offersCode
         let boards = roots
         listedAsked += 1
         let asked = listedAsked
@@ -746,12 +753,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             async let ids: Set<String>? = { guard let client else { return nil }
                 return try? await client.firmwareIDs(ofModule: sha) }()
             async let text = CatalogModuleOpening.description(of: sha, asking: false)
-            async let ready = CatalogModuleOpening.check(sha)
+            async let ready = offersCode ? CatalogModuleOpening.check(sha) : nil
             let (found, markdown, code) = await (ids, text, ready)
             guard let self, !Task.isCancelled else { return }
             if let found { self.showListed(found, boards: boards, asked: asked) }
             self.card.setDescription(markdown)
-            self.card.setCode(code)
+            if let code { self.card.setCode(code) }
             self.reloadCardDescription()
         })
     }
@@ -782,8 +789,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         return module
     }
 
+    /// Whether a module's code can be asked for from the catalogue at all: not
+    /// where the server gives out no modules.
+    var offersCode: Bool { offersCodeForTesting ?? location.givesModules }
+    var offersCodeForTesting: Bool?
+
     @objc private func openClickedModule() {
-        guard let module = module(at: outline.clickedRow) else { return }
+        guard offersCode, let module = module(at: outline.clickedRow) else { return }
         open(module.module)
     }
 
@@ -801,9 +813,12 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// A right click on a row: its name to copy, and a module's code to open.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let row = outline.clickedRow
+        fill(menu, forRow: outline.clickedRow)
+    }
+
+    func fill(_ menu: NSMenu, forRow row: Int) {
         guard row >= 0, let node = outline.item(atRow: row) as? CatalogTreeNode, !node.isPlaceholder else { return }
-        if case .module(let module) = node.kind {
+        if offersCode, case .module(let module) = node.kind {
             let open = NSMenuItem(title: L("Open with Code"), action: #selector(openChosenFromMenu(_:)), keyEquivalent: "")
             open.target = self
             open.representedObject = module.module.hex
