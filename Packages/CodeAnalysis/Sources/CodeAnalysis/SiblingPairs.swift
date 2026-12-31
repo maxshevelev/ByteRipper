@@ -54,7 +54,7 @@ public struct SiblingPairs: Sendable, Equatable {
         a.functions == b.functions && a.data == b.data && a.instructions == b.instructions && a.identity == b.identity
             && a.dataSizes == b.dataSizes && a.targetDataSizes == b.targetDataSizes && a.sizeMismatches == b.sizeMismatches
             && a.droppedInstructions.map { [$0.entry, $0.source, $0.target] } == b.droppedInstructions.map { [$0.entry, $0.source, $0.target] }
-            && a.sourceSpaces == b.sourceSpaces && a.boardRegisters == b.boardRegisters
+            && a.sourceSpaces == b.sourceSpaces && a.sharedNumbers == b.sharedNumbers && a.sharedBase == b.sharedBase && a.boardRegisters == b.boardRegisters
             && a.sourceBodies == b.sourceBodies && a.targetBodiesUnchecked == b.targetBodiesUnchecked
     }
     /// Addresses the same in both — the chip's registers.
@@ -64,6 +64,12 @@ public struct SiblingPairs: Sendable, Equatable {
     /// Registers whose meaning is the board's wiring: their name carries,
     /// not their type or comments.
     public var boardRegisters: [Range<Int>] = []
+    /// Bare numbers that may name a place of another space than code: on an
+    /// 8051 XDATA and code share their numbers (TOOL_CONTRACTS §18 W16). One
+    /// in a text stays the source's, unless the text says `CODE` before it.
+    public var sharedNumbers: [Range<Int>] = []
+    /// Where XDATA's number 0 stands among the module's addresses.
+    public var sharedBase = 0
     /// The size of each source datum `data` places, where its type tells
     /// it: a field or an element inside keeps its distance from the start.
     public var dataSizes: [Int: Int] = [:] { didSet { dataStarts = dataSizes.keys.filter { data[$0] != nil }.sorted() } }

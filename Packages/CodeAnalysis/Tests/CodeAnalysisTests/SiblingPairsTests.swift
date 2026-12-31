@@ -147,6 +147,78 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertTrue(again.isEmpty, "a re-run finds it there: \(again.map(\.body))")
     }
 
+    /// TOOL_CONTRACTS §18 W16: on an 8051 a bare number may be XDATA's, and
+    /// a flash data area's address is no code address.
+    func testANumberXDATASharesWithCodeStaysUnlessTheTextSaysCODE() throws {
+        let source: [String: Any] = [
+            "functions": ["0x100": ["name": "Tick"], "0x1000": ["name": "Entry"], "0x2000": ["name": "Load"]],
+            "comments": [["address": "0x104", "kind": "pre",
+                          "text": "counts 0x1004 down, list at CODE 0x1004, calls FUN_1004, 0x2004, sets 0x1800"],
+                         // What makes these addresses of the code known.
+                         ["address": "0x1004", "kind": "eol", "text": "a"], ["address": "0x1008", "kind": "eol", "text": "b"],
+                         ["address": "0x2004", "kind": "eol", "text": "c"]],
+            "groups": [["name": "Ticks", "functions": ["0x100"]]], "origin": "",
+            "records": ["eflash_area": ["rows": [
+                ["address": "0x2000", "size": "0x10", "readers": ["0x2004"], "meaning": "log, read at 0x1008"],
+                ["address": "0x2008", "size": "0x1", "in_image": true, "meaning": "state"]]]]]
+        var given = try input(source)
+        var pairs = try SiblingPairs.parse(["functions": [
+            ["source_entry": "0x100", "target_entry": "0x300", "level": "exact"],
+            ["source_entry": "0x1000", "target_entry": "0x1010", "level": "exact"],
+            ["source_entry": "0x2000", "target_entry": "0x2020", "level": "exact"]]])
+        pairs.sharedNumbers = [0x1000..<0x1900]
+        let sizes = [0x100: 0x20, 0x1000: 0x20, 0x2000: 0x20]
+        pairs = try pairs.checked(sourceSizes: sizes, targetSizes: [0x300: 0x20, 0x1010: 0x20, 0x2020: 0x20],
+                                  ramReferences: [:], ram: 0xF01000..<0xF01900).0
+        given.pairs = pairs
+        given.sizes = sizes
+        given.match = pairs.result(targetEntries: [0x300, 0x1010, 0x2020])
+        var shape = SiblingTransfer.RecordShape(key: ["address"], addresses: ["address", "readers"])
+        shape.ownSpace = ["address"]
+        given.recordShapes = ["eflash_area": shape]
+        let plan = SiblingTransfer.plan(given)
+        // 0x2004 lies in the flash data area the source's record names.
+        func text(_ plan: SiblingTransfer.Plan) -> String? {
+            writes(plan, "set/comment").first { $0["address"] as? String == "0x304" }?["text"] as? String
+        }
+        XCTAssertEqual(text(plan),
+                       "counts 0x1004 down, list at CODE 0x1014, calls FUN_1014, 0x2004, sets 0x1800")
+        let rows = writes(plan, "set/record").compactMap { ($0["upsert"] as? [[String: Any]])?.first }
+        XCTAssertEqual(rows.compactMap { $0["address"] as? String }, ["0x2000", "0x2008"])
+        XCTAssertEqual(rows.first?["readers"] as? [String], ["0x2024"])
+        XCTAssertEqual(rows.first?["meaning"] as? String, "log, read at 0x1008")
+        XCTAssertEqual(plan.numbersLeft.map { $0.numbers.sorted() }, [["0x1004", "0x2004"], ["0x1008", "0x2000"]])
+        XCTAssertEqual(plan.notCarried, ["description", "groups"])
+        // A link, and an address after the name of the function there, are the code's;
+        // after any other word or name it is not.
+        var linked = given
+        linked.source["comments"] = [["address": "0x104", "kind": "pre",
+            "text": "[Entry](0x1000), Entry (0x1000), Entry(0x1000), ReEntry (0x1000), the count (0x1000), Load (0x1000)"]]
+        XCTAssertEqual(text(SiblingTransfer.plan(linked)),
+                       "[Entry](0x1010), Entry (0x1010), Entry(0x1010), ReEntry (0x1000), the count (0x1000), Load (0x1000)")
+        linked.source["comments"] = [["address": "0x104", "kind": "pre",
+            "text": "SCANCODE 0x1000, case 0x02 (?C?CCASE at 0x100A), ends at CODE 0x200C, CODE 0x104, CODE 0x1700, [Gone](0x1700), FUN_CODE_1004"]]
+        XCTAssertEqual(text(SiblingTransfer.plan(linked)),
+                       "SCANCODE 0x1000, case 0x02 (?C?CCASE at 0x101A), ends at CODE 0x202C, CODE 0x304, CODE 0x1700 (NM-D562), [Gone](0x1700), FUN_CODE_1004")
+        XCTAssertEqual(SiblingTransfer.plan(linked).numbersLeft.first?.numbers, ["0x1000", "0x1700", "FUN_CODE_1004"])
+        // An XDATA byte a data pair sends elsewhere is not named silently.
+        linked.pairs?.data[0xF01500] = 0xF01508
+        linked.pairs?.data[0xF00E5A] = 0xF00E60
+        linked.pairs?.sharedNumbers = [0..<0x1900]
+        linked.pairs?.sharedBase = 0xF00000
+        linked.source["comments"] = [["address": "0x104", "kind": "pre", "text": "counts 0x1500 and 0x1501, 0x0E5A, 0xE5A, 0x5A, DAT_EXTMEM_0e5a, operand of the call at 0x1004: 02"]]
+        XCTAssertEqual(SiblingTransfer.plan(linked).numbersLeft.first?.numbers, ["0x1500", "0x0E5A", "0xE5A", "DAT_EXTMEM_0e5a"])
+        XCTAssertTrue(text(SiblingTransfer.plan(linked))?.hasSuffix("operand of the call at 0x1014: 02") == true)
+        // Nothing was written where the target's own text stands.
+        linked.target["comments"] = [["address": "0x304", "kind": "pre", "text": "Its own."]]
+        XCTAssertTrue(SiblingTransfer.plan(linked).numbersLeft.allSatisfy { !$0.place.hasPrefix("0x304") })
+        // The other chips' texts are placed as before.
+        given.pairs?.sharedNumbers = []
+        given.recordShapes = [:]
+        XCTAssertEqual(text(SiblingTransfer.plan(given)),
+                       "counts 0x1014 down, list at CODE 0x1014, calls FUN_1014, 0x2024, sets 0x1800")
+    }
+
     /// TOOL_CONTRACTS §16.1 L7: a shared type of another board's than the
     /// target's stays behind and what names it carries without it, a second
     /// time too; the source's name is no matter.

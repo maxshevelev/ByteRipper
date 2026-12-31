@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import ECImage
 import XCTest
 @testable import GhidraHost
 
@@ -29,5 +30,21 @@ final class SiblingTransferAnswerTests: XCTestCase {
         XCTAssertEqual(summary["unplaced_by_reason"] as? [String: Int], ["not_taken: no_variable": 1])
         let example = (summary["unplaced_examples"] as? [String: [String: Any]])?["not_taken: no_variable"]
         XCTAssertEqual(example?["detail"] as? String, "no local at a1:4 first used at 0x714")
+    }
+
+    /// TOOL_CONTRACTS §18 W16.
+    func testTheShortAnswerNamesWhatIsNotCarried() {
+        let summary = GhidraHost.transferSummary(["not_carried": ["groups", "origin"], "conflicts": [["what": "x"]]])
+        XCTAssertEqual(summary["not_carried"] as? [String], ["groups", "origin"])
+        XCTAssertEqual(summary["conflicts"] as? Int, 1)
+    }
+
+    func testTheNumbersXDATASharesWithCodeAreTheFamilys() {
+        XCTAssertEqual(GhidraHost.sharedNumbers(.ite8051), [0..<0x1000, 0x1000..<0x4000])
+        XCTAssertEqual(GhidraHost.sharedNumbers(.ene8051), [0xE800..<0xFC00, 0..<0x3000, 0xFC00..<0x10000])
+        XCTAssertEqual(GhidraHost.sharedNumbers(.iteNDS32), [])
+        XCTAssertEqual(GhidraHost.ownSpaceColumns("eflash_area", .ene8051), ["address"])
+        XCTAssertEqual(GhidraHost.ownSpaceColumns("gpio", .ene8051), [])
+        XCTAssertEqual(GhidraHost.ownSpaceColumns("eflash_area", .iteNDS32), [])
     }
 }

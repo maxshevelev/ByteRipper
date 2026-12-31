@@ -297,6 +297,8 @@ extension GhidraHost {
                 ["source": SiblingTransfer.hex($0.source), "from": $0.from.rawValue, "reason": $0.reason]
             }
             answer["pairs_digest"] = pairList.digest
+            answer["not_carried"] = plan.notCarried
+            answer["numbers_left_as_written"] = plan.numbersLeft.map { ["place": $0.place, "numbers": $0.numbers] }
             answer["similar"] = similar.rawValue
             if similar == .names {
                 // What carrying by names left of the similar pairs, by kind.
@@ -497,6 +499,9 @@ extension GhidraHost {
         pairs.identity = [Int(family.registers.lowerBound)..<Int(family.registers.upperBound)]
         pairs.boardRegisters = family.boardRegisters.map { Int($0.lowerBound)..<Int($0.upperBound) }
         let ram = Self.ecRAM(sourceState, family)
+        // On an 8051 a bare XDATA number reads as a code address (W16).
+        pairs.sharedNumbers = Self.sharedNumbers(family)
+        pairs.sharedBase = Int(family.linearSpaces["EXTMEM"] ?? 0)
         pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), ram]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
         var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:], sourceBodies: [Int: Set<Int>] = [:]
@@ -635,10 +640,13 @@ extension GhidraHost {
     func recordShapes(_ module: SHA256Digest, sameBoard: Bool = false) -> [String: SiblingTransfer.RecordShape] {
         guard let profile = try? recordProfile(module) else { return [:] }
         let addresses = (try? addressColumns(module)) ?? [:]
+        let family = (try? project(module).state())?.module.ec?.family
+        let chip = ECChipFamily.all.first { $0.id == family }
         var out: [String: SiblingTransfer.RecordShape] = [:]
         for record in profile.records {
             var shape = SiblingTransfer.RecordShape(key: record.key, addresses: addresses[record.id] ?? [],
                                                     board: !sameBoard && Self.boardRecords.contains(record.id))
+            shape.ownSpace = Self.ownSpaceColumns(record.id, chip)
             for column in record.columns {
                 if column.kind == .computed {
                     shape.computed.insert(column.id)
@@ -747,13 +755,28 @@ extension GhidraHost {
         return Carry(written: written, failures: failures)
     }
 
+    /// The numbers XDATA has on a chip where code has them too: its RAM and
+    /// its registers, counted from XDATA's own 0. None on a chip of one space.
+    static func sharedNumbers(_ family: ECChipFamily) -> [Range<Int>] {
+        guard let base = family.linearSpaces["EXTMEM"] else { return [] }
+        return ([family.ram, family.registers] + family.furtherRegisters)
+            .map { Int($0.lowerBound - base)..<Int($0.upperBound - base) }
+    }
+
+    /// The columns whose address is in a space of its own: a flash data
+    /// area's, on a chip of several spaces.
+    static func ownSpaceColumns(_ record: String, _ family: ECChipFamily?) -> Set<String> {
+        record == "eflash_area" && family?.linearSpaces.isEmpty == false ? ["address"] : []
+    }
+
     /// The answer with each list given as its count, and the reasons a
     /// list gives tallied — `downgraded`'s, `unplaced`'s — with their
     /// addresses taken out.
     static func transferSummary(_ answer: [String: Any]) -> [String: Any] {
         var out: [String: Any] = [:]
         for (key, value) in answer {
-            guard let list = value as? [Any] else { out[key] = value; continue }
+            // What it names is the answer, not how many.
+            guard key != "not_carried", let list = value as? [Any] else { out[key] = value; continue }
             out[key] = list.count
             var reasons: [String: Int] = [:], examples: [String: Any] = [:]
             for item in list {

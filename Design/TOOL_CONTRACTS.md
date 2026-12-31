@@ -2209,6 +2209,25 @@ not the date. The program and the published code were right all along.
 - `ghidra_sibling_match`, `ghidra_similar_match` and a transfer without `pairs` compare NDS32 modules only and refuse two
   8051 modules, naming `pairs`.
 
+**W16. Between two 8051 modules a number that code and another space share is not moved in a text.** XDATA, code and the
+flash data area each count from 0, so `0xF76B` in a comment may be a countdown in XDATA or a place in the code, and the number does not
+say which. For a transfer with `pairs`, in a comment, a name's reason and a record's words:
+- A bare number (`0x…`) stays as the source has it when it lies in the XDATA the family names (its RAM and its registers) or in an area the
+  source's `eflash_area` record gives (its address and size).
+- It is the code's where the text says so: the word `CODE` right before it (`CODE 0xF239`), a link's address
+  (`[Name](0xF239)`), brackets right after the name the source's review gives the function there (`Name (0xF239)`), or a comment of the
+  8051 pass (`?C?CCASE at 0xE028`, `operand of the call at 0xE028`). Such a number is placed whether or not the review knows it otherwise. Each number needs its own `CODE`: in
+  `CODE 0xF0E2–0xF627` the second has none.
+- `numbers_left_as_written` lists, by place, each number so left that the review or the pairs name as an address and that has another place here,
+  as code or as XDATA, or none; and each name Ghidra made with its space in it (`FUN_CODE_a92c`, `DAT_EXTMEM_0e5a`, `FUN_BANK2__8ae0`), which is not placed. A reviewer reads each. Text that was a conflict is not in it.
+- A number outside those ranges, and XDATA written at its linear place (`0xF0F76B`, W15), are placed as between any two firmwares.
+- The `address` of an `eflash_area` row is the area's own and stays the source's, also where the row says `in_image`: that tells where the
+  bytes lie, not which space the number counts in. Two firmwares may keep their areas at different places; a reviewer checks the address.
+- A later run does not put right what a build before this rule moved: a comment is a conflict then, a name's reason stays, and a shifted
+  `eflash_area` row stands beside the right one.
+- `not_carried` names what the source's review has and a transfer with `pairs` never writes: the description, groups, interfaces, origin, the
+  records' status and notes. This holds for every chip, and the short answer of a call with `pairs_file` or `summary` names them too.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

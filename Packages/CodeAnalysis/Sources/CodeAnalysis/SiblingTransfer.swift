@@ -113,6 +113,12 @@ public enum SiblingTransfer {
         /// The comments carried with addresses written as their places here:
         /// the place and each change, `0x1800 → 0x1808`.
         public var placedAddresses: [(place: String, changes: [String])] = []
+        /// Between firmwares: numbers of a text left as the source has them,
+        /// for they may name a place of another space (`sharedNumbers`): the
+        /// place, and each number the code's pairs would have changed.
+        public var numbersLeft: [(place: String, numbers: [String])] = []
+        /// Between firmwares: what the source's review has and no pair list carries.
+        public var notCarried: [String] = []
         /// Between firmwares: the source's items the pairs do not reach.
         public var outsidePairs = 0
         /// Functions whose name was a conflict: their signature carried
@@ -583,6 +589,10 @@ public enum SiblingTransfer {
         public var key: [String]
         /// Columns of code or data addresses, lists of them included.
         public var addresses: Set<String> = []
+        /// Of those, the columns of an address in a space of its own, the
+        /// same in both builds: a flash data area's on an 8051 (W16),
+        /// whether its bytes lie in the image or past it.
+        public var ownSpace: Set<String> = []
         /// Columns the owner works out itself: never written.
         public var computed: Set<String> = []
         /// Columns that are an offset into a base address (EC RAM's).
@@ -857,6 +867,13 @@ public enum SiblingTransfer {
         let pairs: [Int: SiblingMatch.Pair]
         /// What the source's review knows as an address of the image.
         let knownAddresses: Set<Int>
+        /// The pairs' shared numbers, and the source's flash data areas,
+        /// whose addresses are numbers of a space of their own too.
+        let sharedNumbers: [Range<Int>]
+        /// Whether a text of this chip says which numbers are code's (W16).
+        var codeIsSaid: Bool { input.pairs?.sharedNumbers.isEmpty == false }
+        /// The source's functions by entry, as its review names them.
+        let functionNames: [Int: String]
         var plan = Plan()
         /// A similar pair carries its names alone.
         var namesOnly: Bool { input.pairs != nil && input.similar == .names }
@@ -878,6 +895,22 @@ public enum SiblingTransfer {
                 if let value = address(item["address"]) { known.insert(value) }
             }
             knownAddresses = known
+            var shared = input.pairs?.sharedNumbers ?? []
+            for (id, shape) in input.recordShapes where input.pairs != nil && !shape.ownSpace.isEmpty {
+                let rows = ((input.source["records"] as? [String: Any])?[id] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
+                for row in rows {
+                    for column in shape.ownSpace {
+                        guard let start = address(row[column]) else { continue }
+                        shared.append(start..<start + max(address(row["size"]) ?? 1, 1))
+                    }
+                }
+            }
+            sharedNumbers = shared
+            var names: [Int: String] = [:]
+            for (at, item) in input.source["functions"] as? [String: Any] ?? [:] {
+                if let value = address(at), let name = (item as? [String: Any])?["name"] as? String, !name.isEmpty { names[value] = name }
+            }
+            functionNames = names
         }
 
         /// One item: written, already there, unchanged since the previous
@@ -965,6 +998,19 @@ public enum SiblingTransfer {
                 } else {
                     recordRows()
                 }
+                plan.notCarried = ["groups", "interfaces", "origin"].filter { key in
+                    switch input.source[key] {
+                    case let list as [Any]: !list.isEmpty
+                    case let object as [String: Any]: !object.isEmpty
+                    case let text as String: !text.isEmpty
+                    default: false
+                    }
+                }
+                if input.sourceDescription?.isEmpty == false { plan.notCarried.insert("description", at: 0) }
+                if object(input.source, "records").values.contains(where: { record in
+                    let record = record as? [String: Any]
+                    return ["status", "note"].contains { (record?[$0] as? String)?.isEmpty == false }
+                }) { plan.notCarried.append("record status and note") }
                 let carried = plan.writes
                 types()
                 // What they stand on is written before them.
@@ -1107,6 +1153,12 @@ public enum SiblingTransfer {
                 if let name = item["name"] as? String {
                     let placedReason = reasonCarries ? (item["reason"] as? String).map { placedText($0) } : nil
                     let reason = placedReason?.text
+                    let conflicts = plan.conflicts.count
+                    defer {
+                        if plan.conflicts.count == conflicts, let numbers = placedReason?.numbers, !numbers.isEmpty {
+                            plan.numbersLeft.append((place + " reason", numbers))
+                        }
+                    }
                     if let changes = placedReason?.changes, !changes.isEmpty {
                         plan.placedAddresses.append((place + " reason", changes))
                     }
@@ -1473,6 +1525,9 @@ public enum SiblingTransfer {
                 // Carried now or before, it still names an address of the
                 // source's that has no single place here.
                 if plan.conflicts.count == conflicts, placed.left { plan.addressComments.append(place) }
+                if plan.conflicts.count == conflicts, !placed.numbers.isEmpty {
+                    plan.numbersLeft.append((key, placed.numbers))
+                }
                 if plan.conflicts.count == conflicts, !placed.changes.isEmpty {
                     plan.placedAddresses.append((place, placed.changes))
                 }
@@ -1491,12 +1546,21 @@ public enum SiblingTransfer {
                 let place = hex(at)
                 var note = Self.changedNote(input.carriedFrom)
                 var earlier = input.previousCarriedFrom.map(Self.changedNote)
+                var numbers: [String] = []
                 if input.pairs != nil {
                     note = Self.similarNote(input.carriedFrom)
-                    if let text = plate(input.source, pair.source) { note += "\n\n" + placedText(text).text }
+                    if let text = plate(input.source, pair.source) {
+                        let placed = placedText(text)
+                        note += "\n\n" + placed.text
+                        numbers = placed.numbers
+                    }
                     earlier = input.previousCarriedFrom.map { from in
                         Self.similarNote(from) + (plate(input.previous, pair.source).map { "\n\n" + placedText($0).text } ?? "")
                     }
+                }
+                let conflicts = plan.conflicts.count
+                defer {
+                    if plan.conflicts.count == conflicts, !numbers.isEmpty { plan.numbersLeft.append((place + "/plate", numbers)) }
                 }
                 offer("plate comment", place: place, source: note, previous: earlier,
                       target: target[place + "/plate"]) {
@@ -1513,23 +1577,55 @@ public enum SiblingTransfer {
         /// label, a commented or equated instruction. Any other number in the
         /// image's range may be a mask or a size, and is left. `changes` says
         /// what was written; `left` that a known address had no single place,
-        /// or a number may have been one, and still reads as the source's.
-        func placedText(_ text: String) -> (text: String, left: Bool, changes: [String]) {
+        /// or a number may have been one, and still reads as the source's;
+        /// `numbers` those that may name another space's place (`sharedNumbers`).
+        func placedText(_ text: String) -> (text: String, left: Bool, changes: [String], numbers: [String]) {
             guard let pattern = try? NSRegularExpression(
-                pattern: "(0[xX]|\\b(?:FUN|DAT|LAB|PTR|SUB)_(?:ram_)?)([0-9A-Fa-f]{4,8})\\b") else { return (text, false, []) }
+                pattern: "(0[xX]|\\b(?:FUN|DAT|LAB|PTR|SUB)_(?:ram_)?)([0-9A-Fa-f]{1,8})\\b") else { return (text, false, [], []) }
             var out = text, left = false
+            var numbers: [(at: Int, text: String)] = []
             var changes: [String] = []
+            // Of a chip with several spaces, a name Ghidra made with its
+            // space in it (`FUN_CODE_a92c`, `FUN_BANK2__8ae0`) is not placed.
+            if codeIsSaid, let spaced = try? NSRegularExpression(
+                pattern: "\\b(?:FUN|DAT|LAB|PTR|SUB)_(?:CODE_|EXTMEM_|BANK[0-9]+__)[0-9A-Fa-f]+\\b") {
+                for match in spaced.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                    if let range = Range(match.range, in: text) { numbers.append((match.range.location, String(text[range]))) }
+                }
+            }
             let matches = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
             for match in matches.reversed() {
                 guard let whole = Range(match.range, in: out), let prefix = Range(match.range(at: 1), in: out),
                       let digits = Range(match.range(at: 2), in: out),
-                      let value = Int(out[digits], radix: 16), value >= 0x1000,
+                      let value = Int(out[digits], radix: 16) else { continue }
+                let said = codeIsSaid && out[prefix].hasPrefix("0") && saysCode(out[..<whole.lowerBound], value)
+                // A shorter one is a mask or a size, unless XDATA's data pairs
+                // send the byte of that number elsewhere.
+                let there = value + (input.pairs?.sharedBase ?? 0)
+                let movedXDATA = codeIsSaid && there != value && out[digits].count >= 3
+                    && places.pairList?.dataPlace(there).map { $0 != there } == true
+                    && sharedNumbers.contains { $0.contains(value) }
+                guard said || movedXDATA || (value >= 0x1000 && out[digits].count >= 4),
                       input.pairs != nil || value < input.imageSize else { continue }
                 let moved = places.moved(value)
                 // Between firmwares a place inside a paired datum is known
                 // as an address too: the list says what is there.
-                let known = knownAddresses.contains(value)
+                let known = said || knownAddresses.contains(value)
                     || places.pairList?.dataPlace(value) != nil || places.points?[value] != nil
+                // A bare number that code and another space share is code's
+                // only where the text says so. One the pairs would change,
+                // as code or as XDATA, is the reader's to settle.
+                if out[prefix].hasPrefix("0"), !said, sharedNumbers.contains(where: { $0.contains(value) }) {
+                    if movedXDATA || (value >= 0x1000 && known && places.placeReference(value) != value) {
+                        numbers.append((match.range.location, String(out[whole])))
+                    }
+                    continue
+                }
+                // A word after a link's address would break the link.
+                if said, places.placeReference(value) == nil, out[..<whole.lowerBound].hasSuffix("](") {
+                    numbers.append((match.range.location, String(out[whole])))
+                    continue
+                }
                 guard known, let place = places.placeReference(value) else {
                     if moved { left = true }
                     // Between firmwares the source's address says whose it
@@ -1565,7 +1661,19 @@ public enum SiblingTransfer {
                 out.replaceSubrange(whole, with: after)
                 changes.insert("\(before) → \(after)", at: 0)
             }
-            return (out, left, changes)
+            return (out, left, changes, numbers.sorted { $0.at < $1.at }.map(\.text))
+        }
+
+        /// Whether what stands before a number says it is the code's: the
+        /// word `CODE`, a link's bracket, the name of the function there
+        /// and an opening bracket, or the call of a Keil helper, as the pass
+        /// writes it (`?C?CCASE at 0xE028`, `operand of the call at 0xE028`).
+        func saysCode(_ before: Substring, _ value: Int) -> Bool {
+            if before.hasSuffix("](") || before.range(of: "(?:\\?C\\?[A-Z0-9]+|operand of the call) at $", options: .regularExpression) != nil { return true }
+            return (["CODE "] + (functionNames[value].map { [$0 + " (", $0 + "("] } ?? [])).contains { mark in
+                before.hasSuffix(mark)
+                    && before.dropLast(mark.count).last.map { !($0.isLetter || $0.isNumber || $0 == "_") } ?? true
+            }
         }
 
         /// Each address in `values` placed; nil when one cannot be.
@@ -1651,25 +1759,26 @@ public enum SiblingTransfer {
                 }
                 var before: [String: [String: Any]] = [:]
                 for row in rows(previous[id]) {
-                    var ignored = 0
-                    if let placed = placedPairRow(row, shape, dropped: &ignored) { before[key(placed, shape.key)] = placed }
+                    var ignored = 0, unsaid: [String] = []
+                    if let placed = placedPairRow(row, shape, dropped: &ignored, numbers: &unsaid) { before[key(placed, shape.key)] = placed }
                 }
                 var now: [String: [String: Any]] = [:]
                 for row in rows(target[id]) { now[key(row, shape.key)] = shape.bare(row) }
                 for row in rows(source[id]) {
-                    var dropped = 0
-                    guard let placed = placedPairRow(row, shape, dropped: &dropped) else {
+                    var dropped = 0, numbers: [String] = []
+                    guard let placed = placedPairRow(row, shape, dropped: &dropped, numbers: &numbers) else {
                         plan.unplaced.append(Unplaced(what: "record \(id) row \(key(row, shape.key))", source: id))
                         continue
                     }
                     let name = key(placed, shape.key)
-                    let written = plan.writes.count
+                    let written = plan.writes.count, conflicts = plan.conflicts.count
                     offer("record row", place: "\(id)/\(name)", source: RecordShape.said(placed)!,
                           previous: RecordShape.said(before[name]), target: RecordShape.said(now[name])) {
                         Write(path: "set/record", body: ["record": id, "upsert": [placed]], what: "record row",
                               place: "\(id)/\(name)")
                     }
                     if plan.writes.count > written { plan.droppedListItems += dropped }
+                    if plan.conflicts.count == conflicts, !numbers.isEmpty { plan.numbersLeft.append(("\(id)/\(name)", numbers)) }
                 }
             }
         }
@@ -1696,7 +1805,8 @@ public enum SiblingTransfer {
         /// placed the same way, its words' addresses written as here, and
         /// its confidence an inference. Nil when the key, or a single
         /// address, has no place.
-        func placedPairRow(_ row: [String: Any], _ shape: RecordShape, dropped: inout Int) -> [String: Any]? {
+        func placedPairRow(_ row: [String: Any], _ shape: RecordShape, dropped: inout Int,
+                           numbers: inout [String]) -> [String: Any]? {
             var placed = shape.bare(row)
             for (column, value) in placed {
                 if let base = shape.offsets[column] {
@@ -1714,6 +1824,9 @@ public enum SiblingTransfer {
                         } else { dropped += 1 }
                     }
                     placed[column] = kept
+                } else if shape.ownSpace.contains(column) {
+                    // The number alone does not say it is no code address.
+                    if let at = address(value), knownAddresses.contains(at), places.placeReference(at) != at { numbers.append(hex(at)) }
                 } else if shape.addresses.contains(column) {
                     if let list = value as? [Any] {
                         var kept: [Any] = []
@@ -1728,7 +1841,9 @@ public enum SiblingTransfer {
                         placed[column] = value is String ? hex(place) : place as Any
                     }
                 } else if let text = value as? String {
-                    placed[column] = placedText(text).text
+                    let words = placedText(text)
+                    placed[column] = words.text
+                    numbers += words.numbers
                 }
             }
             placed["confidence"] = "inference"
