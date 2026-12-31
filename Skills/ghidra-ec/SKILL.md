@@ -206,6 +206,11 @@ An EC image is one module of about 1000 functions. It is reviewed in batches, an
 ## 8. Another build of the same firmware
 
 A reviewed build starts the review of another build of the same firmware (G7–G11 below); a reviewed firmware for another board starts one for the same chip (G12–G14). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored, so publish it once before matching.
+
+**On an 8051 the matching does not work.** `ghidra_sibling_match` and `ghidra_similar_match` compare NDS32 code only and refuse two 8051 modules. There E16 and G12 do not apply, and E18 takes their place; the other rules hold.
+
+- **E18.** Between two 8051 modules, write the pairs yourself: read both functions of each pair, then give the list to `ghidra_sibling_transfer` as `pairs`, with `dry_run: true` first. Start with functions found by the same bytes (`find_bytes` on a stretch without addresses) or the same strings and registers. If the transfer refuses the source's revision as an older document, take the source and publish it again (`ghidra_take`, `ghidra_publish`), even with nothing changed.
+  Why: no tool checks these pairs, so a wrong one puts a function's name and comments on other code. An older document kept places by their offset inside a bank, and two functions at one offset became one.
 - **E16.** Pair two builds only when `ghidra_sibling_match` finds the shifts in runs and leaves few functions `unpaired`. A firmware for another board is not another build, even of the same chip.
   Why: the carry places every name by the pairing; two firmwares that only share an SDK pair their library functions, and the board's own code gets names from a different machine.
 - **E17.** After a carry, the coordinator assigns `changed_functions` and the `target_only` functions as batches of their own (E13). They are the only new review work in the build.
