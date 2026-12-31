@@ -22,7 +22,8 @@ published from a build nobody looked at.
 
 The team is read off the certificate in the keychain, never written down
 here (`Signing.xcconfig`). Notarization uses the `notarytool` keychain
-profile `apps-notary`. `--skip-notarization` signs and checks without
+profile named in `Skills/release/notary-profile.local`, one line, which git
+ignores. `--skip-notarization` signs and checks without
 submitting anything — a dry run; its image is not for publishing.
 
 Standard library only, like every script under Skills/.
@@ -49,7 +50,8 @@ ARCHS = {"arm64", "x86_64"}
 # What the app and the image carry beside the program: name there, file here.
 LICENCE_TEXTS = {"LICENSE.txt": "LICENSE", "THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.md"}
 IDENTITY = "Developer ID Application"
-NOTARY_PROFILE = "apps-notary"
+# The keychain profile's name is this Mac's own: git ignores the file.
+NOTARY_PROFILE_FILE = ROOT / "Skills/release/notary-profile.local"
 REPOSITORY = "https://github.com/maxshevelev/ByteRipper"
 # The feed the app's updater (Sparkle) reads: the newest release's own
 # appcast.xml, uploaded after its image, so it never names an image that is
@@ -70,6 +72,13 @@ README_RE = re.compile(r"\[\*\*ByteRipper [0-9.]+\*\*\]")
 def die(message: str) -> None:
     print(f"release: {message}", file=sys.stderr)
     sys.exit(1)
+
+
+def notary_profile() -> str:
+    name = NOTARY_PROFILE_FILE.read_text(encoding="utf-8").strip() if NOTARY_PROFILE_FILE.exists() else ""
+    if not name:
+        die(f"write the notarytool keychain profile's name into {NOTARY_PROFILE_FILE.relative_to(ROOT)}")
+    return name
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -150,7 +159,7 @@ def notarize(path: Path, work: Path) -> None:
     print(f"notarize {path.name} …")
     result = subprocess.run(
         ["xcrun", "notarytool", "submit", str(path),
-         "--keychain-profile", NOTARY_PROFILE, "--wait", "--output-format", "json"],
+         "--keychain-profile", notary_profile(), "--wait", "--output-format", "json"],
         capture_output=True, text=True)
     try:
         answer = json.loads(result.stdout)
@@ -162,7 +171,7 @@ def notarize(path: Path, work: Path) -> None:
         log = work / f"notary-{path.name}.json"
         if submission:
             subprocess.run(["xcrun", "notarytool", "log", submission,
-                            "--keychain-profile", NOTARY_PROFILE, str(log)],
+                            "--keychain-profile", notary_profile(), str(log)],
                            capture_output=True, text=True)
         die(f"notarization of {path.name} came back {status!r}; the log is {log}")
     print(f"notarize {path.name}: Accepted")
@@ -176,6 +185,8 @@ def staple(path: Path) -> None:
 # MARK: - build
 
 def build(out: Path, notarized: bool = True) -> Path:
+    if notarized:
+        notary_profile()  # Missing, it is said before the long build.
     version, build_number = current_version()
     team = developer_team()
     out.mkdir(parents=True, exist_ok=True)

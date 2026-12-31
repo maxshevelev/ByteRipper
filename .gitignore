@@ -21,6 +21,8 @@ ByteRipper.xcodeproj/
 
 # The developer's own signing team — personal, and not the repository's business.
 Signing.local.xcconfig
+# The name of this Mac's notarytool keychain profile, for the release script.
+Skills/release/notary-profile.local
 
 # Claude Code's per-user state. The tooling that used to live under
 # `.claude/skills/` now lives in `Skills/`, which is committed; what is left
