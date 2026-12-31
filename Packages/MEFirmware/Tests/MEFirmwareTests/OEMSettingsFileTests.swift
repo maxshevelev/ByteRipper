@@ -70,7 +70,7 @@ final class OEMSettingsFileTests: XCTestCase {
         XCTAssertEqual(try dropped(oem, old, numbered([(1, 1, [1]), (2, 1, [2]), (3, 0, [3])])), ["3"], "not the OEM's any more")
         func file(_ content: [UInt8]) -> [UInt8] { numbered([(0x1009_0100, 1, content)]) }
         let new = file(rules([(6, 0), (999, 0)]))
-        XCTAssertEqual(try dropped(file(rules([(6, 0), (7, 5)])), file(rules([(6, 0), (7, 1)])), new), ["10090100"])
+        XCTAssertEqual(try dropped(file(rules([(6, 0), (7, 5)])), file(rules([(6, 0), (7, 1)])), new), ["home/policy/cfgmgr/cfg_rules"])
         XCTAssertEqual(try dropped(file(rules([(6, 4), (7, 1)])), file(rules([(6, 0), (7, 1)])), new), [])
     }
 
@@ -240,6 +240,85 @@ final class OEMSettingsFileTests: XCTestCase {
         XCTAssertEqual(result.unread, ["home/pavp/hdcp_ports", "home/hci/sysintid1", "home/hci/lost"])
         XCTAssertEqual(result.uncertain, ["home/mca/eom"])
         XCTAssertFalse(result.isAMTUsed)
+    }
+
+    /// CSME 13 and 14 name a setting by its number, which says its file; the
+    /// integrity table behind the content is of a length of its own.
+    static func numbered(_ settings: [(id: Int, value: [UInt8])]) -> [UInt8] {
+        OEMSettingsFileTests().numbered(settings.map { ($0.id, 1, $0.value) })
+    }
+
+    func testTheRunningSettingsOfNumberedFilesAreTaken() throws {
+        let intel = Self.numbered([(0x1001_0000, [1, 1]), (0x1002_0000, [0]), (0x1009_0300, [1, 0, 0, 0]),
+                                   (0x1007_0000, [1]), (0x1009_0100, rules([(1, 0), (5, 0), (48, 0)]))])
+        for (major, platform, long, short) in [(13, 1, 0x28, 0x28), (13, 0x11, 0x38, 0x28), (14, 2, 0x28, 0x28),
+                                               (14, 5, 0x34, 0x34)] {
+            func file(_ index: Int, _ content: [UInt8], _ tail: Int) -> MFSLowLevelFile {
+                .init(index: index, content: Data(content + [UInt8](repeating: 0x77, count: tail)), intact: true)
+            }
+            let files = [file(20, [9], long), file(90, [1], long), file(79, [7, 0x80, 0, 0], short),
+                         file(30, [2], short), file(70, rules([(1, 8), (5, 8), (48, 1)]), long)]
+            let result = try OEMSettingsFile.rebuilt(from: files, old: intel, new: intel, major: major, platform: platform)
+            let isReadable = platform == 0x11
+            XCTAssertEqual(try values(result.stream, major: major), [
+                "home/gpio/csme_pins": [9], "home/mca/eom": [0], "home/policy/Bist/auto_config": [7, 0, 0, 0],
+                "home/pavp/hdcp_ports": [isReadable ? 2 : 1],
+                "home/policy/cfgmgr/cfg_rules": rules([(1, 0), (5, 8), (48, 0)]),
+            ], "CSME \(major), platform \(platform)")
+            XCTAssertEqual(result.unread, isReadable ? [] : ["home/pavp/hdcp_ports"])
+            XCTAssertEqual(result.uncertain, ["home/mca/eom", "home/policy/cfgmgr/cfg_rules"])
+            XCTAssertThrowsError(try OEMSettingsFile.rebuilt(from: Array(files.dropFirst()), old: intel, new: intel,
+                                                             major: major, platform: platform)) {
+                XCTAssertEqual($0 as? OEMSettingsFile.NotRebuilt, .missing(["home/gpio/csme_pins"]))
+            }
+        }
+    }
+
+    func testTheTraceSettingsAreNamedFromCSME13On() throws {
+        let content = Data([UInt8](repeating: 4, count: 1 + 0x28)), file6 = Self.numbered([(0x1000_2600, [1])])
+        let numbered = try OEMSettingsFile.rebuilt(from: [.init(index: 262, content: content, intact: true)],
+                                                   old: file6, new: file6, major: 13, platform: 1)
+        XCTAssertEqual(numbered.uncertain, ["home/ish_srv/trace_config"])
+        let intel = named([("ish_srv/trace_config", 1, 0, [1])])
+        XCTAssertEqual(rebuilt(running([("ish_srv/trace_config", [4])]), intel)?.uncertain, [])
+    }
+
+    /// Head and length as on a CSME 14 board: 4608 bytes built, 5076 running.
+    func testWhatTheEngineAppendsToTheLanesIsTakenOff() {
+        var built = [UInt8](repeating: 5, count: 4608)
+        built.replaceSubrange(2..<4, with: [0xFF, 0xFF])
+        built[10] = 8
+        built.replaceSubrange(20..<28, with: [0, 0x0F, 0, 0, 0, 0, 0, 0])
+        var running = built + [UInt8](repeating: 6, count: 468)
+        running.replaceSubrange(2..<4, with: [243, 32])
+        running[10] = 12
+        running.replaceSubrange(20..<24, with: [71, 90, 0, 15])
+        XCTAssertEqual(OEMSettingsFile.withoutAppendix(running), built)
+        XCTAssertEqual(OEMSettingsFile.withoutAppendix(built), built)
+        XCTAssertEqual(OEMSettingsFile.withoutAppendix([1, 2]), [1, 2])
+        // The head of a CSME 13 board, 3992 bytes built.
+        var short = [UInt8](repeating: 5, count: 3992)
+        short.replaceSubrange(2..<4, with: [0xFF, 0xFF])
+        short.replaceSubrange(8..<11, with: [0x0F, 0, 8])
+        short.replaceSubrange(18..<28, with: [0, 0x0F, 0, 0, 0, 0, 0, 0, 0, 0])
+        var used = short + [UInt8](repeating: 6, count: 384)
+        used.replaceSubrange(2..<4, with: [218, 192])
+        used[10] = 12
+        used.replaceSubrange(18..<22, with: [61, 186, 0, 15])
+        XCTAssertEqual(OEMSettingsFile.withoutAppendix(used), short)
+        running[20] = 0xFF
+        XCTAssertEqual(OEMSettingsFile.withoutAppendix(running), running, "a place outside the file")
+    }
+
+    /// What the engine adds is no change by the OEM, so it is not told as lost.
+    func testWhatTheEngineAddedIsNotADroppedSetting() throws {
+        let old = named([("a/x", 1, 0, [1]), ("a/y", 1, 0, [1]), ("policy/Bist/auto_config", 1, 0, [1, 0, 0, 0]),
+                         ("amt/skip_rtfd/ncsi", 1, 0, [7, 7])])
+        let files = running([("a/x", [1]), ("a/y", [1]), ("policy/Bist/auto_config", [1, 0x80, 0, 0]),
+                             ("amt/skip_rtfd/ncsi", [7, 7, 9, 9])])
+        let result = try OEMSettingsFile.rebuilt(from: files, old: old, new: named([("a/x", 1, 0, [1]), ("a/y", 1, 0, [1])]),
+                                                 major: 12, platform: 0)
+        XCTAssertEqual(result.dropped, [])
     }
 
     func testWithoutTheRunningSettingsNothingIsMadeUp() {

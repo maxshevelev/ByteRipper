@@ -261,7 +261,7 @@ final class MERegionCleanerTests: XCTestCase {
     func testWhatCannotBeCarriedOverIsRefused() throws {
         let factory = try factory(major: 14, platform: 2)
         XCTAssertEqual(refusal(try used(factory, major: 14, platform: 2, files: [(6, Self.intel), (9, [1])])),
-                       .noOEMConfiguration(isDamaged: false, .generation(14)))
+                       .noOEMConfiguration(isDamaged: false, .unreadable))
         XCTAssertEqual(refusal(try used(factory, major: 14, platform: 2, files: [(7, Self.oem), (9, [1])])),
                        .damagedFileSystem)
         let updated = try self.factory(major: 14, platform: 2, named: nil)
@@ -417,6 +417,25 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(unfit(dump, try factory(major: 12, platform: 0)), .damaged, "files 6 and 7 are no lists")
         XCTAssertEqual(unfit(dump, Data(repeating: 0xFF, count: 0x4000)), .noRegion)
         XCTAssertEqual(unfit(dump, Data(count: 8) + Data("_AMIPFAT".utf8) + Data(count: 0x4000)), .biosGuard)
+    }
+
+    /// As on 11 and 12: what the running files do not tell comes from the source.
+    func testALostFile7OfANumberedVolumeIsMadeAgain() throws {
+        func file(_ pins: UInt8, _ port: UInt8) -> [UInt8] {
+            OEMSettingsFileTests.numbered([(0x1001_0000, [pins]), (0x1007_0000, [port])])
+        }
+        let intel = file(1, 1), tail = [UInt8](repeating: 0x77, count: 0x28)
+        let factory = try factory(major: 14, platform: 2, files: [(6, intel), (7, file(9, 1))], named: intel)
+        let dump = try used(factory, major: 14, platform: 2, files: [(6, intel), (20, [9] + tail), (30, [5, 5] + tail)])
+        let outcome = try MERegionCleaner.clean(dump, fileTable: nil)
+        XCTAssertEqual(applied(outcome, to: dump), factory)
+        XCTAssertEqual(outcome.configuration, .init(isOEMRebuilt: true, unread: ["home/pavp/hdcp_ports"]))
+
+        let vendor = try self.factory(major: 14, platform: 2, files: [(6, intel), (7, file(4, 3))], named: intel)
+        let joined = try MERegionCleaner.clean(dump, fileTable: nil, source: OEMSettingsSource(vendor))
+        XCTAssertEqual(applied(joined, to: dump),
+                       try self.factory(major: 14, platform: 2, files: [(6, intel), (7, file(9, 3))], named: intel))
+        XCTAssertEqual(joined.configuration.source?.settings, ["home/pavp/hdcp_ports"])
     }
 
     /// The place of a descriptor is searched for, but not without end.

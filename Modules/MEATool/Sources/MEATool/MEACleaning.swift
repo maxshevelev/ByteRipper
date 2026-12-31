@@ -167,7 +167,7 @@ public enum MEACleaning {
     }
 
     /// By the file's name, as the Configuration tab heads it, or by the number
-    /// a file goes by from CSME 13 on.
+    /// where CSME 13 or 14 has one that is not known.
     static func name(_ path: String) -> String {
         path.contains("/") ? String(path.split(separator: "/").last ?? "") : "0x" + path
     }
@@ -189,6 +189,7 @@ public enum MEACleaning {
         case "sysintid3": return L("Reserved ID, not used")
         case "cfg_rules": return L("ME features: AMT, the MEBx menu and others")
         case "mphytbl": return L("Parameters of the PCH's high-speed lanes")
+        case "trace_config": return L("Trace settings of the sensor hub (ISH)")
         case "eom": return L("Whether the first boot closes End of Manufacturing")
         default: return L("Purpose unknown")
         }
@@ -198,8 +199,6 @@ public enum MEACleaning {
 
     static func explanation(_ cause: MERegionCleaner.Refusal.Cause) -> LocalizedText {
         switch cause {
-        case .generation(let major):
-            return L("For CSME %1$@, restoring it from the MFS working files is not supported.", String(major))
         case .unreadable:
             return L("It cannot be restored from the MFS working files: they cannot be read.")
         case .missing(let paths):

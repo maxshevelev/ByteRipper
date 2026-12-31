@@ -40,7 +40,7 @@ public enum MERegionCleaner {
         /// File 7 was gone: it is made from the running settings.
         public var isOEMRebuilt = false
         /// Settings the OEM had changed and the firmware's own file 6 does not
-        /// have any more, by path, or by number from CSME 13 on.
+        /// have any more, by path, or by number where that is not known.
         public var dropped: [String] = []
         /// The settings that could not be read for that, by path. They hold
         /// Intel's default, the three system ids zeros.
@@ -134,8 +134,6 @@ public enum MERegionCleaner {
 
         /// Why the running files do not give the OEM settings.
         public enum Cause: Sendable, Equatable {
-            /// It is worked out for CSME 11 and 12 alone.
-            case generation(Int)
             case unreadable
             /// These are gone, by path.
             case missing([String])
@@ -256,7 +254,6 @@ public enum MERegionCleaner {
             guard let whole = try given?.settings(for: new, major: major, platform: platform) else {
                 let cause: Refusal.Cause
                 switch reason {
-                case .generation: cause = .generation(major)
                 case .unreadable: cause = .unreadable
                 case .missing(let paths): cause = .missing(paths)
                 }

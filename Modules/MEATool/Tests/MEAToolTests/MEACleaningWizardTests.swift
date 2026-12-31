@@ -181,7 +181,7 @@ final class MEACleaningWizardTests: XCTestCase {
         var wizard = wizard(.failure(MERegionCleaner.Refusal.foreignIntelConfiguration))
         wizard.goOn()
         wizard.choose(.init(name: "a.bin", isIntel: true, version: own, result: .failure(
-            MERegionCleaner.Refusal.noOEMConfiguration(isDamaged: false, .generation(13)))))
+            MERegionCleaner.Refusal.noOEMConfiguration(isDamaged: false, .missing(["home/a/x"])))))
         XCTAssertTrue(texts(wizard.screen.right).contains("intel.cfg found"))
         wizard.goOn()
         XCTAssertEqual(title(wizard), "Cleaning needs a file with the OEM settings")

@@ -8,11 +8,12 @@ import Foundation
 /// them. So it follows from a file 6 and a value for each OEM row.
 enum OEMSettingsFile {
     struct Row: Equatable {
-        /// The path, or the file's number from CSME 13 on. A folder's ends in "/".
+        /// The path; the number where CSME 13 or 14 has one that is not known.
+        /// A folder's ends in "/".
         let key: String
         let isFolder: Bool
         let isOEM: Bool
-        let isEncrypted: Bool
+        var isEncrypted: Bool
         /// The row's own bytes: all but size and offset are carried over.
         let bytes: [UInt8]
         let value: [UInt8]
@@ -52,7 +53,9 @@ enum OEMSettingsFile {
         for index in 0..<count {
             let at = 4 + index * length
             let bytes = Array(file[at..<(at + length)])
-            var key = String(little(bytes, 0, 4), radix: 16), isFolder = false, isEncrypted = false
+            let known = isNamed ? nil : NumberedSettings.byNumber[little(bytes, 0, 4)]
+            var key = known?.path ?? String(little(bytes, 0, 4), radix: 16)
+            var isFolder = false, isEncrypted = known?.isEncrypted ?? false
             let options = little(bytes, isNamed ? 16 : 10, 2)
             let size = little(bytes, isNamed ? 18 : 8, 2), offset = little(bytes, isNamed ? 24 : 4, 4)
             if isNamed {
@@ -134,33 +137,16 @@ enum OEMSettingsFile {
         return before.filter { places.contains($0.key) }.count * 2 > before.count
     }
 
-    /// The file 7 a board of CSME 11 or 12 was built with, as far as its running
-    /// files in `/home` tell. `old` is the file 6 of the volume, `new` the
+    /// The file 7 a board was built with, as far as its running files tell. `old` is the file 6 of the volume, `new` the
     /// firmware's own. Throws where the running files do not read, or one is gone:
-    /// all 59 dumps at hand have every setting that is not encrypted.
+    /// all 90 dumps at hand have every setting that is not encrypted.
     static func rebuilt(from files: [MFSLowLevelFile], old: [UInt8], new: [UInt8],
                         major: Int, platform: Int) throws -> Written {
-        guard major == 11 || major == 12 else { throw NotRebuilt.generation }
-        guard let home = MFSHomeDecoder.homeDirectory(files: files, variant: "CSME", major: major,
-                                                      minor: 0, hotfix: 0, platform: platform),
-              let before = rows(old, major: major), let after = rows(new, major: major)
+        guard let before = rows(old, major: major).map({ readable($0, on: platform) }),
+              let after = rows(new, major: major).map({ readable($0, on: platform) }),
+              let running = major < 13 ? named(files, major: major, platform: platform)
+                  : numbered(before, files: files, platform: platform)
         else { throw NotRebuilt.unreadable }
-        var running: [String: (isEncrypted: Bool, content: [UInt8]?)] = [:]
-        let contents = Dictionary(files.map { ($0.index, $0) }) { first, _ in first }
-        func walk(_ entries: [MFSHomeRecord], _ path: String) {
-            for entry in entries {
-                let key = path + "/" + entry.name
-                if entry.isFolder { walk(entry.children, key); continue }
-                // A file nothing was written into has a row and either no
-                // content or its integrity table alone.
-                let file = contents[entry.fileIndex]
-                let isLost = file.map { !$0.intact || (entry.size == 0 && !$0.content.isEmpty && entry.integrity == nil) }
-                    ?? entry.integrityProtection
-                running[key] = (entry.encryptionProtection,
-                                isLost ? nil : [UInt8](file?.content.prefix(entry.size) ?? Data()))
-            }
-        }
-        walk(home.entries, "home")
 
         let settings = before.filter { !$0.isFolder && $0.isOEM && !$0.isEncrypted }
         guard !settings.isEmpty else { throw NotRebuilt.unreadable }
@@ -183,12 +169,13 @@ enum OEMSettingsFile {
                 // The tool writes zeros for the three ids Intel leaves empty.
                 return row.value.isEmpty && row.name.hasPrefix("sysintid") ? [0, 0, 0, 0] : row.value
             }
-            if changing.contains(row.key) { uncertain.append(row.key) }
+            // The last was seen on one board of 13, and on none of 11 and 12.
+            if changing.contains(row.key) || (major >= 13 && row.key == trace) { uncertain.append(row.key) }
             if state.contains(row.key) {
                 if amtState.contains(row.key), file.content != defaults[row.key] { isAMTUsed = true }
                 return row.value
             }
-            guard let content = file.content,
+            guard let content = file.content.map({ asBuilt($0, of: row) }),
                   // Empty where Intel has a value: known of the clock profiles
                   // and of `csme_pins` alone, elsewhere it may be a lost file.
                   !content.isEmpty || row.value.isEmpty || spareProfiles.contains(row.key) || row.key == pins,
@@ -200,7 +187,7 @@ enum OEMSettingsFile {
             return value
         }
         let read = before.compactMap { row in
-            running[row.key].flatMap { $0.isEncrypted || state.contains(row.key) ? nil : $0.content }.map { (row, $0) }
+            running[row.key].flatMap { $0.isEncrypted || state.contains(row.key) ? nil : $0.content }.map { (row, asBuilt($0, of: row)) }
         }
         let dropped = dropped(read, defaults: defaults, from: after, major: major, isRunning: true)
         guard let stream else { throw NotRebuilt.unreadable }
@@ -209,9 +196,87 @@ enum OEMSettingsFile {
 
     /// Why the running files do not give a file 7.
     enum NotRebuilt: Error, Equatable {
-        case generation, unreadable
+        case unreadable
         /// By path.
         case missing([String])
+    }
+
+    /// A running file. No content where it is lost or damaged.
+    private typealias Running = (isEncrypted: Bool, content: [UInt8]?)
+
+    /// The running files of CSME 11 and 12, which has them in folders, by path.
+    private static func named(_ files: [MFSLowLevelFile], major: Int, platform: Int) -> [String: Running]? {
+        guard let home = MFSHomeDecoder.homeDirectory(files: files, variant: "CSME", major: major,
+                                                      minor: 0, hotfix: 0, platform: platform) else { return nil }
+        var running: [String: Running] = [:]
+        let contents = Dictionary(files.map { ($0.index, $0) }) { first, _ in first }
+        func walk(_ entries: [MFSHomeRecord], _ path: String) {
+            for entry in entries {
+                let key = path + "/" + entry.name
+                if entry.isFolder { walk(entry.children, key); continue }
+                // A file nothing was written into has a row and either no
+                // content or its integrity table alone.
+                let file = contents[entry.fileIndex]
+                let isLost = file.map { !$0.intact || (entry.size == 0 && !$0.content.isEmpty && entry.integrity == nil) }
+                    ?? entry.integrityProtection
+                running[key] = (entry.encryptionProtection,
+                                isLost ? nil : [UInt8](file?.content.prefix(entry.size) ?? Data()))
+            }
+        }
+        walk(home.entries, "home")
+        return running
+    }
+
+    /// Those of 13 and 14, where a setting's number says which file it is.
+    private static func numbered(_ settings: [Row], files: [MFSLowLevelFile], platform: Int) -> [String: Running] {
+        let contents = Dictionary(files.map { ($0.index, $0) }) { first, _ in first }
+        var running: [String: Running] = [:]
+        for row in settings {
+            guard let setting = NumberedSettings.byPath[row.key], let index = setting.fileIndex(on: platform),
+                  let file = contents[index] else { continue }
+            // Behind every one of them is its integrity table, longer on 14.5 and,
+            // for most settings, on platform 0x11 of 13.
+            let tail = platform == 5 ? 0x34 : platform == 0x11 && !setting.isShortOn11 ? 0x38 : 0x28
+            let isWhole = file.intact && file.content.count >= tail
+            running[row.key] = (row.isEncrypted, isWhole ? [UInt8](file.content.dropLast(tail)) : nil)
+        }
+        return running
+    }
+
+    private static func readable(_ rows: [Row], on platform: Int) -> [Row] {
+        guard platform == 0x11 else { return rows }
+        return rows.map { row in
+            var row = row
+            if NumberedSettings.byPath[row.key]?.isReadableOn11 == true { row.isEncrypted = false }
+            return row
+        }
+    }
+
+    /// A running value without what the engine has added to it.
+    private static func asBuilt(_ content: [UInt8], of row: Row) -> [UInt8] {
+        switch row.key {
+        case lanes: return withoutAppendix(content)
+        // Bit 15: the test has run.
+        case selfTest where content.count == 4: return [content[0], content[1] & 0x7F, content[2], content[3]]
+        // Seven bytes of settings, fifteen where AMT has run.
+        case "home/amt/skip_rtfd/ncsi" where !row.value.isEmpty: return Array(content.prefix(row.value.count))
+        default: return content
+        }
+    }
+
+    /// The table of the high-speed lanes as the factory wrote it: the engine
+    /// appends to it, and notes in the head where its part begins and a checksum.
+    static func withoutAppendix(_ lanes: [UInt8]) -> [UInt8] {
+        // The field is two bytes further on in the longer of the two heads.
+        guard lanes.count >= 28, lanes[10] == 12,
+              case let field = lanes[8] == 0x0F ? 18 : 20, lanes[field + 1] & 0xF == 0xA else { return lanes }
+        let length = ((Int(lanes[field]) << 4 | Int(lanes[field + 1]) >> 4) + 11) * 4
+        guard length < lanes.count else { return lanes }
+        var out = Array(lanes[..<length])
+        out.replaceSubrange(2..<4, with: [0xFF, 0xFF])
+        out[10] = 8
+        out.replaceSubrange(field..<28, with: [0, 0x0F] + [UInt8](repeating: 0, count: 26 - field))
+        return out
     }
 
     /// `file` with the values of `keys` that `other` holds. Both are written
@@ -247,29 +312,34 @@ enum OEMSettingsFile {
     /// Came out other than the OEM's on 6, 5 and 3 of the 15 boards that could
     /// be checked.
     private static let changing: Set<String> = [
-        rules, "home/chipsetinit/mphytbl", "home/icc/mphytbl", "home/mca/eom",
+        rules, lanes, "home/icc/mphytbl", "home/mca/eom",
     ]
+    private static let trace = "home/ish_srv/trace_config"
+    private static let lanes = "home/chipsetinit/mphytbl"
     private static let pins = "home/gpio/csme_pins"
     private static let rules = "home/policy/cfgmgr/cfg_rules"
     /// A rule: number (4 bytes), access (3), length of the value (1), value (4). 999 numbers a place
     /// that is not in use; which are, differs between builds.
     private static let ruleLength = 12, unusedRule = 999
     /// The rules whose value is the engine's own finding, not a setting.
-    private static let runningRules: Set<Int> = [0, 1, 2, 29, 31, 32]
+    /// No OEM has set one of them on any image at hand.
+    private static func runningRules(_ major: Int) -> Set<Int> {
+        major < 13 ? [0, 1, 2, 29, 31, 32] : [0, 1, 2, 29, 31, 32, 48, 49]
+    }
     private static let selfTest = "home/policy/Bist/auto_config"
 
     /// `value` for `row`, whose default was `old` in the file 6 it was made
     /// for. Nil where it does not fit the row.
     private static func merged(_ value: [UInt8], over old: [UInt8]?, into row: Row, major: Int,
                                isRunning: Bool) -> [UInt8]? {
-        if isRules(row, major: major) {
+        if isRules(row) {
             // One file of many settings: each is judged by itself.
             guard let set = ruleValues(value), ruleValues(row.value) != nil,
                   let before = old.map(ruleValues) ?? [:] else { return nil }
             var out = row.value
             for at in stride(from: 0, to: out.count, by: ruleLength) {
                 let number = little(out, at, 4)
-                guard number != unusedRule, !(isRunning && runningRules.contains(number)),
+                guard number != unusedRule, !(isRunning && runningRules(major).contains(number)),
                       let setting = set[number] else { continue }
                 // An OEM changes the access of a rule too (rule 7 on 4 of 43 dumps).
                 if setting.access != before[number]?.access {
@@ -280,11 +350,6 @@ enum OEMSettingsFile {
                 }
             }
             return out
-        }
-        if isRunning, row.key == selfTest, value.count == 4 {
-            // Bit 15: the test has run.
-            let setting = [value[0], value[1] & 0x7F, value[2], value[3]]
-            return setting == old ? row.value : setting
         }
         return value == old ? unset(row) : value
     }
@@ -297,19 +362,19 @@ enum OEMSettingsFile {
         return values.filter { row, value in
             guard !row.isFolder, row.isOEM, value != defaults[row.key] else { return false }
             guard let place = places[row.key] else { return true }
-            guard isRules(row, major: major), let set = ruleValues(value), let known = ruleValues(place.value)
+            guard isRules(row), let set = ruleValues(value), let known = ruleValues(place.value)
             else { return false }
             let before = defaults[row.key].flatMap(ruleValues) ?? [:]
             return set.contains { number, rule in
-                known[number] == nil && !(isRunning && runningRules.contains(number))
+                known[number] == nil && !(isRunning && runningRules(major).contains(number))
                     && (before[number].map { $0 != rule } ?? true)
             }
         }.map(\.row.key)
     }
 
     /// From CSME 13 on a file goes by its number; the first byte is the table's.
-    private static func isRules(_ row: Row, major: Int) -> Bool {
-        major < 13 ? row.key == rules : Int(row.key, radix: 16).map { $0 & 0xFF_FFFF } == 0x09_0100
+    private static func isRules(_ row: Row) -> Bool {
+        row.key == rules || Int(row.key, radix: 16).map { $0 & 0xFF_FFFF } == 0x09_0100
     }
 
     private static func ruleValues(_ file: [UInt8]) -> [Int: (access: [UInt8], value: [UInt8])]? {

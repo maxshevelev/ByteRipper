@@ -229,9 +229,12 @@ Every cleaned dump reads as clean when it is cleaned again.
 ## 6. When it must be refused, and what it does not cure
 
 **File 7 is missing** (CSME 11–14). It holds the OEM settings, and the engine
-drops it on many boards: 54 of 64 used CSME 11 dumps, 8 of 36 CSME 12, none of 13
-and 14. On CSME 11 and 12 it is made again from the running files in `/home`
-(`OEMSettingsFile`).
+drops it on many boards: 54 of 64 used CSME 11 dumps, 8 of 36 CSME 12, none of 31
+of 13 and 14. It is made again from the running files (`OEMSettingsFile`): those
+in `/home` on CSME 11 and 12; on 13 and 14 a setting's number says its low-level
+file (`NumberedSettings`, from the `FTBL` tables of `FileTable.dat`). Behind the
+content is the integrity table: 0x28 bytes, 0x34 on 14.5, and on platform 0x11
+of 13 0x38 where bit 3 of the access field of `FTBL` is set.
 
 File 7 is file 6's own list cut down to its folders and the records an OEM may
 set (flag bit 0), in file 6's order, with the values packed behind it in that
@@ -243,14 +246,16 @@ one in the values. So only the values are in question:
 |---|---|
 | encrypted (HDCP and LSPCON ports, the three system ids, `arben`, `segreto`) | file 6's; four zeros for the system ids, which it leaves empty. **Named in the question** |
 | the engine's own state: `mbp`, `dynregs`, `eom`, `invokemebx`, `fwuavgerase`, `fwuavgwrite`, four AMT files | file 6's |
-| `cfg_rules`, 55 settings in one file, matched by their numbers | the running file's, but for numbers 0, 1, 2, 29, 31 and 32, which are the engine's findings: file 6's |
+| `cfg_rules`, 55 settings in one file, matched by their numbers | the running file's, but for numbers 0, 1, 2, 29, 31 and 32, which are the engine's findings, and on 13 and 14 for 48 and 49 too: file 6's |
+| `mphytbl` | the running file's without what the engine appends: its head says where that begins (bytes 20 and 21, in dwords less 11; 18 and 19 where byte 8 is 0x0F), and bytes 2, 3, 10 and those from there to 27 go back to what every built one of that head has |
+| `skip_rtfd/ncsi` | the running file's first bytes, as many as file 6 has: 15 for 7 on one board with AMT in use |
 | `auto_config` | the running file's without bit 15, "the test has run" |
 | `icc/prof1`…`prof15` that are not running | empty, as in all 70 images of CSME 11 |
 | a record the old file 6 did not have | the new file 6's |
 | the rest | the running file's |
 
 It is refused when a record the old file 6 has, other than an encrypted one, is
-not running: none is missing in the 59 local dumps. An empty running file where
+not running: none is missing in the 90 local dumps. An empty running file where
 file 6 has a value is known of `prof1`…`prof15` and `csme_pins` alone; any other
 gets file 6's value and is named with the encrypted ones. Where file 6 has none
 either, a lost file cannot be told from an empty one. End of
@@ -264,10 +269,17 @@ What they were: `hdcp_ports` on 10, `cfg_rules` on 6,
 `mphytbl` on 5, `sysintid1` on 4, `eom` on 3, `lspcon_port` on 1. A Quanta TMAA
 whose file 7 is gone was compared with the vendor's image: one record of 57
 differs, `hdcp_ports`. FIT 12.0.85 rebuilt the same dump with four differences.
+The same on the 31 used dumps of 13 and 14, all of which have file 7 and every
+running file: of 40 to 81 settings none came out wrong on 14 dumps, one on 10, two
+on 4, three on 2, four on 1. They were `hdcp_ports` on 12, `mphytbl` on 4 (a BIOS
+had brought a newer one), `eom` on 5, `cfg_rules` on 4, `lspcon_port` on 1 and
+`trace_config` on a Surface Pro 7, all of them named in the question; and on the
+same Surface `INTC_pdt`, where the running copy is wanted (§4).
 A CSME 11.8.92 dump without file 7 and with a foreign file 6, against FIT's
 build: `eom` and four rules of `cfg_rules` differ.
 No engine state but `eom`, and none of the six rules, held a factory value of its
-own there; that is not asked about. The question names `cfg_rules`, `mphytbl` and `eom` as those that may differ.
+own there; that is not asked about. The question names `cfg_rules`,
+`mphytbl`, `eom` and, on 13 and 14, `trace_config` as those that may differ.
 
 **File 6 is not the firmware's** (CSME 11–14). The signed manifest holds its
 SHA-256. A field update of the ME replaces the code and leaves the old file: 6
@@ -319,7 +331,7 @@ for apart: a file 6 may come from any board, and nothing else is taken with it.
   question are taken: the encrypted and lost ones and those that may differ. The
   board's own running values stay for the rest. A setting the file does not have
   keeps what it would hold without the file.
-- Where file 7 cannot be made, all of it is taken, the sensor configuration
+- Where file 7 cannot be made, as a running file is lost, all of it is taken, the sensor configuration
   excepted (§4).
 - The file can order End of Manufacturing closed; the question then says so.
 - A Corporate file has no use for a Consumer ME: most of its settings have no
