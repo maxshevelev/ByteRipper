@@ -1,4 +1,5 @@
 import AppKit
+import AppPalette
 import HelpUI
 import Localization
 import LocalizedText
@@ -300,7 +301,7 @@ import MEATool
         case .warning: sign = MEACleaningAlert.symbol("exclamationmark.triangle", .systemOrange)
         case .done: sign = MEACleaningAlert.symbol("checkmark", .secondaryLabelColor)
         case .waiting: sign = MEACleaningAlert.symbol("circle.dotted", .tertiaryLabelColor)
-        case .failed: sign = MEACleaningAlert.symbol("xmark", .systemRed)
+        case .failed: sign = MEACleaningAlert.symbol("xmark", SemanticColors.bad)
         case .running:
             let spinner = NSProgressIndicator()
             spinner.style = .spinning

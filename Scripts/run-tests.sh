@@ -303,7 +303,9 @@ if [ "$packages" = yes ] && [ -z "$only" ] && [ -z "$only_group" ]; then
             sweep_package_test_prefs
             continue
         fi
-        ( cd "$package" && swift test 2>&1 ) | report "$log" summary
+        # One with no tests is built: `swift test` fails where it finds none.
+        verb=test; [ -d "$package/Tests" ] || verb=build
+        ( cd "$package" && swift "$verb" 2>&1 ) | report "$log" summary
         if [ "${PIPESTATUS[0]:-0}" -ne 0 ]; then
             failed=1
             explain "$log"

@@ -128,8 +128,10 @@ final class ECFirmwareTests: XCTestCase {
     /// An address as bytes counts for a routine that stores them to the flash
     /// address registers, past the read too, and for no other flash routine.
     func testOnlyARoutineThatTakesBytesGetsAnAddressAsBytes() throws {
+        // Asked for here: a skip thrown inside an assertion counts as a failure.
+        let whole = try image()
         func references(calling routine: Int, _ bytes: [UInt8]) throws -> [ECFirmware.FlashReference] {
-            var slice = try image()
+            var slice = whole
             // movi55 r0..r2, then jal, over the timer call at 0x15424.
             let at = 0x15424, call = at + 6
             var code: [UInt8] = []
