@@ -1,0 +1,520 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "Данные ME привязаны к чипсету платы",
+     "say": "Эм-йе-регион работавшей платы хранит данные, привязанные к её чипсету. После замены чипсета эти данные недействительны.",
+     "fix": [
+      [
+       "\\+?Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "Эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 4.4,
+     "hold": 5.4,
+     "pause": 0.5,
+     "text": "Чужой ME-регион: долгое включение, перезагрузки или нет запуска",
+     "say": "С чужим эм-йе-регионом плата может долго включаться, перезагружаться по таймеру или не включиться совсем.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    },
+    {
+     "at": 9.8,
+     "hold": 18.6,
+     "pause": 0.5,
+     "text": "Initialized: ME на этой плате уже работал",
+     "say": "Для примера откроем дамп ноутбука эйсер в анализаторе. Состояние «Инишиалайзд»: эм-йе на этой плате уже работал и записал свои данные.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ],
+      [
+       "\\+?о\\+?е\\+?м(?!\\+)",
+       "о+ем"
+      ],
+      [
+       "(?i)(о)ткр\\+?о\\+?ем",
+       "\\1ткр+оем"
+      ]
+     ]
+    },
+    {
+     "at": 20.6,
+     "hold": 23.4,
+     "pause": 0.5,
+     "text": "EOM: первое включение закроет режим производства",
+     "say": "Строка «Энд оф мэньюфэкча» предупреждает: первое включение закроет режим производства. На новом чипсете это необратимо.",
+     "fix": [
+      [
+       "\\+?Э\\+?н\\+?д\\+?\\ \\+?о\\+?ф\\+?\\ \\+?м\\+?э\\+?н\\+?ь\\+?ю\\+?ф\\+?э\\+?к\\+?ч\\+?а(?!\\+)",
+       "Энд оф мэньюф+экча"
+      ]
+     ]
+    },
+    {
+     "at": 25.6,
+     "hold": 27,
+     "pause": 0.5,
+     "text": "Как этого избежать: во второй части",
+     "say": "Как оставить режим производства открытым и не зафиксировать фьюзы чипсета под конкретную плату, расскажем во второй части ролика."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "MFS: рабочие данные, их создаёт сам ME",
+     "say": "В эм-йе-регионе есть два набора данных. Рабочие данные, эм-эф-эс, создаёт сам эм-йе, работающий в составе чипсета.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ],
+      [
+       "\\+?э\\+?м\\+?\\-\\+?э\\+?ф\\+?\\-\\+?э\\+?с(?!\\+)",
+       "эм-эф-+эс"
+      ]
+     ]
+    },
+    {
+     "at": 10.2,
+     "hold": 13,
+     "pause": 0.5,
+     "text": "FITC: конфигурация производителя (OEM)",
+     "say": "Конфигурацию производителя оем, задают при сборке образа.",
+     "fix": [
+      [
+       "\\+?о\\+?е\\+?м(?!\\+)",
+       "о+ем"
+      ]
+     ]
+    },
+    {
+     "at": 15.6,
+     "hold": 19.8,
+     "pause": 0.5,
+     "text": "Clear ME: удалить рабочие данные, вернуть конфигурацию OEM",
+     "say": "Нажимаем «Клиэр эм-йе». Программа удалит рабочие данные и вернёт регион к конфигурации производителя.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ],
+     "speed": 0.88
+    },
+    {
+     "at": 22.4,
+     "hold": 29,
+     "pause": 0.5,
+     "text": "Очищаемые области и предупреждения",
+     "say": "В окне перечислены области, которые будут очищены, и предупреждения. Прочитайте их до записи в чип памяти."
+    },
+    {
+     "at": 32.4,
+     "hold": 40,
+     "pause": 0.5,
+     "text": "Configured: данных прежнего чипсета в регионе нет",
+     "say": "Подтверждаем. Состояние сменилось на «Кон-фигурд»: конфигурация производителя на месте, данных прежнего чипсета в регионе нет."
+    },
+    {
+     "at": 41.4,
+     "hold": 43,
+     "pause": 0.5,
+     "text": "Рабочие данные появятся при первом включении",
+     "say": "При первом включении эм-йе создаст рабочие данные заново.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Lenovo NM-E231: до первого включения и после него",
+     "say": "Проверим результат на другой плате. Есть два её дампа: до первого включения и после него."
+    },
+    {
+     "at": 6.2,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "Очищаем дамп, снятый после включения",
+     "say": "Очищаем второй дамп и сравниваем с первым."
+    },
+    {
+     "at": 17.4,
+     "hold": 22,
+     "pause": 0.5,
+     "text": "Файлы совпадают байт в байт",
+     "say": "Эм-йе-регион совпал полностью, байт в байт. Это то же состояние, в котором регион записал производитель.",
+     "fix": [
+      [
+       "\\+?Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "Эм-й+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "Файла с настройками OEM (fitc.cfg) в MFS нет",
+     "say": "В си-эс-эм-йе, с одиннадцатого по четырнадцатое поколение исходной конфигурации производителя на поработавшей плате может не оказаться. Эм-йе достаточно рабочих данных, и со временем он может удалить исходную оем-конфигурацию.",
+     "fix": [
+      [
+       "\\+?с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "си-эс-эм-й+е"
+      ],
+      [
+       "\\+?Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "Эм-й+е"
+      ],
+      [
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ],
+      [
+       "\\+?о\\+?е\\+?м(?!\\+)",
+       "о+ем"
+      ]
+     ],
+     "speed": 0.92
+    },
+    {
+     "at": 11.2,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "Конфигурация восстанавливается по рабочим данным",
+     "say": "Программа попытается восстановить конфигурацию производителя по рабочим данным."
+    },
+    {
+     "at": 19,
+     "hold": 27.6,
+     "pause": 0.5,
+     "text": "Зашифрованные настройки: из BIOS производителя или дампа такой же платы",
+     "say": "Зашифрованные настройки, например порт эйч-ди-си-пи, так прочитать нельзя. Их можно взять из биоса производителя или из дампа такой же платы.",
+     "fix": [
+      [
+       "\\+?э\\+?й\\+?ч\\+?\\-\\+?д\\+?и\\+?\\-\\+?с\\+?и\\+?\\-\\+?п\\+?и(?!\\+)",
+       "эйч-ди-си-п+и"
+      ]
+     ]
+    },
+    {
+     "at": 30.4,
+     "hold": 34,
+     "pause": 0.5,
+     "text": "Без файла: значения Intel по умолчанию",
+     "say": "Можно очистить регион и без файла. Тогда зашифрованные настройки получат значения интел по умолчанию."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.4,
+     "pause": 0.5,
+     "text": "Unlock FD: открыть дескриптор",
+     "say": "Вернёмся к дампу эйсер и нажмём кнопку «Анлок эф-ди».",
+     "fix": [
+      [
+       "\\+?А\\+?н\\+?л\\+?о\\+?к(?!\\+)",
+       "Анл+ок"
+      ],
+      [
+       "\\+?э\\+?ф\\+?\\-\\+?д\\+?и(?!\\+)",
+       "эф-д+и"
+      ]
+     ]
+    },
+    {
+     "at": 5.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "Доступ ко всем регионам открыт, EOM выключен",
+     "say": "Программа откроет в дескрипторе права доступа ко всем регионам и выключит настройку «энд оф мануфэкчер».",
+     "fix": [
+      [
+       "\\+?э\\+?н\\+?д\\+?\\ \\+?о\\+?ф\\+?\\ \\+?м\\+?а\\+?н\\+?у\\+?ф\\+?э\\+?к\\+?ч\\+?е\\+?р(?!\\+)",
+       "энд оф мануф+экчер"
+      ]
+     ]
+    },
+    {
+     "at": 18.2,
+     "hold": 24,
+     "pause": 0.5,
+     "text": "Will not close: режим производства останется открытым",
+     "say": "Теперь строка «Энд оф мануфэкчер» показывает, что первое включение оставит режим производства открытым.",
+     "fix": [
+      [
+       "\\+?Э\\+?н\\+?д\\+?\\ \\+?о\\+?ф\\+?\\ \\+?м\\+?а\\+?н\\+?у\\+?ф\\+?э\\+?к\\+?ч\\+?е\\+?р(?!\\+)",
+       "Энд оф мануф+экчер"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 10.4,
+     "pause": 0.5,
+     "text": "Правка ▸ Отменить: один шаг на операцию",
+     "say": "Каждая операция отменяется одним шагом."
+    },
+    {
+     "at": 11.6,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "Исходный дамп хранит заводские права дескриптора",
+     "say": "Сохраните исходный дамп. После ремонта верните из него заводские права дескриптора."
+    },
+    {
+     "at": 19.8,
+     "hold": 23,
+     "pause": 0.5,
+     "text": "Ключи fTPM теряются: понадобится ключ BitLocker",
+     "say": "Очистка не меняет фьюзы чипсета. Ключи встроенного ти-пи-эм теряются, и битлокер запросит ключ восстановления.",
+     "fix": [
+      [
+       "\\+?т\\+?и\\+?\\-\\+?п\\+?и\\+?\\-\\+?э\\+?м(?!\\+)",
+       "ти-пи-+эм"
+      ]
+     ]
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Очищает эм-йе-регион и открывает дескриптор в дампах с си-эс-эм-йе версий с одиннадцатой по шестнадцатую, восемнадцатой и девятнадцатой. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2,
+    "fix": [
+     [
+      "\\+?с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+      "си-эс-эм-й+е"
+     ],
+     [
+      "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+      "эм-й+е"
+     ]
+    ]
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "The ME data is bound to the board’s chipset",
+     "say": "A used board's M E region holds data bound to its chipset. Once the chipset is replaced, that data is no longer valid."
+    },
+    {
+     "at": 4.4,
+     "hold": 5.4,
+     "pause": 0.5,
+     "text": "Another board’s ME region: slow power-on, resets or no start",
+     "say": "With the M E region of another chipset, a board may be slow to power on, reset on a timer, or not power on at all."
+    },
+    {
+     "at": 9.8,
+     "hold": 18.6,
+     "pause": 0.5,
+     "text": "Initialized: the ME has already run on this board",
+     "say": "Let's open a dump of an Acer laptop in M E Analyzer. The state is Initialized: the M E has already run on this board and written its own data."
+    },
+    {
+     "at": 20.6,
+     "hold": 23.4,
+     "pause": 0.5,
+     "text": "EOM: the first boot will end Manufacturing Mode",
+     "say": "The E O M line is a warning: the first boot will end Manufacturing Mode. On a new chipset this cannot be undone."
+    },
+    {
+     "at": 25.6,
+     "hold": 27,
+     "pause": 0.5,
+     "text": "How to avoid it: in the second part",
+     "say": "The second part of this film shows how to keep Manufacturing Mode open, so the chipset's fuses are not burned for one particular board."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "MFS: working data, created by the ME itself",
+     "say": "The M E region holds two sets of data. The first is the working data, called M F S. It is created by the M E itself, which runs inside the chipset."
+    },
+    {
+     "at": 10.2,
+     "hold": 13,
+     "pause": 0.5,
+     "text": "FITC: the manufacturer’s (OEM) configuration",
+     "say": "The second is the manufacturer's O E M configuration. It is set when the image is built."
+    },
+    {
+     "at": 15.6,
+     "hold": 19.8,
+     "pause": 0.5,
+     "text": "Clear ME: remove the working data, return to the OEM configuration",
+     "say": "Click Clear M E. The program will remove the working data and return the region to the manufacturer's configuration."
+    },
+    {
+     "at": 22.4,
+     "hold": 29,
+     "pause": 0.5,
+     "text": "The areas to be cleaned and the warnings",
+     "say": "The dialog lists the areas to be cleaned, and the warnings. Read them before you write the chip."
+    },
+    {
+     "at": 32.4,
+     "hold": 40,
+     "pause": 0.5,
+     "text": "Configured: the old chipset’s data is gone",
+     "say": "Confirm. The state is now Configured: the manufacturer's configuration is in place, and the old chipset's data is gone."
+    },
+    {
+     "at": 41.4,
+     "hold": 43,
+     "pause": 0.5,
+     "text": "The working data is created again on the first boot",
+     "say": "On the first boot the M E will create its working data again."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Lenovo NM-E231: before its first boot and after",
+     "say": "Let's check the result on another board. We have two dumps of it: before its first boot and after."
+    },
+    {
+     "at": 6.2,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "Cleaning the dump taken after the boot",
+     "say": "Clean the second dump and compare it with the first."
+    },
+    {
+     "at": 17.4,
+     "hold": 22,
+     "pause": 0.5,
+     "text": "The files match byte for byte",
+     "say": "The M E region matches completely, byte for byte. This is the state the manufacturer programmed it in."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 9,
+     "pause": 0.5,
+     "text": "The MFS has no file with the OEM settings (fitc.cfg)",
+     "say": "On a used board with C S M E 11 to 14, the original manufacturer's configuration may be gone. The M E needs only its working data, and in time it may delete the original O E M configuration."
+    },
+    {
+     "at": 11.2,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "The configuration is restored from the working data",
+     "say": "The program will try to restore the manufacturer's configuration from the working data."
+    },
+    {
+     "at": 19,
+     "hold": 27.6,
+     "pause": 0.5,
+     "text": "Encrypted settings: from the manufacturer’s BIOS or an identical board’s dump",
+     "say": "Encrypted settings, such as the H D C P port, cannot be read that way. Take them from the manufacturer's bios or from a dump of an identical board."
+    },
+    {
+     "at": 30.4,
+     "hold": 34,
+     "pause": 0.5,
+     "text": "Without a file: Intel’s defaults",
+     "say": "The region can also be cleaned without a file. The encrypted settings then take Intel's defaults."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.4,
+     "pause": 0.5,
+     "text": "Unlock FD: unlock the flash descriptor",
+     "say": "Back to the Acer dump. Click Unlock F D."
+    },
+    {
+     "at": 5.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "Access to every region is open, EOM is off",
+     "say": "The program will open access to every region in the flash descriptor and turn the E O M setting off."
+    },
+    {
+     "at": 18.2,
+     "hold": 24,
+     "pause": 0.5,
+     "text": "Will not close: Manufacturing Mode stays open",
+     "say": "The E O M line now shows that the first boot will leave Manufacturing Mode open."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 10.4,
+     "pause": 0.5,
+     "text": "Edit ▸ Undo: one step per operation",
+     "say": "Each operation can be undone in one step."
+    },
+    {
+     "at": 11.6,
+     "hold": 17,
+     "pause": 0.5,
+     "text": "The original dump keeps the factory rights of the descriptor",
+     "say": "Always keep the original dump. After the repair, restore the descriptor's factory access rights from it."
+    },
+    {
+     "at": 19.8,
+     "hold": 23,
+     "pause": 0.5,
+     "text": "The fTPM keys are lost: the BitLocker key will be needed",
+     "say": "Cleaning does not change the chipset's fuses. Firmware T P M keys are lost, and BitLocker will ask for the recovery key."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "ByteRipper.",
+    "pause": 0
+   },
+   {
+    "say": "Cleans the M E region and unlocks the flash descriptor in dumps with C S M E 11 to 16, 18 and 19. For Windows, mac O S and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}

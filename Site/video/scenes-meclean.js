@@ -1,0 +1,43 @@
+// The film on Clear ME and Unlock FD: why a used region is cleaned, the cleaning, the proof on a board dumped before and after its first boot, OEM settings that are gone, the descriptor, undo.
+async function scenes(){const m=s=>`meclean/${s}/${L}/`,A=m('acer'),B=m('twin'),D=m('imac'),C=await J(A),X=await J(B),Y=await J(D);
+const r=(a,b,x)=>[a,b,...x],on=b=>[b[0]+b[2]*.7,b[1]+b[3]*.6],mid=b=>[b[0]+b[2]/2,b[1]+b[3]*.7],out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],all=[1,640,360],P=(y,q=2)=>[q,320,y],TOP=P(228),DLG=[1.5,640,254],WIZ=[1.4,640,294],RIG=[1.6,640,360],MENU=[28,26],TOOL=[1.12,570,315];
+// A row of the summary by its name, whole width; a line of a dialog by its words; the lines of a dialog's right column as one outline.
+const FS='File System State',EOM='EOM on First Boot',row=(c,n)=>c.find(e=>e.n.startsWith(n)),rec=(c,n)=>{const x=row(c,n).r;return [14,x[1]-1,410,x[3]+2]},at=(c,n)=>{const x=row(c,n).r;return [452,x[1]+x[3]/2+16]},line=(c,re)=>{const x=c.find(e=>re.test(e.t)).r;return [x[0]-5,x[1]-4,x[2]+10,x[3]+8]},
+col=(c,a,b)=>{const x=c.filter(e=>e.r[0]>700&&e.r[1]>a&&e.r[1]+e.r[3]<b).map(e=>e.r),y=Math.min(...x.map(e=>e[1]));return [700,y-5,278,Math.max(...x.map(e=>e[1]+e[3]))-y+10]};
+const KEY=/BitLocker/,SAVE=/^(Сохраните|Save|Keep)/,warn=C.cleandlgrows.find(e=>KEY.test(e.t)).r[1],foot=C.cleanok[1]-4,head=i=>{const g=C.head[i+1];return [i?320:218,119,102,g[2]+g[4]-116]};
+const Z=[
+{d:31,t:R?['Зачем очищать ME-регион','Замена чипсета']:['Why clean the ME region','Replacing the chipset'],
+f:[[0,A+'one'],[10.4,A+'menu'],[12.8,A+'sum']],k:[[0,...all],[13,...all],[14.4,...P(330)],[31,...P(330)]],
+p:[[0,620,420],[10.2,...C.tools],[12.5,...on(C.toolsitem)],[15.6,...at(C.sum,FS)],[21,...at(C.sum,EOM)]],c:[10.3,12.7],
+h:[r(11,12.6,out(C.toolsitem)),r(15.4,20,rec(C.sum,FS)),r(21,30.6,rec(C.sum,EOM))],
+s:[[0,R?'Данные ME привязаны к чипсету платы':'The ME data is bound to the board’s chipset'],[4.4,R?'Чужой ME-регион: долгое включение, перезагрузки или нет запуска':'Another board’s ME region: slow power-on, resets or no start'],[9.8,R?'Initialized: ME на этой плате уже работал':'Initialized: the ME has already run on this board'],[20.6,R?'EOM: первое включение закроет режим производства':'EOM: the first boot will end Manufacturing Mode'],[25.6,R?'Как этого избежать: во второй части':'How to avoid it: in the second part']]},
+{d:46,t:R?['Clear ME','Рабочие данные и конфигурация OEM']:['Clear ME','Working data and the OEM configuration'],
+f:[[0,A+'sum'],[2.4,A+'conf'],[16,A+'sum1'],[18.6,A+'cleanbtn'],[21,A+'cleandlg'],[33,A+'cleanok'],[34.6,A+'cleaned']],
+k:[[0,...TOP],[20.6,...TOP],[22,...DLG],[34.6,...DLG],[36,...P(330)],[46,...P(330)]],
+p:[[0,420,300],[2.2,...mid(C.tabs[1])],[4.6,410,200],[15.8,...mid(C.tabs[0])],[18.6,...mid(C.cleanbtn)],[20.8,...mid(C.cleanbtn)],[23,600,470],[32.8,...mid(C.cleanok)],[34.4,...mid(C.cleanok)],[36.6,...at(C.cleaned,FS)]],c:[2.3,15.9,20.8,34.4],
+h:[r(4,9.6,head(1)),r(10.4,14.8,head(0)),r(18.8,20.7,out(C.cleanbtn)),r(22.8,26.4,col(C.cleandlgrows,130,warn-26)),r(26.8,32.2,col(C.cleandlgrows,warn-26,foot)),r(33.2,34.4,out(C.cleanok)),r(36.4,45.6,rec(C.cleaned,FS))],
+s:[[0,R?'MFS: рабочие данные, их создаёт сам ME':'MFS: working data, created by the ME itself'],[10.2,R?'FITC: конфигурация производителя (OEM)':'FITC: the manufacturer’s (OEM) configuration'],[15.6,R?'Clear ME: удалить рабочие данные, вернуть конфигурацию OEM':'Clear ME: remove the working data, return to the OEM configuration'],[22.4,R?'Очищаемые области и предупреждения':'The areas to be cleaned and the warnings'],[32.4,R?'Configured: данных прежнего чипсета в регионе нет':'Configured: the old chipset’s data is gone'],[41.4,R?'Рабочие данные появятся при первом включении':'The working data is created again on the first boot']]},
+{d:28,t:R?['Проверка результата','Одна плата до и после первого включения']:['Checking the result','One board before and after its first boot'],
+f:[[0,B+'two'],[6.8,B+'menu'],[9,B+'sum'],[10.8,B+'cleanbtn'],[13,B+'cleandlg'],[15,B+'cleanok'],[16.6,B+'cleaned']],k:[[0,...all],[28,...all]],
+p:[[0,620,420],[6.6,...X.tools],[8.7,...on(X.toolsitem)],[10.8,...mid(X.cleanbtn)],[12.8,...mid(X.cleanbtn)],[15,...mid(X.cleanok)],[16.4,...mid(X.cleanok)],[18.4,900,420]],c:[6.7,8.9,12.9,16.5],
+h:[[1.2,3.4,585,47,170,20],[3.6,6,5,47,152,20],r(7.4,8.8,out(X.toolsitem)),r(11,12.8,out(X.cleanbtn)),r(15.2,16.4,out(X.cleanok)),r(18.2,27.6,out(X.same,4))],
+s:[[0,R?'Lenovo NM-E231: до первого включения и после него':'Lenovo NM-E231: before its first boot and after'],[6.2,R?'Очищаем дамп, снятый после включения':'Cleaning the dump taken after the boot'],[17.4,R?'Файлы совпадают байт в байт':'The files match byte for byte']]},
+{d:38,t:R?['Если настройки OEM потеряны','CSME 11–14']:['When the OEM settings are gone','CSME 11–14'],
+f:[[0,D+'sum'],[2.6,D+'cleanbtn'],[4.8,D+'cleandlg'],[11.8,D+'lostnext'],[13.4,D+'lost'],[24.6,D+'file'],[31.2,D+'asis']],
+k:[[0,...TOP],[4.6,...TOP],[6,...DLG],[13.4,...DLG],[14.6,...WIZ],[38,...WIZ]],
+p:[[0,420,300],[2.6,...mid(Y.cleanbtn)],[4.6,...mid(Y.cleanbtn)],[7,600,420],[11.6,...mid(Y.lostnext)],[13.2,...mid(Y.lostnext)],[15.4,520,500],[24.4,Y.fileopt[0]+9,Y.fileopt[1]+12],[26,680,480],[31,Y.asisopt[0]+9,Y.asisopt[1]+12],[33,680,500]],c:[4.7,13.3,24.5,31.1],
+h:[r(2.8,4.6,out(Y.cleanbtn)),r(6.6,11,col(Y.cleandlgrows,130,Y.lostnext[1]-4)),r(12,13.2,out(Y.lostnext)),[19.4,23.8,306,192,376,152],[25,29.4,700,212,278,92],[31.8,37.6,700,303,278,86]],
+s:[[0,R?'Файла с настройками OEM (fitc.cfg) в MFS нет':'The MFS has no file with the OEM settings (fitc.cfg)'],[11.2,R?'Конфигурация восстанавливается по рабочим данным':'The configuration is restored from the working data'],[19,R?'Зашифрованные настройки: из BIOS производителя или дампа такой же платы':'Encrypted settings: from the manufacturer’s BIOS or an identical board’s dump'],[30.4,R?'Без файла: значения Intel по умолчанию':'Without a file: Intel’s defaults']]},
+{d:28,t:R?['Unlock FD','Права доступа в дескрипторе и EOM']:['Unlock FD','Access rights in the descriptor and EOM'],
+f:[[0,A+'cleaned'],[2.4,A+'unlockbtn'],[4.6,A+'unlockdlg'],[10,A+'unlockok'],[11.4,A+'rights'],[18.6,A+'close'],[20,A+'unlocked']],
+k:[[0,...TOP],[4.4,...TOP],[5.8,...RIG],[20,...RIG],[21.4,...P(330)],[28,...P(330)]],
+p:[[0,420,300],[2.4,...mid(C.unlockbtn)],[4.4,...mid(C.unlockbtn)],[6.4,620,470],[10,...mid(C.unlockok)],[11.2,...mid(C.unlockok)],[13,900,500],[18.6,...mid(C.close)],[19.8,...mid(C.close)],[22,...at(C.unlocked,EOM)]],c:[4.5,11.3,19.9],
+h:[r(2.6,4.4,out(C.unlockbtn)),[6.4,9.6,...(()=>{const [a,b]=C.unlockdlgrows.slice(0,2).map(e=>e.r);return [a[0]-5,a[1]-4,a[2]+10,b[1]+b[3]-a[1]+8]})()],r(10.2,11.2,out(C.unlockok)),[12.4,18,C.rightstables[0][0]-6,C.rightstables[0][1]-6,C.rightstables[1][0]+C.rightstables[1][2]-C.rightstables[0][0]+12,Math.max(...C.rightstables.map(b=>b[3]))+10],r(18.8,19.8,out(C.close)),r(21.8,27.6,rec(C.unlocked,EOM))],
+s:[[0,R?'Unlock FD: открыть дескриптор':'Unlock FD: unlock the flash descriptor'],[5.8,R?'Доступ ко всем регионам открыт, EOM выключен':'Access to every region is open, EOM is off'],[18.2,R?'Will not close: режим производства останется открытым':'Will not close: Manufacturing Mode stays open']]},
+{d:28,t:R?['Перед записью в чип памяти','Отмена и исходный дамп']:['Before writing the chip','Undo and the original dump'],
+f:[[0,A+'unlocked'],[1.8,A+'undo1app'],[3,A+'undo1menu'],[4.8,A+'undo1'],[6.4,A+'undo2app'],[7.6,A+'undo2menu'],[9.4,A+'undo2'],[12.4,A+'cleanbtn'],[14.2,A+'cleandlg']],
+k:[[0,...TOOL],[13.8,...TOOL],[15.4,...DLG],[28,...DLG]],
+p:[[0,420,300],[1.6,...MENU],[2.9,...on(C.undo1top)],[4.5,...on(C.undo1item)],[6.2,...MENU],[7.5,...on(C.undo2top)],[9.1,...on(C.undo2item)],[12.4,...mid(C.cleanbtn)],[14,...mid(C.cleanbtn)],[16,600,470]],c:[1.7,4.7,6.3,9.3,14.1],
+h:[r(3.3,4.6,out(C.undo1item)),r(7.9,9.2,out(C.undo2item)),r(12.6,14,out(C.cleanbtn)),r(15.6,19,line(C.cleandlgrows,SAVE)),r(20.2,27.6,line(C.cleandlgrows,KEY))],
+s:[[0,R?'Правка ▸ Отменить: один шаг на операцию':'Edit ▸ Undo: one step per operation'],[11.6,R?'Исходный дамп хранит заводские права дескриптора':'The original dump keeps the factory rights of the descriptor'],[19.8,R?'Ключи fTPM теряются: понадобится ключ BitLocker':'The fTPM keys are lost: the BitLocker key will be needed']]}];
+Z.end={d:8,t:R?['ByteRipper','Очистить ME-регион и открыть дескриптор:\nCSME 11–16, 18 и 19.\n\nWindows, macOS и браузер\nmaxshevelev.github.io/ByteRipper']:['ByteRipper','Clean the ME region and unlock the descriptor:\nCSME 11–16, 18 and 19.\n\nWindows, macOS and browser\nmaxshevelev.github.io/ByteRipper']};return Z}
