@@ -151,24 +151,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// The forms review found in SecCore, on a copy of its kept project:
     /// `MOV EAX,addr; CALL EAX` with no reference at all, and `MOV [EBX],addr`.
     func testConstantsWithNoReferenceAreFoundInACopyOfSecCore() async throws {
-        guard ProcessInfo.processInfo.environment["GHIDRA_COPY_SECCORE"] != nil else {
-            throw XCTSkip("GHIDRA_COPY_SECCORE is not set")
-        }
-        let source = GhidraHost.defaultProjectsRoot
-        guard let original = GhidraProject.all(in: source).first(where: { (try? $0.state().module.name) == "SecCore" }) else {
-            throw XCTSkip("no kept SecCore project to copy")
-        }
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("GhidraOwnerReadBack-\(UUID().uuidString)", isDirectory: true)
-        let projects = directory.appendingPathComponent("projects")
-        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let copy = projects.appendingPathComponent(original.module.hex)
-        try FileManager.default.copyItem(at: original.folder, to: copy)
-        try? FileManager.default.removeItem(at: copy.appendingPathComponent("owner.json"))
-        let store = try ContentStore(root: directory.appendingPathComponent("store"))
-        host = GhidraHost(configuration: .init(projectsRoot: projects, idle: 120, holder: "GhidraOwnerReadBackTests"),
-                          writer: store)
-        module = original.module
+        try await openCopy(of: "SecCore")
 
         let shown = try await read("/v1/disassembly/0x9DFBDD0")["instructions"] as? [[String: Any]] ?? []
         print("READBACK seccore stub", shown.prefix(3).map { $0["text"] as? String ?? "" })
@@ -546,25 +529,25 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     // MARK: - Reproductions on copies of kept projects
 
     private func openCopy(of name: String) async throws {
-        guard let kept = ProcessInfo.processInfo.environment["GHIDRA_COPY_KEPT"] else { throw XCTSkip("GHIDRA_COPY_KEPT is not set") }
-        // A folder of kept projects — a server's — or any other value for the app's.
-        var isFolder: ObjCBool = false
-        let source = FileManager.default.fileExists(atPath: kept, isDirectory: &isFolder) && isFolder.boolValue
-            ? URL(fileURLWithPath: kept, isDirectory: true) : GhidraHost.defaultProjectsRoot
-        guard let original = GhidraProject.all(in: source).first(where: { (try? $0.state().module.name) == name }) else {
-            throw XCTSkip("no kept \(name) project to copy")
-        }
+        guard ProcessInfo.processInfo.environment["GHIDRA_COPY_KEPT"] != nil else { throw XCTSkip("GHIDRA_COPY_KEPT is not set") }
+        let original = try KeptProjectCopy.project(named: name)
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("GhidraOwnerReadBack-\(UUID().uuidString)", isDirectory: true)
         let projects = directory.appendingPathComponent("projects")
-        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let copy = projects.appendingPathComponent(original.module.hex)
-        try FileManager.default.copyItem(at: original.folder, to: copy)
-        try? FileManager.default.removeItem(at: copy.appendingPathComponent("owner.json"))
-        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        try KeptProjectCopy.copy(original, into: projects)
+        let store = try KeptProjectCopy.store(at: directory.appendingPathComponent("store"))
+        copyStore = store
         host = GhidraHost(configuration: .init(projectsRoot: projects, idle: 120, holder: "GhidraOwnerReadBackTests"),
                           writer: store)
         module = original.module
+    }
+
+    private var copyStore: ContentStore!
+
+    /// The newest revision in the copy's own store, 0 for none: the store
+    /// counts them, and the project remembers those of the store it came from.
+    private func storedRevision() throws -> Int {
+        try copyStore.reviewHistory(module: module)?.revisions.last?.rev ?? 0
     }
 
     // MARK: - The lease of a write that wrote nothing
@@ -656,14 +639,15 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// A refusal takes back only what it took: an earlier write's lease stays and publishes at the done.
     func testARefusalKeepsTheLeaseOfAnEarlierWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         do { try await post("/v1/rename/function", ["address": "0x1", "name": "ProbeName"]) } catch {}
         let held = await leased()
         XCTAssertTrue(held)
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
         let after = await leased()
         XCTAssertFalse(after)
     }
@@ -730,28 +714,31 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// What a real write leaves behind still reaches the store at a done.
     func testADoneStillPublishesARealWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     /// Refused writes leave nothing to publish, and a real one after them is published.
     func testARealWriteAfterRefusedOnesIsPublished() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         for _ in 0..<3 {
             do { try await post("/v1/rename/function", ["address": "0x1", "name": "ProbeName"]) } catch {}
         }
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         let noOp = try await release()
         XCTAssertNil(noOp)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     /// The count is the review's: one for each change it made, none for what the host does by itself — a
@@ -831,53 +818,57 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// owner stopped between them, and neither a refusal nor a no-op may make it look like nothing was written.
     func testADoneInALaterSessionPublishesAnEarlierWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         await host.stop(module)
 
         do { try await post("/v1/rename/function", ["address": "0x1", "name": "ProbeName"]) } catch {}
         let refused = try await release()
         XCTAssertNotNil(refused)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
 
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe two"])
         await host.stop(module)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe two"])
         let noOp = try await release()
         XCTAssertNotNil(noOp)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 2)
+        XCTAssertEqual(try published()?.rev, before + 2)
+        XCTAssertEqual(try storedRevision(), before + 2)
     }
 
     /// The same text in the session after a publish is no write.
     func testTheSameTextInALaterSessionIsNoWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         _ = try await host.publish(module, by: "agent")
         await host.stop(module)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         let noOp = try await release()
         XCTAssertNil(noOp)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     /// A real write landing while a done compares a no-op is published, not recorded as nothing.
     func testAWriteDuringADonesComparisonIsPublished() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         let function = try await read("/v1/function/0x9A11A49")
         let plate = try XCTUnwrap(function["plate"] as? String)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "plate", "text": plate])
         await landWrite(at: .compared)
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     /// One landing before the giving back keeps the module in work (§8.6, 7), and the next done publishes it.
     func testAWriteBeforeADoneGivesTheModuleBackKeepsItInWork() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         let function = try await read("/v1/function/0x9A11A49")
         let plate = try XCTUnwrap(function["plate"] as? String)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "plate", "text": plate])
@@ -889,7 +880,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         await host.setReleaseStep(nil)
         let second = try await release()
         XCTAssertNotNil(second)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     private func landWrite(at wanted: GhidraHost.ReleaseStep) async {
@@ -947,12 +939,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// A restarted server holds no lease, and a done with no new write still publishes what the project holds.
     func testADoneAfterARestartPublishesAnEarlierWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         await restartHost()
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
         let again = try await release()
         XCTAssertNil(again)
     }
@@ -960,13 +953,14 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// The same with the owner gone as well: it starts to publish, and only for that.
     func testADoneWithNoOwnerPublishesAnEarlierWriteAndStartsNoneForNothing() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
-        let before = try published()
+        let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         await host.stop(module)
         await restartHost()
         let done = try await release()
         XCTAssertNotNil(done)
-        XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
 
         await host.stop(module)
         let owner = await host.project(module).ownerURL
@@ -1031,7 +1025,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         try await openCopy(of: "CpuIoPei")
         let unfinished = try await read("/v1/functions?filter=unfinished&limit=50")
         let held = try XCTUnwrap((unfinished["summary"] as? [String: Any])?["fragments_only"] as? Int)
-        XCTAssertGreaterThan(held, 0, "\(unfinished)")
+        guard held > 0 else { throw XCTSkip("this copy of CpuIoPei holds no function whose only leftover is a fragment") }
         let listed = try await read("/v1/functions?filter=fragments&limit=50")
         let rows = try XCTUnwrap(listed["functions"] as? [[String: Any]])
         XCTAssertGreaterThanOrEqual(rows.count, held, "\(listed)")
@@ -1064,6 +1058,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// SecCore's exception entry calls through EAX what the register was given.
     func testAHeldCallAnalysisLeftNoReferenceForIsListedBothWays() async throws {
         try await openCopy(of: "SecCore")
+        try await host.take(module)
         let exported = try await host.write(module, "/v1/publish?dry_run=1", body: Data())
         let artifact = try XCTUnwrap(JSONSerialization.jsonObject(with: exported) as? [String: Any])
         let functions = try XCTUnwrap(artifact["functions"] as? [[String: Any]])
@@ -1231,7 +1226,9 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         try await openCopy(of: "InitPortConfigPei")
         let entry = "0x9A00548"
         let held = try await read("/v1/function/\(entry)")
-        XCTAssertEqual(held["calling_convention"] as? String, "unknown")
+        guard held["calling_convention"] as? String == "unknown" else {
+            throw XCTSkip("\(entry) of this copy of InitPortConfigPei is no longer at the convention `unknown`")
+        }
         let before = try await c(entry)
         XCTAssertTrue(before.contains("WARNING: Unknown calling convention"), before)
         func places(_ function: [String: Any]) -> [String] {

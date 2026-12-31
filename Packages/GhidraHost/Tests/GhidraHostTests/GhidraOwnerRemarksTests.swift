@@ -13,18 +13,12 @@ final class GhidraOwnerRemarksTests: XCTestCase {
 
     override func setUp() async throws {
         guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
-        let source = GhidraHost.defaultProjectsRoot
-        guard let original = GhidraProject.all(in: source).first(where: { (try? $0.state().module.name) == "CpuPei" }) else {
-            throw XCTSkip("no kept CpuPei project to copy")
-        }
+        let original = try KeptProjectCopy.project(named: "CpuPei")
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("GhidraOwnerRemarks-\(UUID().uuidString)", isDirectory: true)
         let projects = directory.appendingPathComponent("projects")
-        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let copy = projects.appendingPathComponent(original.module.hex)
-        try FileManager.default.copyItem(at: original.folder, to: copy)
-        try? FileManager.default.removeItem(at: copy.appendingPathComponent("owner.json"))
-        store = try ContentStore(root: directory.appendingPathComponent("store"))
+        try KeptProjectCopy.copy(original, into: projects)
+        store = try KeptProjectCopy.store(at: directory.appendingPathComponent("store"))
         host = GhidraHost(configuration: .init(projectsRoot: projects, idle: 120, holder: "GhidraOwnerRemarksTests"),
                           writer: store)
         module = original.module
@@ -42,6 +36,7 @@ final class GhidraOwnerRemarksTests: XCTestCase {
 
     private func post(_ path: String, _ object: [String: Any]) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: object)
+        try await host.take(module)
         let data = try await host.write(module, path, body: body)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
@@ -190,8 +185,10 @@ final class GhidraOwnerRemarksTests: XCTestCase {
 
     /// A publish with nothing new keeps the time of the one before it.
     func testAPublishWithNothingNewKeepsItsTime() async throws {
-        let all = try await entries()
-        _ = try await post("/v1/set/comment", ["address": try XCTUnwrap(all.first), "kind": "plate", "text": "Remark"])
+        // One of the module's own: an entry's plate is the registry's.
+        let all = try await read("/v1/functions")["functions"] as? [[String: Any]] ?? []
+        let own = try XCTUnwrap(all.first { $0["library_entry"] == nil }?["entry"] as? String)
+        _ = try await post("/v1/set/comment", ["address": own, "kind": "plate", "text": "Remark"])
         let project = GhidraProject(root: directory.appendingPathComponent("projects"), module: module)
         _ = try await host.publish(module, by: "agent")
         let first = try XCTUnwrap(project.state().published)

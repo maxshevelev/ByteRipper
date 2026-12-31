@@ -326,18 +326,12 @@ final class GhidraHostOwnerTests: XCTestCase {
 
     func testAnOwnerIsStartedReadWrittenPublishedAndStopped() async throws {
         guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
-        let source = GhidraHost.defaultProjectsRoot
-        guard let original = GhidraProject.all(in: source).first(where: { (try? $0.state().module.name) == "CpuPei" }) else {
-            throw XCTSkip("no kept CpuPei project to copy")
-        }
+        let original = try KeptProjectCopy.project(named: "CpuPei")
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("GhidraHostTests-\(UUID().uuidString)", isDirectory: true)
         let projects = directory.appendingPathComponent("projects")
-        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let copy = projects.appendingPathComponent(original.module.hex)
-        try FileManager.default.copyItem(at: original.folder, to: copy)
-        try? FileManager.default.removeItem(at: copy.appendingPathComponent("owner.json"))
-        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        try KeptProjectCopy.copy(original, into: projects)
+        let store = try KeptProjectCopy.store(at: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: projects, idle: 120, holder: "GhidraHostTests"),
                               writer: store)
         let module = original.module
@@ -346,12 +340,18 @@ final class GhidraHostOwnerTests: XCTestCase {
         XCTAssertNotNil(hello["functions"])
 
         // A first publish of the copy: the program is as its last publish left it.
+        try await host.take(module)
+        // The registry's entries name revisions of modules this store does not
+        // hold; a publish may add nothing to that.
+        let before = Set(store.verify())
         let first = try await host.publish(module, by: "agent")
         let firstRev = first.manifest.reading?.rev
 
         let functions = try JSONSerialization.jsonObject(with: await host.read(module, "/v1/functions")) as! [String: Any]
         let list = try XCTUnwrap(functions["functions"] as? [[String: Any]])
-        let entry = try XCTUnwrap(list.first?["entry"] as? String)
+        // One of the module's own, for an entry's name is the registry's, and
+        // long enough to hold the range read as 16-bit code below.
+        let entry = try XCTUnwrap(list.first { $0["library_entry"] == nil && ($0["size"] as? Int ?? 0) >= 0x10 }?["entry"] as? String)
         let name = "HostTestName\(Int.random(in: 1000...9999))"
         _ = try await host.write(module, "/v1/rename/function",
                                  body: JSONSerialization.data(withJSONObject: ["address": entry, "name": name,
@@ -364,9 +364,10 @@ final class GhidraHostOwnerTests: XCTestCase {
         XCTAssertEqual(try store.reviewHistory(module: module)?.revisions.last?.rev, manifest.reading?.rev)
 
         // Publishing again with nothing changed is the same revision.
+        try await host.take(module)
         let again = try await host.publish(module, by: "agent")
         XCTAssertEqual(again.manifest.reading?.rev, manifest.reading?.rev)
-        XCTAssertEqual(store.verify(), [])
+        XCTAssertEqual(store.verify().filter { !before.contains($0) }, [])
 
         // The description alone makes the next revision, as an object of its own.
         _ = try await host.write(module, "/v1/set/description", body: JSONSerialization.data(withJSONObject: [
@@ -383,7 +384,7 @@ final class GhidraHostOwnerTests: XCTestCase {
                        described.reading?.description)
         let unchanged = try await host.publish(module, by: "agent").manifest
         XCTAssertEqual(unchanged.reading?.rev, described.reading?.rev)
-        XCTAssertEqual(store.verify(), [])
+        XCTAssertEqual(store.verify().filter { !before.contains($0) }, [])
 
         // A range read as 16-bit code decodes again in that size, says so in
         // the disassembly, and goes back to 32-bit the same way.
