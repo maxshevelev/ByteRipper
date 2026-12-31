@@ -71,7 +71,9 @@ final class CatalogNodeCard: NSView {
         let languageButton = descriptionReader.takeLanguageButton()
         languageButton.setContentHuggingPriority(.required, for: .horizontal)
         titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let header = NSStackView(views: [titleIcon, titleField, languageButton])
+        let header = NSStackView(views: [titleIcon, titleField])
+        // At the card's right edge, as over a description in the code panel.
+        header.addView(languageButton, in: .trailing)
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 6

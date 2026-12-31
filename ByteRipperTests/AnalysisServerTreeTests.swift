@@ -72,6 +72,27 @@ final class AnalysisServerTreeTests: XCTestCase {
         XCTAssertEqual(drawn(tab).last, expected.last, file: file, line: line)
     }
 
+    /// The choice of the description's language is at the card's right edge,
+    /// after a short name and after one too long for the card.
+    func testTheCardsLanguageIsAtTheRight() throws {
+        let card = CatalogNodeCard(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let window = makeTestWindow(width: 600, height: 400)
+        window.contentView = card
+        func popUp(in view: NSView) -> NSPopUpButton? {
+            (view as? NSPopUpButton) ?? view.subviews.lazy.compactMap { popUp(in: $0) }.first
+        }
+        for title in ["EC", String(repeating: "KB9542 EC ", count: 20)] {
+            card.show(.init(title: title, mark: nil, fields: [], sentence: nil, isModule: true))
+            let button = try XCTUnwrap(popUp(in: card))
+            button.addItem(withTitle: "English")
+            button.isHidden = false
+            card.layoutSubtreeIfNeeded()
+            let frame = button.convert(button.bounds, to: card)
+            XCTAssertEqual(frame.maxX, 600 - 16, accuracy: 4, title)
+            XCTAssertGreaterThan(frame.width, 40, title)
+        }
+    }
+
     /// The line with the server's state and Settings… is a status bar: at the
     /// bottom of the tab, under the tree.
     func testTheStateLineIsAtTheBottom() throws {
