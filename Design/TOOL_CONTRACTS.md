@@ -1029,6 +1029,8 @@ same, and no proposal is applied or closed. The answer of `ghidra_take`, a secon
 holder too, names in `proposals_waiting` what is agreed and says that `ghidra_publish` settles it;
 it asks the proposals alone, no owner and no archive.
 
+The answers of `ghidra_take` and `ghidra_done` carry `reports_to_confirm` (§9.6).
+
 ### 9.2 `ghidra_library`
 
 Reads only. Every function in a relation to the registry is in exactly one list:
@@ -1069,6 +1071,28 @@ Writes to the registry, not to the module, so it needs no lease. It is allowed f
 this module holds. Refused: `body_unknown`, `guid`, `file_or_line_missing`. Same file and
 line replaces, another adds, `remove` takes away, and the history keeps each.
 
+### 9.6 `ghidra_issues`
+
+- The reports sent with the caller's token, newest first, open and closed. Every session that uses
+  the token shares them, so the counts below include what another session sent.
+- `status` keeps the reports at the statuses named: `new`, `investigating`, `waiting_for_data`,
+  `fixing`, `testing`, `awaiting_go`, `awaiting_window`, `deployed`, `awaiting_confirmation`,
+  `resolved`, `no_change`. `id` answers one report, whatever its status and whatever `status` says.
+- A page holds at most `limit` reports, 1 to 200 and 50 by default, and at most 80,000 bytes of
+  them. A report larger than that is a page of its own: its `arguments`, `answer`, `expected` and
+  `note` are left out, and `texts_left_out` says so. `next` is the id of the page's last report,
+  or null at the end; given back as `after`, the next page starts behind that report. A
+  report sent between two pages moves none of them, and `after` holds when its report has left the
+  filter meanwhile. `total` counts what the filter keeps.
+- `brief` gives `id`, `at`, `tool`, `module`, `status` and `last_note`, the newest note of its
+  history.
+- `awaiting_confirmation` counts the token's reports at that status, whatever the filter.
+  `ghidra_take` and `ghidra_done` give the same count as `reports_to_confirm`. They leave the field
+  out where the count is 0 or cannot be read, and neither call fails for it.
+- Refused: a `status` not on the list and an `after` that is none of the token's reports
+  (`invalid`), an `id` that is none of them (`not_found`). A report of another token is refused in
+  the words of one that does not exist.
+
 ## 10. The cases the tests cover
 
 The tests follow the contract, not the issues. Each line below is a set of tests, and each
@@ -1102,6 +1126,7 @@ and refusal codes that no case names, and fails when there is one.
 | Lost writes (§2.2, W1–W3) | saved 10 s after the first change and not put off by further ones; no save without a change; after a slow save, after a long call; a save and a record that fail, told. At a start: many saved writes and one lost, only that one named and gone from `ghidra_unpublished`; killed between the save and the emptying of the record, and between the steps of the start; a loss that cannot be put down; a second loss before the first was told; a project of an earlier build. A write, a publish, a dry run and a done refused, a read marked; a take tells it, a second one too, a write ends it, a refused write and a dry run do not; two agents under one holder; the server restarted in between. `discard`, forget and a close not refused, the next holder sees no loss. A write marked as outside the program. A write during the packing, the pack opened elsewhere: of one moment, no loss, and unpublished without an owner. Killed in the commit with a write after the snapshot, saved and not saved. A kept dry run dropped, a kept revision given. The server's jobs pass over. A stop saves first |
 | Leases | every row of §2.1; the owner's token lapsed |
 | Letting a project go (§2.1) | each caller — the holder, another, a `review` token of an administrator's account, an administrator, the server's local socket — by published or not, by held by the caller, by another, by nobody, closed; a close, then a forget, then an open; a revision stored between the first question and the turn; a first publish in its journal; an owner that does not end, then a refusal in the turn; a store that cannot be read; an `admin` token whose account has lost the administrator's role or is disabled; the console's route refused to an observer by the server |
+| Reports read back (§9.6) | each filter alone; `id` at another status than `status` names; a report sent between two pages, and `after` whose report has left the filter; a page cut by its size, one report over the bound, `next` null at the end; `brief`; an unknown status, an `after` and an `id` of another token; a take and a done with the count above 0, at 0 and unreadable |
 | Schema | each call with a field missing, unknown, of another type |
 | Stored forms | each older version of marks, journals and revisions |
 

@@ -86,16 +86,43 @@ public enum GhidraTools {
                 reporting a problem again: a problem already reported, or already answered, is not \
                 reported twice. At `awaiting_confirmation`, do what the answer says — call again on the \
                 fixed build, read the field the answer names — and say with `ghidra_issue_confirm` whether \
-                it works; tell the person.
+                it works; tell the person. `status: ["awaiting_confirmation"]` lists what waits for you, and \
+                `awaiting_confirmation` in every answer counts it. A page is cut by its size too: pass `next` \
+                back as `after` until it is null. `texts_left_out` marks a report too large for an answer: the \
+                texts you sent are not repeated, its status and history are whole.
                 """,
             inputSchema: AgentSchema.object([
-                "limit": AgentSchema.integer("How many reports, newest first. Default 50, at most 200.")
+                "status": AgentSchema.strings("Only the reports at these statuses."),
+                "id": AgentSchema.string("One report, whatever its status."),
+                "brief": AgentSchema.boolean("Without the reports' texts: id, time, tool, module, status and the last note."),
+                "after": AgentSchema.string("The `next` of the page before."),
+                "limit": AgentSchema.integer("How many reports a page has, newest first. Default 50, at most 200.")
             ], required: []),
             annotations: .init(readOnly: true, destructive: false, idempotent: true)
         ) { call in
-            let limit = call.arguments["limit"] == nil ? 50 : Int(clamping: try call.arguments.integer("limit"))
-            return try await answer { try await backend.myIssues(limit: min(max(limit, 1), 200)) }
+            let arguments = call.arguments
+            let limit = arguments["limit"] == nil ? 50 : Int(clamping: try arguments.integer("limit"))
+            let names = arguments["status"] == nil ? [] : try arguments.strings("status")
+            let id = arguments["id"] == nil ? nil : try arguments.recordID("id")
+            let after = arguments["after"] == nil ? nil : try arguments.recordID("after")
+            let brief = try arguments.bool("brief", default: false)
+            return try await answer {
+                try await backend.myIssues(.init(statuses: try IssueBook.Query.statuses(names), id: id, after: after,
+                                                 limit: limit, brief: brief))
+            }
         }
+    }
+
+    /// `data` with `reports_to_confirm`, how many of the caller's reports wait
+    /// for its answer (§9.6). As it is where none does, or where the number
+    /// does not come: an older server answers a bare list.
+    static func withReportsToConfirm(_ data: Data, _ backend: GhidraBackend) async -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let mine = try? await backend.myIssues(.init(statuses: [.awaitingConfirmation], limit: 1, brief: true)),
+              let count = ((try? JSONSerialization.jsonObject(with: mine)) as? [String: Any])?["awaiting_confirmation"] as? Int,
+              count > 0 else { return data }
+        object["reports_to_confirm"] = count
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? data
     }
 
     /// The reporter's answer to a fix: it works, or it does not and why.
@@ -2466,7 +2493,8 @@ public enum GhidraTools {
                 write with its place, kind and holder, and what was there is read and written again. Answers `holder` and \
                 `since`, and `review`: the module's ticket on the review board, when it has one — its \
                 state and the remarks still to be dealt with. `proposals_waiting` names the agreed proposals of the \
-                module that its next `ghidra_publish` settles. Give `agent`, your own name: the board \
+                module that its next `ghidra_publish` settles. `reports_to_confirm` counts the reports of this token that wait \
+                for `ghidra_issue_confirm`. Give `agent`, your own name: the board \
                 notes you as the module's reviewer, and another agent closes its ticket.
                 """,
             inputSchema: AgentSchema.object(["module": moduleProperty, "agent": agentProperty], required: ["module"]),
@@ -2475,7 +2503,7 @@ public enum GhidraTools {
             let module = try module(call.arguments)
             let agent = try call.arguments.optionalString("agent")
             return try await answer {
-                let taken = try await backend.takeModule(module)
+                let taken = await withReportsToConfirm(try await backend.takeModule(module), backend)
                 guard var object = (try? JSONSerialization.jsonObject(with: taken)) as? [String: Any],
                       let ticket = try? await backend.tickets(.init(action: .reviewer, agent: agent, module: module.hex))
                 else { return taken }
@@ -2499,7 +2527,8 @@ public enum GhidraTools {
                 + "project is the last published revision again. A long one answers `publish_running` after 40 s "
                 + "and goes on: repeat the same call at once. `kept_in_work` says that writes came after it read "
                 + "the program: its revision is stored, and the module stays in work. The module's owner stays up until it has "
-                + "been idle for a while, so a read costs no start.",
+                + "been idle for a while, so a read costs no start. `reports_to_confirm` counts the reports of this "
+                + "token that wait for `ghidra_issue_confirm`.",
             inputSchema: AgentSchema.object([
                 "module": moduleProperty,
                 "discard": AgentSchema.boolean("Give the module back without publishing: its unpublished changes are dropped.")
@@ -2508,7 +2537,9 @@ public enum GhidraTools {
         ) { call in
             let module = try module(call.arguments)
             let discard = try call.arguments.bool("discard", default: false)
-            return try await answer { try await backend.releaseModule(module, by: "agent", discard: discard) }
+            return try await answer {
+                await withReportsToConfirm(try await backend.releaseModule(module, by: "agent", discard: discard), backend)
+            }
         }
     }
 

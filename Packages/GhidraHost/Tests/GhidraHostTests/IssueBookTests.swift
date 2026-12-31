@@ -163,11 +163,83 @@ final class IssueBookTests: XCTestCase {
         _ = try await book.report(.init(tool: "c", expected: "d"), by: "token other")
         let later = try await book.report(.init(tool: "e", expected: "f"), by: "token bench")
         _ = try await book.resolve(mine.id, by: "console", note: "fixed in 478")
-        let read = await book.mine("token bench")
-        XCTAssertEqual(read.map(\.id), [later.id, mine.id], "its own, newest first, open and resolved")
-        XCTAssertEqual(read.last?.resolved?.note, "fixed in 478")
-        let one = await book.mine("token bench", limit: 1)
-        XCTAssertEqual(one.map(\.id), [later.id])
+        let read = try await page(book)
+        XCTAssertEqual(read.ids, [later.id, mine.id], "its own, newest first, open and resolved")
+        XCTAssertEqual((read.rows.last?["resolved"] as? [String: Any])?["note"] as? String, "fixed in 478")
+        let one = try await page(book, .init(limit: 1))
+        XCTAssertEqual(one.ids, [later.id])
+        XCTAssertEqual(one.answer["next"] as? String, later.id)
+        XCTAssertEqual(one.answer["total"] as? Int, 2)
+    }
+
+    private func page(_ book: IssueBook, _ query: IssueBook.Query = .init()) async throws
+        -> (ids: [String], rows: [[String: Any]], answer: [String: Any]) {
+        let data = try await book.mine("token bench", query)
+        let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try XCTUnwrap(answer["issues"] as? [[String: Any]])
+        return (rows.compactMap { $0["id"] as? String }, rows, answer)
+    }
+
+    /// §9.6: pages by size and number, a status filter, one report, the short form.
+    func testAReporterFindsAnyOfItsReports() async throws {
+        let book = try IssueBook(database: testDatabase(in: folder))
+        let long = String(repeating: "x", count: 15_000)
+        var made: [String] = []
+        for index in 0..<12 {
+            made.insert(try await book.report(.init(tool: "t\(index)", arguments: long, answer: long, expected: long), by: "token bench").id, at: 0)
+        }
+        let foreign = try await book.report(.init(tool: "o", expected: "e"), by: "token other")
+        for index in [1, 7] { _ = try await book.resolve(made[index], by: "console", note: "try it") }
+        _ = try await book.setStatus(made[2], .investigating, by: "console", note: "looked at")
+        _ = try await book.setStatus(made[2], .fixing, by: "console", note: nil)
+
+        // Every report once, each page under the bound, whatever comes between two pages.
+        var seen: [String] = [], next: String?, pages = 0
+        repeat {
+            let one = try await page(book, .init(after: next))
+            XCTAssertLessThan(try JSONSerialization.data(withJSONObject: one.answer).count, 98_304)
+            seen += one.ids
+            next = one.answer["next"] as? String
+            pages += 1
+            if pages == 1 { _ = try await book.report(.init(tool: "new", expected: "e"), by: "token bench") }
+        } while next != nil && pages < 20
+        XCTAssertEqual(seen, made)
+        XCTAssertGreaterThan(pages, 2)
+
+        let waiting = try await page(book, .init(statuses: [.awaitingConfirmation], limit: 1, brief: true))
+        XCTAssertEqual(waiting.ids, [made[1]])
+        XCTAssertEqual([waiting.answer["total"] as? Int, waiting.answer["awaiting_confirmation"] as? Int], [2, 2])
+        // The last of a page moved on before the next one is asked for.
+        _ = try await book.confirm(made[1], by: "token bench", works: true, note: nil)
+        let after = try await page(book, .init(statuses: [.awaitingConfirmation], after: made[1]))
+        XCTAssertEqual(after.ids, [made[7]])
+        XCTAssertTrue(after.answer["next"] is NSNull)
+
+        let brief = try await page(book, .init(id: made[2], brief: true)).rows
+        XCTAssertEqual(brief.first.map { Set($0.keys) }, ["id", "at", "tool", "status", "last_note"])
+        XCTAssertEqual(brief.first?["last_note"] as? String, "looked at")
+        let elsewhere = try await page(book, .init(statuses: [.new], id: made[2]))
+        XCTAssertEqual(elsewhere.ids, [made[2]], "asked for by id, whatever the filter")
+        let quotes = String(repeating: "\"", count: 16_000)
+        let huge = try await book.report(.init(tool: "huge", arguments: quotes, answer: quotes, expected: quotes, note: quotes),
+                                         by: "token bench").id
+        let alone = try await page(book, .init(limit: 5))
+        XCTAssertEqual(alone.ids, [huge], "over the bound: a page of its own")
+        XCTAssertEqual(alone.answer["next"] as? String, huge)
+        XCTAssertEqual(alone.rows.first?["texts_left_out"] as? Bool, true)
+        XCTAssertNil(alone.rows.first?["expected"])
+        XCTAssertLessThan(try JSONSerialization.data(withJSONObject: alone.answer).count, 98_304)
+        let whole = try await page(book, .init(id: made[2])).rows
+        XCTAssertEqual((whole.first?["expected"] as? String)?.count, 15_000)
+        for query in [IssueBook.Query(id: foreign.id), .init(after: foreign.id), .init(id: "none")] {
+            do { _ = try await book.mine("token bench", query); XCTFail("\(query)") } catch let error as GhidraHostError {
+                XCTAssertTrue([400, 404].contains(error.status), "\(error)")
+            }
+        }
+        // As a request carries it.
+        let query = IssueBook.Query(statuses: [.new, .awaitingConfirmation], id: "a", after: "b", limit: 7, brief: true)
+        XCTAssertEqual(try IssueBook.Query(items: query.items), query)
+        XCTAssertThrowsError(try IssueBook.Query(items: ["status": "done"]))
     }
 
     func testTheToolReportsThroughItsBackendAndSaysWhenThereIsNoServer() async throws {

@@ -46,7 +46,7 @@ public protocol GhidraBackend: Sendable {
     /// A report about a tool, kept where the tools' maintainers read it.
     func reportIssue(_ report: IssueBook.Report) async throws -> Data
     /// This reporter's reports, with the answers of the resolved ones.
-    func myIssues(limit: Int) async throws -> Data
+    func myIssues(_ query: IssueBook.Query) async throws -> Data
     /// The reporter's answer to a fix of its report: it works, or not and why.
     func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data
     /// A call on the review board (`TicketBook`).
@@ -99,7 +99,7 @@ public extension GhidraBackendWithoutServer {
         throw GhidraHostError(.install, "this backend keeps no reports: there is no analysis server to send it to. "
             + "Tell the person instead, with the call, its arguments and what came back.")
     }
-    func myIssues(limit: Int) async throws -> Data {
+    func myIssues(_ query: IssueBook.Query) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no reports: there is no analysis server to read them from.")
     }
     func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data {
@@ -403,8 +403,8 @@ extension GhidraHost: GhidraBackend {
         return try IssueBook.encoder.encode(try await issues.report(report, by: reporter, limit: limit, outside: outside))
     }
 
-    public func myIssues(limit: Int) async throws -> Data {
-        try await myIssues(by: callerHolder, limit: limit)
+    public func myIssues(_ query: IssueBook.Query) async throws -> Data {
+        try await myIssues(by: callerHolder, query)
     }
 
     public func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data {
@@ -424,11 +424,11 @@ extension GhidraHost: GhidraBackend {
         try await typeLibraryCall(request, holder: callerHolder)
     }
 
-    public nonisolated func myIssues(by reporter: String, limit: Int) async throws -> Data {
+    public nonisolated func myIssues(by reporter: String, _ query: IssueBook.Query) async throws -> Data {
         guard let issues else {
             throw GhidraHostError(.install, "this host keeps no reports: there is no analysis server to read them from.")
         }
-        return try IssueBook.encoder.encode(await issues.mine(reporter, limit: limit))
+        return try await issues.mine(reporter, query)
     }
 
     public nonisolated func confirmIssue(_ id: String, works: Bool, note: String?, by reporter: String,
@@ -570,8 +570,8 @@ public struct GhidraRemote: GhidraBackend {
         try await call("POST", "guids", body: try JSONEncoder().encode(request), timeout: 30)
     }
 
-    public func myIssues(limit: Int) async throws -> Data {
-        try await call("GET", "issues/mine", query: ["limit": String(limit)], timeout: 20)
+    public func myIssues(_ query: IssueBook.Query) async throws -> Data {
+        try await call("GET", "issues/mine", query: query.items, timeout: 20)
     }
 
     public func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data {

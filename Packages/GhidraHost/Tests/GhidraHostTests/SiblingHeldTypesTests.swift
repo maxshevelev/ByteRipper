@@ -43,6 +43,27 @@ final class SiblingHeldTypesTests: XCTestCase {
         XCTAssertEqual(left, ["GONE": "not_shared"])
     }
 
+    /// A reviewed structure's fields: a library type the source took is the
+    /// take's to bring, never written as the target's own; a function type the
+    /// archive holds and the source did not take is written (cb62adea).
+    func testATypeTheSourceTookIsNotWrittenAsTheTargetsOwn() async {
+        let review: [String: Any] = ["held": ["PORT", "LOST"], "types": [
+            ["name": "T_REC", "c": "typedef struct _T_REC { PORT Port; LOST Lost; T_REC_Step * Step; T_HERE Here; T_MUTE Mute; } T_REC;"]]]
+        let answers = [
+            "PORT": #"{"program": {"kind": "typedef", "c": "typedef struct _PORT { UINT8 A; } PORT;"}, "shared": {}}"#,
+            "LOST": #"{"program": {"kind": "typedef", "c": "typedef struct _LOST { UINT8 A; } LOST;"}, "shared": null}"#,
+            "T_REC_Step": #"{"program": {"kind": "function", "c": "UINT32 T_REC_Step(void);"}, "shared": {}}"#,
+            "T_MUTE": #"{"program": {"kind": "typedef", "c": "typedef UINT8 T_MUTE;"}, "shared": {}}"#,
+            "T_HERE": #"{"program": {"kind": "typedef", "c": "typedef UINT8 T_HERE;"}, "shared": {}}"#]
+        let facts = await GhidraHost.typeFacts(review, source: { answers[$0].map { Data($0.utf8) } },
+                                               target: { name in
+            // T_MUTE's read fails: nothing is written over what may be there.
+            name == "T_MUTE" ? nil : Data((name == "T_HERE" ? answers[name]! : #"{"found": false, "program": null}"#).utf8)
+        })
+        XCTAssertEqual(facts.keys.sorted(), ["LOST", "T_REC_Step"])
+        XCTAssertEqual(facts["T_REC_Step"]?.c, "typedef UINT32 T_REC_Step(void);")
+    }
+
     /// A target that cannot answer is not one without the type: its own,
     /// changed text would be written over.
     func testAFailedReadEndsTheTransfer() async throws {

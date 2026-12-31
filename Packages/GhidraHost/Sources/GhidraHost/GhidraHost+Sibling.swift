@@ -359,35 +359,52 @@ extension GhidraHost {
 
     /// What the source review's types need beyond their C, from the source's
     /// program: an enum's width and a type's description, and every type
-    /// their C names that only that program defines — not EDK2, not the
-    /// shared review archive — with the target's C of it.
+    /// their C names that is not EDK2's, with the target's C of it. Of those
+    /// the shared review archive holds too, one the source took from it is left
+    /// out — the target takes it as well (`heldFacts`) or finds it by name —
+    /// and so is one the target's program has already.
     func typeFacts(_ review: [String: Any], source: SHA256Digest, target port: Int) async throws -> [String: SiblingTransfer.TypeFacts] {
+        guard !(review["types"] as? [Any] ?? []).isEmpty else { return [:] }
+        beginCall(source)
+        defer { endCall(source) }
+        let sourcePort = try await owner(of: source).port
+        @Sendable func definition(_ port: Int, _ name: String) async -> Data? {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=+")
+            let query = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+            return try? await Self.call(port, "GET", "/v1/type?name=\(query)").data
+        }
+        return await Self.typeFacts(review, source: { await definition(sourcePort, $0) }, target: { await definition(port, $0) })
+    }
+
+    /// The same with the two owners' `/v1/type` given, nil where one does not answer.
+    static func typeFacts(_ review: [String: Any], source: (String) async -> Data?,
+                          target: (String) async -> Data?) async -> [String: SiblingTransfer.TypeFacts] {
         let reviewed = (review["types"] as? [[String: Any]] ?? []).compactMap { item -> (String, String)? in
             guard let name = item["name"] as? String, let c = item["c"] as? String else { return nil }
             return (name, c)
         }
-        guard !reviewed.isEmpty else { return [:] }
-        beginCall(source)
-        defer { endCall(source) }
-        let sourcePort = try await owner(of: source).port
-        func definition(_ port: Int, _ name: String) async throws -> [String: Any]? {
-            var allowed = CharacterSet.urlQueryAllowed
-            allowed.remove(charactersIn: "&=+")
-            let query = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
-            guard let answer = try? await Self.call(port, "GET", "/v1/type?name=\(query)").data,
-                  let object = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else { return nil }
-            return object
+        let held = Set(review["held"] as? [String] ?? [])
+        func read(_ data: Data?) -> [String: Any]? {
+            data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         }
         var facts: [String: SiblingTransfer.TypeFacts] = [:]
         let names = Set(reviewed.map(\.0))
         var asked = names
         var named: [String] = []
         for (name, c) in reviewed {
-            if let program = try await definition(sourcePort, name)?["program"] as? [String: Any] {
+            if let program = read(await source(name))?["program"] as? [String: Any] {
                 var fact = SiblingTransfer.TypeFacts()
                 if program["values"] != nil { fact.enumSize = program["size"] as? Int }
                 if program["kind"] as? String != "function", let words = program["description"] as? String, !words.isEmpty {
                     fact.description = words
+                }
+                // A base type (`UINT32`) is on no list of the target's review once
+                // written: whether it is there is asked of the program. An enum of
+                // another width reads the same and is not the same.
+                if let there = read(await target(name))?["program"] as? [String: Any],
+                   there["size"] as? Int == program["size"] as? Int, there["description"] as? String == program["description"] as? String {
+                    fact.targetC = Self.writableC(there)
                 }
                 facts[name] = fact
             }
@@ -400,20 +417,33 @@ extension GhidraHost {
         while index < named.count {
             let name = named[index]
             index += 1
-            guard let answer = try await definition(sourcePort, name),
-                  let program = answer["program"] as? [String: Any], let c = program["c"] as? String,
+            guard let answer = read(await source(name)),
+                  let program = answer["program"] as? [String: Any], let c = Self.writableC(program),
                   answer["edk2"] == nil || answer["edk2"] is NSNull,
-                  answer["shared"] == nil || answer["shared"] is NSNull,
                   (answer["resolved"] as? String ?? name) == name else { continue }
             var fact = SiblingTransfer.TypeFacts(c: c)
             if program["values"] != nil { fact.enumSize = program["size"] as? Int }
-            fact.targetC = (try await definition(port, name)?["program"] as? [String: Any])?["c"] as? String
+            // The archive's being there puts nothing into the target's program.
+            let shared = answer["shared"] != nil && !(answer["shared"] is NSNull)
+            if shared, held.contains(name) { continue }
+            let theirs = read(await target(name))
+            fact.targetC = (theirs?["program"] as? [String: Any]).flatMap(Self.writableC)
+            // No answer is not "not there": the target's own may differ.
+            if shared, theirs == nil || fact.targetC != nil { continue }
             facts[name] = fact
             for word in SiblingTransfer.typeNames(in: c) where asked.insert(word).inserted {
                 named.append(word)
             }
         }
         return facts
+    }
+
+    /// The C of a definition as `/v1/type` takes it: a function type is read as
+    /// its prototype and written as a `typedef` of it.
+    static func writableC(_ program: [String: Any]) -> String? {
+        guard let c = program["c"] as? String else { return nil }
+        guard program["kind"] as? String == "function", !c.hasPrefix("typedef") else { return c }
+        return "typedef " + (c.hasSuffix(";") ? c : c + ";")
     }
 
     /// The library types the source's review holds and its items name, with

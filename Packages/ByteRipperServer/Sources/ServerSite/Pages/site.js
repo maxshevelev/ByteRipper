@@ -298,18 +298,20 @@
         try { inside.replaceChildren(...show(await call("GET", path))); } catch (e) { asked = false; if (!lost(e)) error(e); }
       } }, h("summary", {}, h("span", { class: "state" }, state(s)), title, " ", h("span", { class: "muted" }, when(at))), inside);
     };
-    const list = (title, { rows, all }, make, none) => h("section", { class: "card" }, h("h2", {}, title),
-      rows.length ? h("div", {}, rows.map(make)) : h("p", { class: "muted" }, none),
-      all > rows.length && h("p", { class: "muted" }, R.newest(rows.length, all)));
+    const part = ({ rows, all }, make) => [h("div", {}, rows.map(make)), all > rows.length && h("p", { class: "muted" }, R.newest(rows.length, all))];
+    // The closed ones are folded away, with their number.
+    const list = (title, open, make, none, allClosed) => h("section", { class: "card" }, h("h2", {}, title),
+      ...(open.rows.length ? part(open, make) : [h("p", { class: "muted" }, open.closed.all ? allClosed : none)]),
+      open.closed.all > 0 && h("details", { class: "closed" }, h("summary", {}, R.closed(open.closed.all)), ...part(open.closed, make)));
     const who = (own) => (own ? R.own : R.other);
     return [
       list(R.issues, issues, (i) => entry(h("code", {}, i.tool), i.at, i.status, `issues/${encodeURIComponent(i.id)}`, (full) => [
-        said([[R.resolution, full.resolution], [R.expected, full.expected], [R.sent, full.arguments], [R.answered, full.answer], [R.note, full.note], [R.module, full.module]])]), R.noIssues),
+        said([[R.resolution, full.resolution], [R.expected, full.expected], [R.sent, full.arguments], [R.answered, full.answer], [R.note, full.note], [R.module, full.module]])]), R.noIssues, R.issuesClosed),
       list(R.tickets, tickets, (t) => entry(`${t.name || t.module.slice(0, 12)}, ${R.remarks(t.remarks)}`, t.opened, t.state, `tickets/${encodeURIComponent(t.module)}`, (full) => [
         full.left_out > 0 && h("p", { class: "muted" }, R.leftOut(full.left_out)),
         said([[R.module, full.module], ...full.shown.flatMap((r) => [
           [[who(r.own), r.function || r.address, state(r.severity), state(r.status)].filter(Boolean).join(" · "), r.text],
-          ...r.thread.map((a) => [[who(a.own), when(a.at), a.status && state(a.status)].filter(Boolean).join(" · "), a.text || (a.status && state(a.status))])])])].filter(Boolean)), R.noTickets),
+          ...r.thread.map((a) => [[who(a.own), when(a.at), a.status && state(a.status)].filter(Boolean).join(" · "), a.text || (a.status && state(a.status))])])])].filter(Boolean)), R.noTickets, R.ticketsClosed),
     ];
   }
 

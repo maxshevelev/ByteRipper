@@ -17,6 +17,12 @@ final class ToolArgumentChecksTests: XCTestCase {
 
     private struct Recording: GhidraBackendWithoutServer {
         let calls: Calls
+        /// What `ghidra_issues` answers a take and a done; nil fails.
+        var reports: String?
+        func myIssues(_ query: IssueBook.Query) async throws -> Data {
+            guard let reports else { throw GhidraHostError(.install, "no reports") }
+            return Data(reports.utf8)
+        }
         func listModules() async throws -> Data { Data() }
         func openImage(_ image: Data, name: String, document: String?, node: String?) async throws -> Data { Data() }
         func openModule(_ module: SHA256Digest) async throws -> Data { Data() }
@@ -30,8 +36,8 @@ final class ToolArgumentChecksTests: XCTestCase {
             Data()
         }
         func publishPreview(_ module: SHA256Digest, entryReasons: [String: String]) async throws -> Data { Data() }
-        func takeModule(_ module: SHA256Digest) async throws -> Data { Data() }
-        func releaseModule(_ module: SHA256Digest, by: String, discard: Bool) async throws -> Data { Data() }
+        func takeModule(_ module: SHA256Digest) async throws -> Data { Data("{}".utf8) }
+        func releaseModule(_ module: SHA256Digest, by: String, discard: Bool) async throws -> Data { Data("{}".utf8) }
         func library(_ module: SHA256Digest, _ request: GhidraHost.LibraryRequest) async throws -> Data {
             await calls.add("library", Data())
             return Data("{}".utf8)
@@ -47,6 +53,20 @@ final class ToolArgumentChecksTests: XCTestCase {
             return nil
         } catch {
             return "\(error)"
+        }
+    }
+
+    /// §9.6: a take and a done count the reports to confirm, and go through
+    /// where there are none, or where the count cannot be read.
+    func testATakeAndADoneCountTheReportsToConfirm() async throws {
+        for (reports, count) in [(#"{"awaiting_confirmation": 3}"#, 3), (#"{"awaiting_confirmation": 0}"#, nil),
+                                 ("[]", nil), (nil, nil)] as [(String?, Int?)] {
+            for name in ["ghidra_take", "ghidra_done"] {
+                let tool = GhidraTools.tools(backend: Recording(calls: Calls(), reports: reports)).first { $0.name == name }!
+                let answer = try await tool.run(AgentCall(tool: name, arguments: AgentArguments(["module": module])))
+                let counted = "\(answer)".contains("reports_to_confirm")
+                XCTAssertEqual(counted, count != nil, "\(name) \(reports ?? "nil"): \(answer)")
+            }
         }
     }
 

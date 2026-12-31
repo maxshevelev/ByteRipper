@@ -116,14 +116,14 @@ enum PublicEntrance {
                         usage: { .object(try Console.usage(of: $0, in: book, tokens: tokens)) },
                         issues: { account in
                             let own = try await host?.issues?.list(of: Console.holders(of: account, in: tokens)) ?? []
-                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.issue($0, texts: false, nil) }, all: own.count)
+                            return SiteRecords.newest(own, closed: { $0.status.isClosed }) { SiteRecords.issue($0, texts: false, nil) }
                         }, issue: { account, id in
                             let words = try OutsideWords(for: account, in: tokens)
                             return try await host?.issues?.list(of: Console.holders(of: account, in: tokens)).first { $0.id == id }
                                 .map { SiteRecords.issue($0, texts: true, words) }
                         }, tickets: { account in
                             let holders = try Console.holders(of: account, in: tokens), own = await host?.tickets?.list(of: holders) ?? []
-                            return .init(rows: own.prefix(SiteRecords.most).map { SiteRecords.ticket($0, of: holders, texts: false, nil) }, all: own.count)
+                            return SiteRecords.newest(own, closed: { $0.closed != nil }) { SiteRecords.ticket($0, of: holders, texts: false, nil) }
                         }, ticket: { account, module in
                             let holders = try Console.holders(of: account, in: tokens), words = try OutsideWords(for: account, in: tokens)
                             return await host?.tickets?.list(of: holders).first { $0.module == module }

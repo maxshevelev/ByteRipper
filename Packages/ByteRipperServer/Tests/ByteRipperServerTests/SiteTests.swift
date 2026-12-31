@@ -283,7 +283,7 @@ final class SiteTests: XCTestCase {
         }
         XCTAssertEqual(answers.count, Site.calls.count - 3)
         for (route, both) in answers { XCTAssertEqual(both.first, both.last, route) }
-        XCTAssertEqual(answers["GET /site/v1/issues"]?.first, "200 [\"all\", \"rows\"] 1 -1")
+        XCTAssertEqual(answers["GET /site/v1/issues"]?.first, "200 [\"all\", \"closed\", \"rows\"] 1 -1")
         XCTAssertEqual(try authorizer.tokens.tokens(of: ada.id).map(\.revoked), [false])
         // What the site makes for an administrator is a reader's token.
         let made = try authorizer.tokens.tokens(of: boss.id).filter { $0.name == "boss/New" }
@@ -308,6 +308,16 @@ final class SiteTests: XCTestCase {
         let list = await call("GET", "/site/v1/issues", cookie: cookie)
         XCTAssertEqual([(list.json["rows"] as? [Any])?.count, list.json["all"] as? Int], [50, 60])
         XCTAssertLessThan(list.response.body.count, 20_000)
+        XCTAssertEqual((list.json["closed"] as? [String: Any])?["all"] as? Int, 0)
+        // Closed ones stand apart, however many there are: the open ones stay on the list.
+        let newer = try await issues.list(of: [hers]).filter { $0.id != last }.prefix(55)
+        for (index, each) in newer.enumerated() {
+            _ = try await issues.setStatus(each.id, index % 2 == 0 ? .resolved : .noChange, by: "root", note: "done")
+        }
+        let apart = await call("GET", "/site/v1/issues", cookie: cookie), closed = try XCTUnwrap(apart.json["closed"] as? [String: Any])
+        XCTAssertEqual([(apart.json["rows"] as? [Any])?.count, apart.json["all"] as? Int], [5, 5])
+        XCTAssertEqual([(closed["rows"] as? [Any])?.count, closed["all"] as? Int], [50, 55])
+        XCTAssertTrue((apart.json["rows"] as? [[String: Any]] ?? []).contains { $0["id"] as? String == last }, "a report to confirm is open")
         let one = await call("GET", "/site/v1/issues/\(last)", cookie: cookie)
         XCTAssertEqual((one.json["expected"] as? String)?.count, long.count)
         XCTAssertLessThan(one.response.body.count, 1 << 20)

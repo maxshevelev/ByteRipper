@@ -119,8 +119,8 @@ struct CurrentGhidraBackend: GhidraBackend {
         try await resolve().reportIssue(report)
     }
 
-    func myIssues(limit: Int) async throws -> Data {
-        try await resolve().myIssues(limit: limit)
+    func myIssues(_ query: IssueBook.Query) async throws -> Data {
+        try await resolve().myIssues(query)
     }
 
     func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data {

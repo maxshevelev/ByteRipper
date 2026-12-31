@@ -142,8 +142,7 @@ enum GhidraRoutes {
         // The token's own reports, open and resolved, with the answers.
         router.add("GET", "\(prefix)/issues/mine", access: .token) { request in
             try mayReport(request)
-            let limit = Int(request.query["limit"] ?? "") ?? 50
-            let data = try await answer { try await host.myIssues(by: holder(request), limit: min(max(limit, 1), 200)) }
+            let data = try await answer { try await host.myIssues(by: holder(request), try .init(items: request.query)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
         // The reporter's answer to a fix: only the token that reported it.

@@ -122,6 +122,8 @@ The server filters; a record that is not the account's is answered as not found.
   older tickets the part an account had is known by remarks and replies only.
 - The tie is to the account: a revoked token's records stay visible.
 - Records of the server's local MCP belong to no account.
+- The site lists the open ones and keeps the closed ones folded under their
+  number. A report that waits for its reporter's confirmation is open.
 
 ## 6. Moving over
 

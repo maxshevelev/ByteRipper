@@ -10,11 +10,8 @@ import XCTest
 /// the description, an identical one's name, a changed one's name with the
 /// plate that says it changed. A name the target already gave is a conflict
 /// and stays; a dry run writes nothing; a second run writes nothing either.
-///
-/// Open since 2026-12-29, when it first ran on Linux with its images: the
-/// transfer refuses `T_REC` (`unknown_type`), because the function type of its
-/// field `Step` is not brought along. The images are out of the Linux run's
-/// settings until that is mended.
+/// `T_REC` comes with the function type of its field `Step`, which the shared
+/// archive holds since the source's publish and the target's program does not.
 final class GhidraHostSiblingTests: XCTestCase {
     private var directory: URL?
 

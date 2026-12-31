@@ -226,10 +226,101 @@ public actor IssueBook {
         issues.filter { reporters.contains($0.reporter) }.reversed()
     }
 
+    /// Which of its reports a reporter asks for (`Design/TOOL_CONTRACTS.md` §9.6).
+    public struct Query: Equatable, Sendable {
+        public var statuses: [Status]
+        public var id: String?
+        /// The last report of the page before.
+        public var after: String?
+        public var limit: Int
+        public var brief: Bool
+
+        public init(statuses: [Status] = [], id: String? = nil, after: String? = nil, limit: Int = 50, brief: Bool = false) {
+            self.statuses = statuses
+            self.id = id
+            self.after = after
+            self.limit = min(max(limit, 1), 200)
+            self.brief = brief
+        }
+
+        /// As a request's query carries it, and back.
+        public var items: [String: String] {
+            var items = ["limit": String(limit)]
+            if !statuses.isEmpty { items["status"] = statuses.map(\.rawValue).joined(separator: ",") }
+            items["id"] = id
+            items["after"] = after
+            if brief { items["brief"] = "1" }
+            return items
+        }
+
+        public init(items: [String: String]) throws {
+            self.init(statuses: try Self.statuses(items["status"].map { $0.split(separator: ",").map(String.init) } ?? []),
+                      id: items["id"], after: items["after"], limit: Int(items["limit"] ?? "") ?? 50, brief: items["brief"] == "1")
+        }
+
+        public static func statuses(_ names: [String]) throws -> [Status] {
+            try names.map { name in
+                guard let status = Status(rawValue: name) else {
+                    throw GhidraHostError(.refused, "`status` is one of " + Status.allCases.map(\.rawValue).joined(separator: ", ")
+                        + ": \(name)", status: 400)
+                }
+                return status
+            }
+        }
+    }
+
+    private struct Brief: Encodable {
+        let id: String, at: Date, tool: String, module: String?, status: Status, last_note: String?
+
+        init(_ issue: Issue) {
+            (id, at, tool, module, status) = (issue.id, issue.at, issue.tool, issue.module, issue.status)
+            last_note = issue.history.last { $0.note != nil }?.note
+        }
+    }
+
+    /// How much one page of an agent's answer holds, as `GhidraTools.modulesPageBound`.
+    static let pageBound = 80_000
+
     /// One reporter's reports, open and resolved, newest first: what an
     /// agent reads to learn which of its reports were answered, and how.
-    public func mine(_ reporter: String, limit: Int = 50) -> [Issue] {
-        Array(issues.filter { $0.reporter == reporter }.reversed().prefix(max(1, limit)))
+    public func mine(_ reporter: String, _ query: Query = Query()) throws -> Data {
+        let own = Array(issues.filter { $0.reporter == reporter }.reversed())
+        var kept = own.filter { query.statuses.isEmpty || query.statuses.contains($0.status) }
+        if let id = query.id {
+            kept = own.filter { $0.id == id }
+            guard !kept.isEmpty else { throw Self.missing(id) }
+        }
+        var rest = kept[...]
+        if let after = query.after {
+            // Found among all of them: its status may have moved since.
+            guard let last = own.firstIndex(where: { $0.id == after }) else {
+                throw GhidraHostError(.refused, "`after` is the `next` of the page before: \(after)", status: 400)
+            }
+            let later = Set(own[(last + 1)...].map(\.id))
+            rest = kept.drop { !later.contains($0.id) }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        var page: [[String: Any]] = [], size = 0
+        for issue in rest.prefix(query.limit) {
+            let data = try query.brief ? encoder.encode(Brief(issue)) : encoder.encode(issue)
+            guard page.isEmpty || size + data.count <= Self.pageBound else { break }
+            var row = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            if data.count > Self.pageBound {
+                // The texts its reporter sent, which no answer can carry whole.
+                for key in ["arguments", "answer", "expected", "note"] { row[key] = nil }
+                row["texts_left_out"] = true
+            }
+            page.append(row)
+            size += data.count + 1
+        }
+        let answer: [String: Any] = [
+            "issues": page, "total": kept.count,
+            "next": page.count < rest.count ? rest[rest.startIndex + page.count - 1].id as Any : NSNull(),
+            "awaiting_confirmation": own.filter { $0.status == .awaitingConfirmation }.count,
+        ]
+        return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }
 
     /// Answered: what was done, which the reporter now confirms or sends

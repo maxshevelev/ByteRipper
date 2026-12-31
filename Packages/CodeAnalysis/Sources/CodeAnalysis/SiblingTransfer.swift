@@ -1049,7 +1049,7 @@ public enum SiblingTransfer {
             for name in SiblingTransfer.dependencyOrder(texts) {
                 guard let c = texts[name] else { continue }
                 let facts = input.types[name]
-                let held: Any? = reviewed.contains(name) ? target[name] : facts?.targetC
+                let held: Any? = reviewed.contains(name) ? target[name] ?? facts?.targetC : facts?.targetC
                 offer("type", place: name, source: c, previous: previous[name],
                       target: reviewed.contains(name) ? target[name] : nil, held: held) {
                     var body: [String: Any] = ["name": name, "c": c]

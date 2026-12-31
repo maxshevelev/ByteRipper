@@ -16,11 +16,19 @@ public struct Site: Sendable {
         let tickets: @Sendable (_ account: String) async throws -> Newest
         let ticket: @Sendable (_ account: String, _ module: String) async throws -> JSONValue?
 
-        /// The newest rows, without their texts, and how many there are.
+        /// The newest rows, without their texts, and how many there are: of
+        /// those still open, and of the closed ones apart, so that no number of
+        /// closed ones keeps an open one off the list.
         public struct Newest: Sendable {
-            let rows: [JSONValue], all: Int
-            public init(rows: [JSONValue], all: Int) { (self.rows, self.all) = (rows, all) }
-            var json: JSONValue { ["rows": .array(rows), "all": .int(Int64(all))] }
+            public typealias Part = (rows: [JSONValue], all: Int)
+            let open: [JSONValue], allOpen: Int, closed: [JSONValue], allClosed: Int
+            public init(open: Part, closed: Part) {
+                (self.open, allOpen, self.closed, allClosed) = (open.rows, open.all, closed.rows, closed.all)
+            }
+            var json: JSONValue {
+                ["rows": .array(open), "all": .int(Int64(allOpen)),
+                 "closed": ["rows": .array(closed), "all": .int(Int64(allClosed))]]
+            }
         }
 
         public init(usage: @escaping @Sendable (_ account: String) throws -> JSONValue,

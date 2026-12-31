@@ -13,6 +13,12 @@ enum SiteRecords {
     /// A ticket has any number of remarks and replies: the newest that fit.
     static let largest = 900 << 10
 
+    /// The newest of an account's records, the closed ones apart.
+    static func newest<Record>(_ own: [Record], closed isClosed: (Record) -> Bool, row: (Record) -> JSONValue) -> Site.Records.Newest {
+        func part(_ records: [Record]) -> Site.Records.Newest.Part { (records.prefix(most).map(row), records.count) }
+        return .init(open: part(own.filter { !isClosed($0) }), closed: part(own.filter(isClosed)))
+    }
+
     static func issue(_ issue: IssueBook.Issue, texts: Bool, _ words: OutsideWords?) -> JSONValue {
         var row: [String: JSONValue] = ["id": .string(issue.id), "at": date(issue.at), "tool": .string(issue.tool),
                                         "status": .string(issue.status.rawValue)]
