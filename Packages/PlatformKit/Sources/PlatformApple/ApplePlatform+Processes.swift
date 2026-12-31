@@ -109,6 +109,10 @@ extension ApplePlatform {
         return result == KERN_SUCCESS ? UInt64(info.resident_size) : nil
     }
 
+    /// macOS compresses and swaps, and has no figure that says how much more a
+    /// process may take.
+    public static func memory() -> SystemMemory? { nil }
+
     // MARK: Unix sockets
 
     public static var streamSocketType: Int32 { SOCK_STREAM }

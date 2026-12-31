@@ -123,12 +123,21 @@ extension GhidraHost {
                 let ahead = creating.values.filter { $0.since < making.since }.count
                 throw GhidraHostError(.owner, "busy: \(making.name) is still being analysed, \(seconds) s so far"
                                       + (ahead == 0 ? "" : ", with \(ahead) other new module(s) before it")
-                                      + (analysisWaitsForOwner ? ", waiting for a Ghidra process: all \(maxOwners) are "
-                                         + "held by modules in work" : "")
+                                      + (analysisWaitsFor.map(Self.waitingText) ?? "")
                                       + ". The analysis goes on: wait a little and send the same call again. "
                                       + "This is not a defect to report", status: 503)
             }
             try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    private static func waitingText(_ shortage: OwnerShortage) -> String {
+        switch shortage {
+        case .number(let most):
+            return ", waiting for a Ghidra process: all \(most) are held by modules in work"
+        case .memory:
+            return ", waiting for memory: too little is free for another Ghidra process, and those that run are "
+                + "held by modules in work"
         }
     }
 
@@ -146,18 +155,16 @@ extension GhidraHost {
         // With every owner held it keeps its place in the line and asks again.
         while true {
             let seen = ownersSeen()
-            do {
-                try await makeRoomForOwner(module)
-                break
-            } catch let error as GhidraHostError where error.status == 503 {
-                analysisWaitsForOwner = true
-                defer { analysisWaitsForOwner = false }
-                try await untilOwnersChange(from: seen)
-            }
+            guard let refusal = await roomForOwner(module) else { break }
+            analysisWaitsFor = refusal.shortage
+            defer { analysisWaitsFor = nil }
+            try await untilOwnersChange(from: seen, after: refusal.shortage)
         }
         defer { roomTaken.remove(module) }
+        var environment = install.environment
+        if let bytes = resources.analysisMemory { environment["GHIDRA_HEADLESS_MAXMEM"] = "\(bytes >> 20)m" }
         return try await Subprocess.finish(install.analyzeHeadless, arguments, log: log, timeout: 1800,
-                                           environment: install.environment)
+                                           environment: environment)
     }
 
     private func make(module blob: Data, digest: SHA256Digest, name: String, source: ProjectState.Source?,

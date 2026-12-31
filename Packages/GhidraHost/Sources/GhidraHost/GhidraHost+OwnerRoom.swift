@@ -1,12 +1,80 @@
 import CodeAnalysis
 import Foundation
 
-/// TOOL_CONTRACTS M10: at most `maxOwners` owners run at once. Each is a
-/// Ghidra process with a heap of up to 4 GiB that lives until it has been idle
+/// TOOL_CONTRACTS M10: at most `maxOwners` owners run at once, and none is
+/// started into the reserve of memory. Each is a Ghidra process that lives until it has been idle
 /// for half an hour, so a loop of reads over every module — one owner each —
 /// once got the server killed for memory (2026-12-20).
 extension GhidraHost {
-    public func setMaxOwners(_ most: Int) { maxOwners = max(1, most) }
+    /// What the Ghidra processes may take, set while the host runs
+    /// (`Design/SERVER_PLAN.md`, "Resources from the console").
+    public struct Resources: Equatable, Sendable {
+        /// The most owners that run at once.
+        public var maxOwners: Int
+        /// The heap of an owner, at most, in bytes; from its next start.
+        public var ownerMemory: Int
+        /// The heap of an analysis, at most; nil leaves Ghidra's own.
+        public var analysisMemory: Int?
+        /// Seconds without a call before an owner saves and exits, 0 never;
+        /// from its next start.
+        public var idle: Int
+        /// Memory no owner is started into, in bytes; 0 asks nothing.
+        public var reserve: Int
+
+        public init(maxOwners: Int = 4, ownerMemory: Int = 4 << 30, analysisMemory: Int? = nil, idle: Int = 1800,
+                    reserve: Int = 0) {
+            self.maxOwners = max(1, maxOwners)
+            self.ownerMemory = ownerMemory
+            self.analysisMemory = analysisMemory
+            self.idle = idle
+            self.reserve = reserve
+        }
+    }
+
+    /// Takes what `read` answers here and now: of two changes at once the later
+    /// one is read by both.
+    public func setResources(_ read: @Sendable () -> Resources) { resources = read() }
+
+    public func setMaxOwners(_ most: Int) { resources.maxOwners = max(1, most) }
+
+    /// The Ghidra processes that run or are being started.
+    public func runningOwnerCount() -> Int {
+        let seen = ownersSeen()
+        return Set(seen.running.filter(\.value.lives).keys).union(seen.starting).count
+    }
+
+    /// Why no owner has room.
+    enum OwnerShortage: Equatable {
+        /// All that may run do.
+        case number(Int)
+        case memory
+    }
+
+    struct RoomRefusal {
+        let shortage: OwnerShortage
+        let text: String
+    }
+
+    /// What an owner being started is counted as: it takes its memory only in
+    /// the minute after its start.
+    static let startingMemory = 1 << 30
+    static let startingTime: TimeInterval = 60
+
+    /// Whether one more owner would be started into the reserve. `starting` is
+    /// how many are being started besides it.
+    static func memoryShort(available: UInt64?, reserve: Int, starting: Int) -> Bool {
+        guard reserve > 0, let available else { return false }
+        return available <= UInt64(reserve + (starting + 1) * startingMemory)
+    }
+
+    func memoryShort(besides module: SHA256Digest? = nil) -> Bool {
+        guard resources.reserve > 0 else { return false }
+        // One that answers already is still taking its memory; one that has
+        // ended since takes none.
+        let young = ownerStarted.filter { ownerUsed[$0.key] != nil && $0.value.timeIntervalSinceNow > -Self.startingTime }
+        return Self.memoryShort(available: availableMemory(), reserve: resources.reserve,
+                                starting: roomTaken.union(young.keys).filter { $0 != module }.count)
+    }
 
     /// A running owner as the room for a new one is decided on.
     struct RunningOwner: Equatable {
@@ -18,7 +86,7 @@ extension GhidraHost {
     }
 
     enum OwnerRoom: Equatable {
-        /// Fewer than the most run: start one.
+        /// Fewer than the most run, and there is memory: start one.
         case room
         /// Stop this one first: idle longest, held by nobody.
         case close(SHA256Digest)
@@ -26,8 +94,9 @@ extension GhidraHost {
         case busy
     }
 
-    static func ownerRoom(_ running: [RunningOwner], max: Int) -> OwnerRoom {
-        guard running.count >= max else { return .room }
+    /// With none running one is started however little memory there is.
+    static func ownerRoom(_ running: [RunningOwner], max: Int, memoryShort: Bool = false) -> OwnerRoom {
+        guard running.count >= max || (memoryShort && !running.isEmpty) else { return .room }
         guard let idlest = running.filter({ !$0.held }).min(by: { $0.lastUsed < $1.lastUsed }) else { return .busy }
         return .close(idlest.module)
     }
@@ -85,6 +154,11 @@ extension GhidraHost {
     /// `busy` when every running owner is held. Runs inside the start task
     /// `starting[module]` holds, so a second call for the module waits for it.
     func makeRoomForOwner(_ module: SHA256Digest) async throws {
+        if let refusal = await roomForOwner(module) { throw GhidraHostError(.owner, refusal.text, status: 503) }
+    }
+
+    /// The same; nil when there is room, and it is then `module`'s.
+    func roomForOwner(_ module: SHA256Digest) async -> RoomRefusal? {
         // Owners that lived on after their stop: each is stopped once, and
         // counts as held.
         var staying: Set<SHA256Digest> = []
@@ -98,20 +172,23 @@ extension GhidraHost {
             for each in roomTaken where each != module && !running.contains(where: { $0.module == each }) {
                 running.append(RunningOwner(module: each, lastUsed: Date(), held: true))
             }
-            switch Self.ownerRoom(running, max: maxOwners) {
+            let most = resources.maxOwners, short = memoryShort(besides: module)
+            switch Self.ownerRoom(running, max: most, memoryShort: short) {
             case .room:
                 roomTaken.insert(module)
-                return
+                return nil
             case .close(let idle):
-                configuration.log("owners: \(maxOwners) run, stopping \(idle.hex.prefix(8)), idle longest")
+                configuration.log("owners: \(running.count) run" + (running.count < most ? ", little memory is free" : "")
+                                  + ", stopping \(idle.hex.prefix(8)), idle longest")
                 // A call for it meanwhile waits for the stop and starts anew.
                 stopping.insert(idle)
                 _ = await stop(idle)
                 if livingOwner(project(idle)) == nil { ownerUsed[idle] = nil } else { staying.insert(idle) }
                 stopping.remove(idle)
             case .busy:
-                throw GhidraHostError(.owner, Self.busyText(running.map { ownerHolder($0.module) }, max: maxOwners),
-                                      status: 503)
+                let shortage: OwnerShortage = running.count >= most ? .number(most) : .memory
+                return RoomRefusal(shortage: shortage,
+                                   text: Self.busyText(running.map { ownerHolder($0.module) }, shortage))
             }
         }
     }
@@ -134,8 +211,11 @@ extension GhidraHost {
 
     /// What the host sees of the owners without asking them: the places given
     /// to ones still starting, and of each running one when it was last used,
-    /// whether something holds it, whether its process lives.
+    /// whether something holds it, whether its process lives. With them what
+    /// else decides on room: how many may run, and whether memory is short.
     struct OwnersSeen: Equatable {
+        var most: Int
+        var memoryShort: Bool
         var starting: Set<SHA256Digest>
         var running: [SHA256Digest: OwnerSeen]
     }
@@ -155,7 +235,7 @@ extension GhidraHost {
             seen[each] = OwnerSeen(used: used, held: heldNow(each),
                                    lives: record.map { Self.ownerLives($0, of: project) } ?? false)
         }
-        return OwnersSeen(starting: roomTaken, running: seen)
+        return OwnersSeen(most: resources.maxOwners, memoryShort: memoryShort(), starting: roomTaken, running: seen)
     }
 
     /// Waits until a refusal of room may have changed: until the owners are
@@ -163,10 +243,13 @@ extension GhidraHost {
     /// They are only looked at: a question is a request, and an owner that
     /// holds unpublished writes leaves by itself only after half an hour
     /// without one. One that did not answer is asked again after that time.
-    func untilOwnersChange(from seen: OwnersSeen) async throws {
-        let again = Date().addingTimeInterval(TimeInterval(configuration.idle) + 300)
+    /// Refused for memory, it returns as soon as there is enough: `seen` was
+    /// taken before the refusal, and memory may have come and gone in between.
+    func untilOwnersChange(from seen: OwnersSeen, after shortage: OwnerShortage) async throws {
+        let again = Date().addingTimeInterval(TimeInterval(resources.idle) + 300)
         repeat {
             try await Task.sleep(nanoseconds: 1_000_000_000)
+            if shortage == .memory, !memoryShort() { return }
         } while ownersSeen() == seen && Date() < again
     }
 
@@ -200,8 +283,13 @@ extension GhidraHost {
 
     /// The 503's sentence: that the call is to be repeated, not reported, and
     /// which modules hold the owners, by name and holder.
-    static func busyText(_ holders: [String], max: Int) -> String {
-        "busy: the server runs at most \(max) modules' owners at once and every one is in work or holds "
+    static func busyText(_ holders: [String], _ shortage: OwnerShortage) -> String {
+        let why: String
+        switch shortage {
+        case .number(let most): why = "the server runs at most \(most) modules' owners at once and every one"
+        case .memory: why = "the server has too little memory free for one more module's owner and every one that runs"
+        }
+        return "busy: \(why) is in work or holds "
             + "unpublished writes (\(holders.sorted().joined(separator: "; "))). Wait a few minutes and repeat "
             + "the same call; this is not a defect to report."
     }

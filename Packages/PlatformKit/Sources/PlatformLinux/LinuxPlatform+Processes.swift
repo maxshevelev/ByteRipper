@@ -121,6 +121,35 @@ extension LinuxPlatform {
         return pages * UInt64(sysconf(Int32(_SC_PAGESIZE)))
     }
 
+    public static func memory() -> SystemMemory? {
+        func text(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+        // A container sees its own group at the root (cgroup v2).
+        let group = "/sys/fs/cgroup/memory."
+        guard let machine = text("/proc/meminfo") else { return nil }
+        return memory(machine: machine, limit: text(group + "max"), used: text(group + "current"), stat: text(group + "stat"))
+    }
+
+    /// `machine` is `/proc/meminfo`; the others are the group's files. A group
+    /// without a limit says `max`, or has no such file.
+    static func memory(machine: String, limit: String?, used: String?, stat: String?) -> SystemMemory? {
+        func field(_ name: String, in text: String) -> UInt64? {
+            for line in text.split(separator: "\n") {
+                let parts = line.split(whereSeparator: { $0 == " " || $0 == ":" })
+                if parts.count > 1, parts[0] == name { return UInt64(parts[1]) }
+            }
+            return nil
+        }
+        func number(_ text: String?) -> UInt64? {
+            text.flatMap { UInt64($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        guard let total = field("MemTotal", in: machine), let free = field("MemAvailable", in: machine) else { return nil }
+        let whole = SystemMemory(total: total << 10, available: free << 10)
+        guard let limit = number(limit), limit < whole.total, let used = number(used) else { return whole }
+        let cache = ["inactive_file", "active_file"].reduce(UInt64(0)) { $0 + (field($1, in: stat ?? "") ?? 0) }
+        let taken = used > cache ? used - cache : 0
+        return SystemMemory(total: limit, available: min(limit > taken ? limit - taken : 0, whole.available))
+    }
+
     // MARK: Sockets
 
     public static var streamSocketType: Int32 { Int32(SOCK_STREAM.rawValue) }

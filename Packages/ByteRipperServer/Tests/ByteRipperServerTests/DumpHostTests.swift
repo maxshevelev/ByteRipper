@@ -137,6 +137,25 @@ final class DumpHostTests: XCTestCase {
         XCTAssertNil(again.rows[1].host, "the second is past the limit and listed still")
     }
 
+    /// Limits changed while the server runs: raised, the document they kept
+    /// closed opens under its id; lowered, nothing open is closed.
+    func testChangedLimitsOpenWhatTheyKeptClosedAndCloseNothing() async throws {
+        let first = try await registry()
+        try await upload(first, "a.bin", marker: 1)
+        try await upload(first, "b.bin", marker: 2)
+        var limits = DumpLimits()
+        limits.documents = 1
+        let one = limits
+        let narrow = try await registry(limits: one)
+        XCTAssertNil(narrow.rows[1].host)
+        try await narrow.setLimits { DumpLimits() }
+        XCTAssertEqual(narrow.rows.map { state(narrow, $0.id) }, ["open", "open"])
+        XCTAssertEqual(narrow.rows.map(\.id), first.rows.map(\.id))
+        try await narrow.setLimits { one }
+        XCTAssertEqual(narrow.rows.map { state(narrow, $0.id) }, ["open", "open"])
+        await assertThrows("a third past the limit") { try await self.upload(narrow, "c.bin", marker: 3) }
+    }
+
     /// A list moved aside, as a start refused over an unreadable one advises,
     /// does not take the dumps with it.
     func testAnEmptyListDeletesNoUploads() async throws {

@@ -1,4 +1,5 @@
 import Foundation
+import PlatformInterface
 import XCTest
 @testable import PlatformLinux
 
@@ -18,6 +19,21 @@ final class ProcTests: XCTestCase {
         """
         XCTAssertEqual(LinuxPlatform.parsePort(table, sockets: ["222", "333"]), 0xE778)
         XCTAssertNil(LinuxPlatform.parsePort(table, sockets: ["222"]))
+    }
+
+    /// The numbers of a container of 12 GiB on a machine of 15: file cache
+    /// counts as left, and what the machine has left is the most there is.
+    func testTheMemoryLeftIsTheContainers() {
+        let machine = "MemTotal:       15657780 kB\nMemFree:          255176 kB\nMemAvailable:   10344208 kB\n"
+        let stat = "anon 1\ninactive_file 1398329344\nactive_file 53788672\n"
+        XCTAssertEqual(LinuxPlatform.memory(machine: machine, limit: "12884901888\n", used: "5464354816\n", stat: stat),
+                       SystemMemory(total: 12_884_901_888, available: 12_884_901_888 - 5_464_354_816 + 1_452_118_016))
+        let whole = SystemMemory(total: 15_657_780 << 10, available: 10_344_208 << 10)
+        XCTAssertEqual(LinuxPlatform.memory(machine: machine, limit: "max\n", used: "5464354816\n", stat: stat), whole)
+        XCTAssertEqual(LinuxPlatform.memory(machine: machine, limit: nil, used: nil, stat: nil), whole)
+        XCTAssertEqual(LinuxPlatform.memory(machine: machine, limit: "12884901888", used: "1", stat: "")?.available, 10_344_208 << 10)
+        XCTAssertEqual(LinuxPlatform.memory(machine: machine, limit: "1000", used: "2000", stat: "")?.available, 0)
+        XCTAssertNil(LinuxPlatform.memory(machine: "", limit: "1000", used: "1", stat: ""))
     }
 
     func testAJDKsVersionIsItsFirstNumber() {

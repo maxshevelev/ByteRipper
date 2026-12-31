@@ -18,9 +18,30 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         XCTAssertEqual(GhidraHost.ownerRoom([a, b, c], max: 3), .close(digest(2)),
                        "the idlest one held by nobody, not the held one idle longer")
         XCTAssertEqual(GhidraHost.ownerRoom([a], max: 1), .busy)
-        let text = GhidraHost.busyText(["PeiCore by agent-2", "BdsDxe by agent-1"], max: 2)
+        let text = GhidraHost.busyText(["PeiCore by agent-2", "BdsDxe by agent-1"], .number(2))
         XCTAssertTrue(text.contains("BdsDxe by agent-1; PeiCore by agent-2"), text)
         XCTAssertTrue(text.contains("not a defect to report"), text)
+    }
+
+    /// The reserve: short of memory the idlest unheld owner goes and all held
+    /// is busy, though fewer run than may; with none running one is started.
+    func testShortOfMemoryNoOwnerIsStartedBesideOthers() {
+        let now = Date(), gib = 1 << 30
+        let held = GhidraHost.RunningOwner(module: digest(1), lastUsed: now, held: true)
+        let idle = GhidraHost.RunningOwner(module: digest(2), lastUsed: now, held: false)
+        XCTAssertEqual(GhidraHost.ownerRoom([held, idle], max: 4, memoryShort: true), .close(digest(2)))
+        XCTAssertEqual(GhidraHost.ownerRoom([held], max: 4, memoryShort: true), .busy)
+        XCTAssertEqual(GhidraHost.ownerRoom([], max: 4, memoryShort: true), .room)
+        func short(_ available: Int?, reserve: Int, starting: Int = 0) -> Bool {
+            GhidraHost.memoryShort(available: available.map { UInt64($0) }, reserve: reserve, starting: starting)
+        }
+        XCTAssertTrue(short(2 * gib, reserve: gib), "the one to be started counts")
+        XCTAssertFalse(short(2 * gib + 1, reserve: gib))
+        XCTAssertTrue(short(3 * gib, reserve: gib, starting: 1), "and so does one that is starting")
+        XCTAssertFalse(short(0, reserve: 0), "no reserve asks nothing")
+        XCTAssertFalse(short(nil, reserve: gib), "the system tells nothing")
+        let text = GhidraHost.busyText(["PeiCore by agent-2"], .memory)
+        XCTAssertTrue(text.contains("too little memory") && text.contains("PeiCore by agent-2"), text)
     }
 
     /// Any call that goes through a module's owner — a sibling transfer's

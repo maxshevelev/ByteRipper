@@ -612,6 +612,63 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(try Console.usage(of: "another", in: book, tokens: authorizer.tokens)["tokens"], [])
     }
 
+    /// What the server may use: everybody of the console sees it,
+    /// `console.manage` changes it, at once and over a restart, and the
+    /// activity says who did.
+    func testTheServersResourcesAreChangedByAnAdministrator() async throws {
+        let max = try await signIn()
+        func signed(_ login: String, _ role: String) async throws -> Signed {
+            let made = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": login, "role": role])
+            let temporary = try XCTUnwrap(made.body?["password"]?.stringValue)
+            let first = try await signIn(login, temporary)
+            return try self.signed(by: try await call("POST", "/admin/api/password", signed: first,
+                                                      json: ["old": temporary, "new": Self.password]).response)
+        }
+        let olga = try await signed("olga", "observer"), ada = try await signed("ada", "user")
+        func set(_ values: Any, _ who: Signed) async throws -> Int {
+            try await call("POST", "/admin/api/resources", signed: who, json: ["values": values]).status
+        }
+        for who in [olga, ada] {
+            let status = try await set(["processes": 6], who)
+            XCTAssertEqual(status, 403)
+        }
+        let unguarded = try await call("POST", "/admin/api/resources", signed: max, csrf: false, json: ["values": ["processes": 6]])
+        XCTAssertEqual(unguarded.status, 403)
+        let wrong: [Any] = [["processes": 0], ["processes": 17], ["processes": "many"], ["processes": 1.5], ["memory": 5],
+                            [String: Int](), ["processes": 6, "idle": 1]]
+        for values in wrong {
+            let status = try await set(values, max)
+            XCTAssertEqual(status, 400, "\(values)")
+        }
+        func values() async throws -> JSONValue? {
+            try await call("GET", "/admin/api/status", signed: olga).body?["resources"]?["values"]
+        }
+        var now = try await values()
+        XCTAssertEqual(now?["processes"]?["value"], 4, "a refused change changes nothing")
+
+        let big = Data(repeating: 7, count: (1 << 20) + 1)
+        let taken = try await set(["processes": 6, "upload_bytes": 1 << 20, "documents": 3], max)
+        XCTAssertEqual(taken, 200)
+        now = try await values()
+        XCTAssertEqual(now?["processes"], ["value": 6, "standard": 4, "own": true, "least": 1, "most": 16])
+        XCTAssertEqual(server.documents?.limits.documents, 3)
+        let refused = try await call("POST", "/admin/api/uploads?name=big.bin", signed: max, body: big)
+        XCTAssertEqual(refused.status, 413)
+
+        let database = try ServerSchema.open(in: directory)
+        XCTAssertEqual(ResourceBook(database: database)[.processes], 6, "kept for the next start")
+        let back = try await set(["processes": NSNull(), "upload_bytes": NSNull()], max)
+        XCTAssertEqual(back, 200)
+        let upload = try await call("POST", "/admin/api/uploads?name=big.bin", signed: max, body: big)
+        XCTAssertEqual(upload.status, 200, "\(String(describing: upload.body))")
+        let events = try await call("GET", "/admin/api/events", signed: olga).body?["events"]?.arrayValue?
+            .filter { $0["kind"] == "resources" } ?? []
+        XCTAssertEqual(events.compactMap { $0["reason"]?.stringValue }.sorted(),
+                       ["documents 8 → 3, processes 4 → 6, upload_bytes 268435456 → 1048576",
+                        "processes 6 → 4 (the standard), upload_bytes 1048576 → 268435456 (the standard)"])
+        XCTAssertNotNil(events.first?["by"]?.stringValue)
+    }
+
     /// What accounts use at the public entrance, and its limits: everybody of
     /// the console reads them, `console.manage` changes them, and the activity
     /// says who did.

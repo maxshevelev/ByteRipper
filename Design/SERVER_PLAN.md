@@ -237,6 +237,34 @@ byteripper-server relay [--mcp-socket <path>]
   18, 19).
 - A LaunchAgent plist in the docs runs it at login.
 
+### Resources from the console
+
+An administrator sets what the server may use while it runs, on the console's Status page. Each value has
+a standard: the server's configuration (`--max-owners`, `--idle`, `--max-documents` and the rest), or the
+built-in one where that is silent. A value set at the console goes before it, is kept in `server.db`
+(book `resources`) and holds after a restart; an empty field gives the standard back. What the
+database does not take is not applied, and the console says so. A kept value outside the bounds of the
+running build is left out with a line in the log, and the server starts.
+
+| value | bounds | standard | holds |
+|---|---|---|---|
+| Ghidra processes at once | 1 to 16 | 4 | at once (TOOL_CONTRACTS M10) |
+| memory of a module's process | 1 to 16 GiB | 4 GiB | from its next start |
+| memory of an analysis | 1 to 16 GiB | 2 GiB, Ghidra's own | from the next analysis |
+| idle time of a process | 1 minute to 24 hours | 30 minutes | from its next start |
+| memory kept free | 0 to 64 GiB | 1 GiB | at once |
+| open documents, their bytes, one upload | 1 to 64; 64 MiB to 8 GiB; 1 MiB to 1 GiB | 8, 512 MiB, 256 MiB | at once; lowered, no open document is closed |
+
+- The memory of a process is a ceiling, not what it takes. The page shows what is taken now, what the
+  server may take, how many processes run, and what they would take together at their ceilings. More than
+  the server has is allowed with a warning: the
+  reserve keeps another process from starting; it does not stop those that run from growing to their ceilings.
+- What the server may take is its container's limit less what is used, the file cache that can be dropped
+  not counted as used, and never more than the machine has free. macOS does not tell it: no reserve there.
+- Raised document limits open the documents an earlier limit kept closed.
+- Changing needs `console.manage`, seeing `console.read`. Every change goes to the activity: who, which
+  value, from what to what.
+
 ## 8. Not in scope
 
 - Several people with separate rights. One token is one person.

@@ -59,7 +59,8 @@ public struct ConsoleStatus: Sendable {
     /// it does not cap it).
     public static func residentBytes() -> UInt64? { Platform.residentBytes() }
 
-    func json(limits: DumpLimits, sessions: Int, documents: (open: Int, missing: Int, bytes: UInt64)) -> JSONValue {
+    func json(limits: DumpLimits, sessions: Int, documents: (open: Int, missing: Int, bytes: UInt64),
+              resources: JSONValue? = nil) -> JSONValue {
         var members: [String: JSONValue] = [
             "version": .string(version),
             "started": .string(Console.date(started)),
@@ -91,6 +92,7 @@ public struct ConsoleStatus: Sendable {
         if let storeID { members["store_id"] = .string(storeID) }
         if let ghidra { members["ghidra"] = .string(ghidra) }
         if let memory = Self.residentBytes() { members["memory"] = .uint(memory) }
+        if let resources { members["resources"] = resources }
         return .object(members)
     }
 }

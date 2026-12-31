@@ -38,6 +38,8 @@ public struct Console: Sendable {
     public let catalog: ConsoleCatalog?
     /// What accounts use at the public entrance: nil in a test's console.
     public let entrance: ConsoleEntrance?
+    /// What the server may use: nil in a test's console.
+    public let resources: ConsoleResources?
     /// The summary of a module's description, made on the server with
     /// ModuleSummary so the console computes nothing. Nil without a store.
     public let summary: (@Sendable (_ module: String) async throws -> Data)?
@@ -48,7 +50,7 @@ public struct Console: Sendable {
                 gate: SignInGate = SignInGate(), rest: RESTActivity, mcp: ServerActivity?,
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
                 tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil, catalog: ConsoleCatalog? = nil,
-                entrance: ConsoleEntrance? = nil,
+                entrance: ConsoleEntrance? = nil, resources: ConsoleResources? = nil,
                 summary: (@Sendable (_ module: String) async throws -> Data)? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
@@ -66,6 +68,7 @@ public struct Console: Sendable {
         self.events = events
         self.catalog = catalog
         self.entrance = entrance
+        self.resources = resources
         self.summary = summary
         self.log = log
         assets = try ConsoleAssets.load()
@@ -83,15 +86,16 @@ public struct Console: Sendable {
                                detail: "\(row.id) · \(row.file ?? row.name) · \(row.stamp?.size ?? 0) bytes · \(row.sha256)"))
     }
 
-    public func routes(uploadLimit: UInt64) -> HTTPRouter {
+    public func routes(uploadLimit: @escaping @Sendable () -> Int) -> HTTPRouter {
         var router = HTTPRouter()
         // A route changes something by default, so one that forgets its door
         // is shut to whoever only reads.
         func add(_ method: String, _ path: String, _ door: Door = .permission(.consoleManage),
-                 maxBodyBytes: Int? = nil, _ handler: @escaping HTTPRouter.Handler) {
+                 maxBodyBytes: Int? = nil, bodyLimit: (@Sendable () -> Int?)? = nil,
+                 _ handler: @escaping HTTPRouter.Handler) {
             let access: HTTPAccess
             if case .open = door { access = .open } else { access = .token }
-            router.add(method, path, maxBodyBytes: maxBodyBytes, access: access) { request in
+            router.add(method, path, bodyLimit: bodyLimit ?? { maxBodyBytes }, access: access) { request in
                 do {
                     try Self.check(door, request)
                     return Self.secured(try await handler(request))
@@ -261,7 +265,7 @@ public struct Console: Sendable {
         // A dump comes by upload alone: on a remote host the console's user
         // has no view of the server's disk, so no route lists a folder or
         // opens a path.
-        add("POST", "/admin/api/uploads", maxBodyBytes: Int(clamping: uploadLimit)) { request in
+        add("POST", "/admin/api/uploads", bodyLimit: { uploadLimit() }) { request in
             let name = (request.query["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw HTTPError(.badRequest, "give the upload a name: ?name=") }
             guard !request.body.isEmpty else { throw HTTPError(.badRequest, "the upload is empty") }
@@ -358,6 +362,12 @@ public struct Console: Sendable {
         // Status.
         let status = self.status
         let sessions = authorizer.sessions
+        let resources = self.resources
+        add("POST", "/admin/api/resources", maxBodyBytes: 4096) { request in
+            guard let resources else { throw HTTPError(.notFound, "this server's resources are not set here") }
+            let what = try await resources.change(request.body, by: request.principal?.name ?? "an administrator")
+            return Self.json(["changed": .string(what)])
+        }
         add("GET", "/admin/api/status", .permission(.consoleRead)) { request in
             let now = await status()
             let held = await MainActor.run { () -> (DumpLimits, Int, Int, UInt64) in
@@ -365,7 +375,8 @@ public struct Console: Sendable {
                 return (registry.limits, open.count, registry.rows.count - open.count,
                         open.reduce(0) { $0 + $1.contentSize })
             }
-            let answer = now.json(limits: held.0, sessions: try sessions.count(), documents: (held.1, held.2, held.3))
+            let answer = now.json(limits: held.0, sessions: try sessions.count(), documents: (held.1, held.2, held.3),
+                                  resources: await resources?.json())
             return Self.json(Self.allows(request, .consoleManage) ? answer : ConsoleObserver.status(answer))
         }
         return router

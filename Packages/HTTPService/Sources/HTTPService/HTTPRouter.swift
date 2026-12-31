@@ -14,7 +14,8 @@ public struct HTTPRouter: Sendable {
         let method: String
         let pattern: [String]
         /// The body this route alone accepts; nil is the server's default.
-        let maxBodyBytes: Int?
+        /// Asked at each request: an administrator may change one.
+        let bodyLimit: @Sendable () -> Int?
         let access: HTTPAccess
         let handler: Handler
     }
@@ -31,9 +32,15 @@ public struct HTTPRouter: Sendable {
     /// rights it names, or — for the console's sign-in alone — nobody's.
     public mutating func add(_ method: String, _ pattern: String, maxBodyBytes: Int? = nil,
                              access: HTTPAccess = .token, _ handler: @escaping Handler) {
+        add(method, pattern, bodyLimit: { maxBodyBytes }, access: access, handler)
+    }
+
+    /// The same, with a limit that may change while the server runs.
+    public mutating func add(_ method: String, _ pattern: String, bodyLimit: @escaping @Sendable () -> Int?,
+                             access: HTTPAccess = .token, _ handler: @escaping Handler) {
         routes.append(Route(method: method.uppercased(),
                             pattern: pattern.split(separator: "/").map(String.init),
-                            maxBodyBytes: maxBodyBytes,
+                            bodyLimit: bodyLimit,
                             access: access,
                             handler: handler))
     }
@@ -47,7 +54,7 @@ public struct HTTPRouter: Sendable {
         for route in routes {
             guard Self.match(route.pattern, segments) != nil else { continue }
             guard route.method == method || (method == "HEAD" && route.method == "GET") else { continue }
-            return (route.maxBodyBytes, route.access)
+            return (route.bodyLimit(), route.access)
         }
         return nil
     }
@@ -78,7 +85,7 @@ public struct HTTPRouter: Sendable {
         var router = HTTPRouter()
         router.routes = routes.map { route in
             let name = (method: route.method, pattern: "/" + route.pattern.joined(separator: "/"))
-            return Route(method: route.method, pattern: route.pattern, maxBodyBytes: route.maxBodyBytes, access: route.access,
+            return Route(method: route.method, pattern: route.pattern, bodyLimit: route.bodyLimit, access: route.access,
                   handler: { try await around(name, $0, route.handler) })
         }
         return router

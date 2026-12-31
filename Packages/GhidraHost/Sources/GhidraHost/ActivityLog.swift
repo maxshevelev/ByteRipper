@@ -78,6 +78,8 @@ public final class ActivityLog: @unchecked Sendable {
         /// Limits of the public entrance changed: `name` is the account's login
         /// or `everybody`, `reason` the values before and after.
         public static let entranceLimit = "entrance_limit"
+        /// What the server may use changed: `reason` the values before and after.
+        public static let resources = "resources"
         /// The public entrance opened or closed: `reason` says which.
         public static let entranceSwitch = "entrance_switch"
         /// A token of this server that the public entrance refuses was shown

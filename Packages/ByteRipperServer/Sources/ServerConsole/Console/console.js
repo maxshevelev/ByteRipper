@@ -1582,6 +1582,7 @@
         break;
       case "document_add": what = pill("ok", "Uploaded", "A document uploaded"); detail = `by ${e.by} · ${e.reason}`; break;
       case "document_delete": what = pill("warn", "Deleted", "A document deleted"); detail = `by ${e.by} · ${e.reason}`; break;
+      case "resources": what = pill("plain", "Resources", "What the server may use changed"); detail = `by ${e.by} · ${e.reason}`; break;
       case "entrance_limit": what = pill("plain", "Limits", "Limits of the public entrance changed"); detail = `by ${e.by} · ${e.reason}`; break;
       case "entrance_switch":
         what = pill(e.reason === "opened" ? "ok" : "warn", e.reason === "opened" ? "Opened" : "Closed", "The public entrance"); detail = `by ${e.by}`; break;
@@ -3230,6 +3231,87 @@
     });
   }
 
+  // What the server may use, in the unit it is typed in.
+  const GIB = 1024 * MIB;
+  const RESOURCES = [
+    { key: "processes", label: "Ghidra processes at once", unit: 1, show: String, ghidra: true, holds: "at once" },
+    { key: "process_memory", label: "Memory of a module's process, at most", typed: "GiB", unit: GIB, show: bytes, ghidra: true, holds: "from its next start" },
+    { key: "analysis_memory", label: "Memory of an analysis, at most", typed: "GiB", unit: GIB, show: bytes, ghidra: true, holds: "from the next analysis" },
+    { key: "idle", label: "A process ends when idle for", typed: "minutes", unit: 60, show: duration, ghidra: true, holds: "from its next start" },
+    { key: "reserve", label: "Memory kept free", typed: "GiB", unit: GIB, show: bytes, ghidra: true, holds: "at once" },
+    { key: "documents", label: "Open documents", unit: 1, show: String, holds: "at once" },
+    { key: "open_bytes", label: "Bytes of open documents", typed: "MiB", unit: MIB, show: bytes, holds: "at once" },
+    { key: "upload_bytes", label: "One upload", typed: "MiB", unit: MIB, show: bytes, holds: "at once" },
+  ];
+
+  // What the processes would take together if each took all it may. An
+  // analysis counts as one of them, and only one runs at a time.
+  function resourceCeiling(value) {
+    return (value("processes") - 1) * value("process_memory") + Math.max(value("process_memory"), value("analysis_memory"));
+  }
+
+  function ceilingText(ceiling, memory, reserve) {
+    return `Together the processes may take up to ${bytes(ceiling)}, more than the ${bytes(memory.total)} the server has. `
+      + (reserve ? `Another one waits while less than ${bytes(reserve)} would stay free.` : "Nothing is kept free: the system may stop the server.");
+  }
+
+  // An empty field gives the standard value back.
+  function editResources(resources) {
+    const { values, memory } = resources;
+    const fields = RESOURCES.filter((r) => !r.ghidra || resources.processes !== undefined).map((resource) => {
+      const now = values[resource.key];
+      const field = textField(`resource-${resource.key}`, resource.label + (resource.typed ? `, ${resource.typed}` : ""), {
+        type: "number", autocomplete: "off", step: "any", value: now.own ? String(now.value / resource.unit) : "",
+        min: String(now.least / resource.unit), max: String(now.most / resource.unit),
+        placeholder: `${now.standard / resource.unit} (the standard)`, title: `Holds ${resource.holds}` });
+      return { ...resource, now, field, before: field.input.value };
+    });
+    const read = ({ field, now, unit }) => {
+      const text = field.input.value.trim();
+      return text === "" ? now.standard : Math.round(Number(text) * unit);
+    };
+    const warning = h("div", {});
+    const warn = () => {
+      const given = Object.fromEntries(fields.map((f) => [f.key, read(f)]));
+      if (!memory || given.processes === undefined) return;
+      const ceiling = resourceCeiling((key) => given[key]);
+      fill(warning, ceiling > memory.total ? h("p", { class: "hint", text: ceilingText(ceiling, memory, given.reserve) }) : null);
+    };
+    for (const { field } of fields) field.input.addEventListener("input", warn);
+    warn();
+    const error = h("div", {});
+    dialog({
+      icon: "pencil", title: "Resources of the server",
+      text: "Kept over a restart. A process that runs keeps its memory and idle time until it ends, and nothing open or running is stopped. Reading a published module needs a Ghidra process too: allow more than there are modules in work. An empty field is the standard value.",
+      body: h("div", { class: "form" }, fields.map((f) => f.field.root), warning, error),
+      actions: [{ label: "Cancel", kind: "ghost", value: null }, { label: "Save", kind: "primary", run: async () => {
+        const changed = {};
+        for (const f of fields) {
+          const text = f.field.input.value.trim();
+          // A number field gives an empty text for what is no number.
+          if (f.field.input.validity.badInput) { fill(error, h("div", { class: "notice", text: `${f.label}: not a number` })); return false; }
+          if (text === f.before) continue;
+          const value = text === "" ? null : read(f);
+          if (value !== null && !(value >= f.now.least && value <= f.now.most)) {
+            fill(error, h("div", { class: "notice", text: `${f.label}: from ${f.now.least / f.unit} to ${f.now.most / f.unit}` }));
+            return false;
+          }
+          changed[f.key] = value;
+        }
+        if (!Object.keys(changed).length) return null;
+        try {
+          const saved = await call("POST", "/admin/api/resources", { values: changed });
+          toast("Saved", "ok");
+          refresh();
+          return saved;
+        } catch (failure) {
+          fill(error, h("div", { class: "notice", text: failure.message }));
+          return false;
+        }
+      } }],
+    });
+  }
+
   function mountStatus() {
     const uptime = tile("clock", "Uptime");
     const memory = tile("server", "Memory");
@@ -3242,6 +3324,7 @@
     const limits = h("dl", { class: "kv" });
     const section = (title, iconName, body) => h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, icon(iconName, 17), title)), h("div", { class: "card-body" }, body));
+    const change = h("div", {});
     const root = h("div", { class: "stack" },
       h("div", { class: "grid tiles" }, uptime.root, memory.root, documents.root, sessions.root),
       h("div", { class: "grid two" },
@@ -3249,7 +3332,7 @@
         section("Network", "globe", network),
         section("Roles", "database", roles),
         section("Local MCP", "plug", mcp),
-        section("Limits", "layers", limits)));
+        section("Resources", "layers", h("div", {}, limits, change))));
 
     const kv = (dl, pairs) => fill(dl, pairs.flatMap(([key, value]) => [h("dt", { text: key }), h("dd", {}, value)]));
     const mono = (text) => h("span", { class: "mono", text });
@@ -3290,11 +3373,21 @@
         h("div", {}, h("button", { class: "btn small", type: "button", onclick: () => go("/admin/configuration") },
           icon("sliders", 15), "Agent configuration", icon("arrowRight", 14))),
         h("p", { class: "hint", text: "The socket's file permissions are its only guard: any process of this user can connect." }));
+      const resources = data.resources;
+      if (!resources) return;
+      const { values, memory: free } = resources;
       kv(limits, [
-        ["Documents", `${data.limits.documents} open at once`],
-        ["Open bytes", bytes(data.limits.open_bytes)],
-        ["One upload", bytes(data.limits.upload_bytes)],
+        ...(resources.processes === undefined ? [] : [["Ghidra processes now", `${resources.processes} of ${values.processes.value}`]]),
+        ...(free ? [["Memory left for the server", `${bytes(free.available)} of ${bytes(free.total)}`]] : []),
+        ...RESOURCES.filter((r) => !r.ghidra || resources.processes !== undefined).map(({ key, label, show }) => [label,
+          show(values[key].value) + (values[key].value === values[key].standard ? "" : `, standard ${show(values[key].standard)}`)]),
       ]);
+      const ceiling = resourceCeiling((key) => values[key].value);
+      fill(change,
+        resources.processes !== undefined && free && ceiling > free.total
+          ? h("p", { class: "hint", text: ceilingText(ceiling, free, values.reserve.value) }) : null,
+        can("console.manage")
+          ? h("button", { class: "btn small", type: "button", onclick: () => editResources(resources) }, icon("pencil", 15), "Change") : null);
     }
     return { root, update };
   }

@@ -3,6 +3,18 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Memory in bytes: all there is for the server, and what of it is left. File
+/// cache the system drops when asked counts as left.
+public struct SystemMemory: Equatable, Sendable {
+    public let total: UInt64
+    public let available: UInt64
+
+    public init(total: UInt64, available: UInt64) {
+        self.total = total
+        self.available = available
+    }
+}
+
 /// What shared code asks of the system (`Platform`). A platform answers all of
 /// it or does not build: there is no default to fall back on silently.
 ///
@@ -48,6 +60,9 @@ public protocol PlatformServices {
     static func processes(holding file: URL) -> [pid_t]
     /// The memory this process has resident.
     static func residentBytes() -> UInt64?
+    /// The memory this process and those it starts may take, a container's
+    /// limit included; nil where the system does not tell it.
+    static func memory() -> SystemMemory?
 
     // MARK: Sockets
 

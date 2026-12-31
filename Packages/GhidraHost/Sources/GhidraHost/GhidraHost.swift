@@ -287,8 +287,13 @@ public actor GhidraHost {
     var stopping: Set<SHA256Digest> = []
     /// Owners given room that are still starting: the next decision counts them.
     var roomTaken: Set<SHA256Digest> = []
-    /// The most owners that run at once; `Configuration.maxOwners` until the server sets it.
-    lazy var maxOwners: Int = configuration.maxOwners
+    /// When each owner was started, for the minute it takes its memory in.
+    var ownerStarted: [SHA256Digest: Date] = [:]
+    /// What the Ghidra processes may take; the configuration's until the
+    /// server sets it.
+    lazy var resources = Resources(maxOwners: configuration.maxOwners, idle: configuration.idle)
+    /// What the server may still take, in bytes; a test's in place of the system's.
+    var availableMemory: @Sendable () -> UInt64? = { Platform.memory()?.available }
     /// Each published module's state as the catalogue shows it, read once
     /// and kept by every publish (`GhidraHost+Catalog`).
     var catalogStates: [SHA256Digest: CatalogStateRead] = [:]
@@ -355,8 +360,8 @@ public actor GhidraHost {
     /// answers in place of theirs.
     var ownersAsked: [SHA256Digest: Int] = [:]
     var ownerAnswers: (@Sendable (SHA256Digest) -> OwnerAnswer)?
-    /// Whether the first analysis in line waits for an owner's place.
-    var analysisWaitsForOwner = false
+    /// What the first analysis in line waits for, when no owner has room.
+    var analysisWaitsFor: OwnerShortage?
     /// The analyses of new modules, first the one that runs, then those
     /// waiting for it: one at a time (M13).
     var analysisLine: [UUID] = []
@@ -1322,6 +1327,8 @@ public actor GhidraHost {
         }
         let record = try await task.value
         ownerUsed[module] = Date()
+        ownerStarted = ownerStarted.filter { $0.value.timeIntervalSinceNow > -Self.startingTime }
+        ownerStarted[module] = Date()
         if mayHaveLost(module) { dropAnswersOfTheLost(module) }
         await finishPublishes(module, record: record)
         // Not inside a plan, whose draft they would write into.
@@ -1441,7 +1448,7 @@ public actor GhidraHost {
         var started: Spawned?
         // One still running deletes it itself, or the project's next owner does.
         defer { if started?.isRunning != true { temporary.delete() } }
-        var arguments = ["-Xmx4G", "-Djava.awt.headless=true", "-Dapplication.tempdir=\(temporary.url.path)"]
+        var arguments = ["-Xmx\(resources.ownerMemory >> 20)m", "-Djava.awt.headless=true", "-Dapplication.tempdir=\(temporary.url.path)"]
         if let user = project.user {
             arguments.append("-Duser.name=\(user)")
             GhidraInstall.prepareCache(user: user)
@@ -1452,7 +1459,7 @@ public actor GhidraHost {
                       "--project-id", state.project]
         if let archive { arguments += ["--types", archive.path] }
         arguments += ["--review-types", configuration.projectsRoot.path,
-                      "--port", "0", "--idle", String(configuration.idle)]
+                      "--port", "0", "--idle", String(resources.idle)]
         let log = project.folder.appendingPathComponent("owner.log")
         let process = try Subprocess.spawn(install.java, arguments, log: log, ownSession: true)
         started = process

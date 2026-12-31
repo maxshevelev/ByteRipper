@@ -18,6 +18,7 @@ final class GhidraHostCreateHoldsNothingTests: XCTestCase {
     base="$(cd "$(dirname "$0")/../.." && pwd)"
     mkdir "$base/running" 2>/dev/null || touch "$base/overlap"
     echo run >> "$base/runs"
+    echo "$GHIDRA_HEADLESS_MAXMEM" >> "$base/memory"
     n=0
     while [ ! -f "$base/go" ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
     touch "$1/module.gpr"
@@ -275,6 +276,77 @@ final class GhidraHostCreateHoldsNothingTests: XCTestCase {
         XCTAssertEqual(lines("runs"), 1)
     }
 
+    /// Every place held, then one more allowed: the analysis that waits starts
+    /// with nothing else changed, with the memory set for it.
+    func testMoreProcessesAllowedLetTheWaitingAnalysisStart() async throws {
+        let host = host!, image = image(14), other = SHA256Digest(data: Data([14]))
+        await host.setResources { .init(maxOwners: 1) }
+        await host.placeForTest(other, taken: true)
+        try go()
+        let made = Task { try await host.create(module: image, name: "Waits", uefi: false, patience: 20) }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertFalse(has("runs"))
+        await host.setResources { .init(maxOwners: 2, analysisMemory: 3 << 30) }
+        _ = try await made.value
+        XCTAssertEqual(lines("runs"), 1)
+        let memory = try String(contentsOf: directory.appendingPathComponent("memory"), encoding: .utf8)
+        XCTAssertEqual(memory, "3072m\n")
+    }
+
+    /// Short of memory an unheld owner makes room, unless it holds
+    /// unpublished writes: then the answer is busy and it runs on.
+    func testAnOwnerWithUnpublishedWritesIsNotStoppedForMemory() async throws {
+        let host = host!, idle = SHA256Digest(data: Data([16])), asked = SHA256Digest(data: Data([17]))
+        let owner = try await standInOwner(idle)
+        defer { if owner.isRunning { owner.terminate() } }
+        await host.answerForTest { _ in .holdsWrites }
+        await host.memoryForTest { 1 << 30 }
+        await host.setResources { .init(maxOwners: 4, reserve: 1 << 30) }
+        await host.countRunningOwners()
+        let refusal = await host.roomForOwner(asked)
+        XCTAssertEqual(refusal?.shortage, .memory)
+        XCTAssertTrue(owner.isRunning)
+        await host.memoryForTest { 8 << 30 }
+        let room = await host.roomForOwner(asked)
+        XCTAssertNil(room)
+    }
+
+    /// An owner that answers already is counted for a minute from its start.
+    func testAnOwnerJustStartedStillCountsAsTakingItsMemory() async {
+        let host = host!, other = SHA256Digest(data: Data([18]))
+        await host.setResources { .init(maxOwners: 4, reserve: 1 << 30) }
+        await host.memoryForTest { 5 << 29 }
+        var short = await host.memoryShort()
+        XCTAssertFalse(short)
+        await host.startedForTest(other, ago: 5)
+        short = await host.memoryShort()
+        XCTAssertTrue(short)
+        await host.startedForTest(other, ago: 61)
+        short = await host.memoryShort()
+        XCTAssertFalse(short)
+    }
+
+    /// Too little memory beside a process that runs: the analysis waits, says
+    /// for what, and starts when memory is there again.
+    func testAnAnalysisWaitsForMemory() async throws {
+        let host = host!, image = image(15), other = SHA256Digest(data: Data([15]))
+        let left = Left(1 << 30)
+        await host.memoryForTest { left.bytes }
+        await host.setResources { .init(maxOwners: 4, reserve: 1 << 30) }
+        await host.placeForTest(other, taken: true)
+        try go()
+        do {
+            _ = try await host.create(module: image, name: "Waits", uefi: false, patience: 1.5)
+            XCTFail("the analysis ran into the reserve")
+        } catch let error as GhidraHostError {
+            XCTAssertTrue(error.message.contains("waiting for memory"), error.message)
+        }
+        XCTAssertFalse(has("runs"))
+        left.bytes = 8 << 30
+        _ = try await host.create(module: image, name: "Waits", uefi: false, patience: 20)
+        XCTAssertEqual(lines("runs"), 1)
+    }
+
     /// The one place was given to an owner that then failed to start.
     func testAnOwnerThatFailsToStartGivesItsPlaceToTheAnalysis() async throws {
         let host = host!, image = image(13), other = SHA256Digest(data: Data([13]))
@@ -290,7 +362,22 @@ final class GhidraHostCreateHoldsNothingTests: XCTestCase {
     }
 }
 
+private final class Left: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: UInt64
+    init(_ value: UInt64) { self.value = value }
+    var bytes: UInt64 {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
 private extension GhidraHost {
+    func startedForTest(_ module: SHA256Digest, ago: TimeInterval) {
+        ownerUsed[module] = Date()
+        ownerStarted[module] = Date().addingTimeInterval(-ago)
+    }
+    func memoryForTest(_ left: @escaping @Sendable () -> UInt64?) { availableMemory = left }
     func holdForTest(_ module: SHA256Digest) { leases[module] = "a reviewer's" }
     func answerForTest(_ answers: @escaping @Sendable (SHA256Digest) -> OwnerAnswer) { ownerAnswers = answers }
     func placeForTest(_ module: SHA256Digest, taken: Bool) {

@@ -60,7 +60,7 @@ public final class DocumentRegistry: AgentDocumentSet {
     private var nextID = 1
     public let uploads: URL
     private let file: URL
-    public let limits: DumpLimits
+    public private(set) var limits: DumpLimits
     /// How a file's bytes are read: off the main actor (`contents(of:)`).
     /// A test holds a read here to act while a change awaits it.
     var reader: @Sendable (URL) async -> Data? = { await DocumentRegistry.contents(of: $0) }
@@ -128,6 +128,23 @@ public final class DocumentRegistry: AgentDocumentSet {
         try await oneAtATime {
             try await self.openLoadedNow()
             return self.sweepUploads()
+        }
+    }
+
+    /// Takes other limits. Lowered, they close no open document; raised, they
+    /// open the ones a limit kept closed. `read` is asked here and now: of two
+    /// changes at once the later one is read by both.
+    public func setLimits(_ read: @escaping @Sendable () -> DumpLimits) async throws {
+        guard read() != limits else { return }
+        limits = read()
+        try await oneAtATime {
+            var refused = false
+            for index in self.rows.indices {
+                guard case .missing(.limit) = self.rows[index].state else { continue }
+                self.rows[index].state = .missing(.opening)
+                refused = true
+            }
+            if refused { try await self.openLoadedNow() }
         }
     }
 

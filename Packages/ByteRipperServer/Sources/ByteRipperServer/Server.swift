@@ -5,6 +5,7 @@ import DumpHost
 import Foundation
 import GhidraHost
 import HTTPService
+import PlatformKit
 import ServerAuth
 import ServerDatabase
 import ServerConsole
@@ -64,6 +65,11 @@ public final class Server {
     public func start() async throws -> UInt16 {
         started = Date()
         let database = try ServerSchema.open(in: configuration.tokensFile.deletingLastPathComponent())
+        let resources = ResourceBook(database: database, configured: [
+            .processes: configuration.maxOwners, .idle: configuration.idle, .documents: configuration.limits.documents,
+            .openBytes: Int(clamping: configuration.limits.openBytes),
+            .uploadBytes: Int(clamping: configuration.limits.uploadBytes)
+        ], log: log)
         let tokens = TokenStore(database: database)
         try tokens.takeOver(configuration.tokensFile)
         if let warning = Self.clientTokenWarning(configuration.clientTokenFile, tokens: tokens) {
@@ -141,7 +147,10 @@ public final class Server {
                                                            earlier: cas.store.root.appendingPathComponent("private")),
                                                        events: events, log: log),
                                   writer: writer)
-            await host.setMaxOwners(configuration.maxOwners)
+            await host.setResources { Self.ghidraResources(resources) }
+            if let memory = Platform.memory() {
+                log("memory: \(memory.available >> 20) of \(memory.total >> 20) MiB left for the server")
+            }
             // An owner a server stopped while it started outlives it with no
             // record, and holds its project's lock: stopped before any route
             // opens.
@@ -187,7 +196,7 @@ public final class Server {
         // as long as nobody answers.
         let registry = DocumentRegistry(uploads: configuration.uploads,
                                         file: configuration.documentsFile,
-                                        limits: configuration.limits)
+                                        limits: Self.documentLimits(resources))
         do {
             try registry.load()
         } catch {
@@ -251,13 +260,22 @@ public final class Server {
                                       events?.append(.init(kind: ActivityLog.Kind.entranceLimit, name: whose, by: by, reason: what))
                                       log("public entrance: \(by) changed the limits of \(whose): \(what)")
                                   },
+                                  resources: ConsoleResources(book: resources, apply: { [ghidra, log] in
+                                      await ghidra?.setResources { Self.ghidraResources(resources) }
+                                      do { try await registry.setLimits { Self.documentLimits(resources) } } catch {
+                                          log("documents: \(error)")
+                                      }
+                                  }, processes: { [ghidra] in await ghidra?.runningOwnerCount() }) { [events, log] by, what in
+                                      events?.append(.init(kind: ActivityLog.Kind.resources, name: "the server", by: by, reason: what))
+                                      log("resources: \(by) changed \(what)")
+                                  },
                                   summary: cas.map { Self.consoleSummary($0.store) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()
             throw error
         }
-        router.merge(console.routes(uploadLimit: configuration.limits.uploadBytes))
+        router.merge(console.routes(uploadLimit: { resources[.uploadBytes] }))
         let names = ConsoleNames(listens: configuration.listens.map(\.host), serverNames: configuration.serverNames)
         let rest = self.rest
         // The console asks every two seconds: its answered reads would bury
@@ -429,6 +447,20 @@ public final class Server {
                 line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         return (fields["version"], fields["commit"])
+    }
+
+    nonisolated static func ghidraResources(_ book: ResourceBook) -> GhidraHost.Resources {
+        // Ghidra's own size of an analysis is left to Ghidra.
+        .init(maxOwners: book[.processes], ownerMemory: book[.processMemory], analysisMemory: book.own(.analysisMemory),
+              idle: book[.idle], reserve: book[.reserve])
+    }
+
+    nonisolated static func documentLimits(_ book: ResourceBook) -> DumpLimits {
+        var limits = DumpLimits()
+        limits.documents = book[.documents]
+        limits.openBytes = UInt64(book[.openBytes])
+        limits.uploadBytes = UInt64(book[.uploadBytes])
+        return limits
     }
 
     /// The console's view of the log.
