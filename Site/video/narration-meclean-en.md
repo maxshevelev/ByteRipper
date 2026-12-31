@@ -6,7 +6,7 @@ A used board's M E region holds data bound to its chipset. Once the chipset is r
 With the M E region of another chipset, a board may be slow to power on, reset on a timer, or not power on at all.
 Let's open a dump of an Acer laptop in M E Analyzer. The state is Initialized: the M E has already run on this board and written its own data.
 The E O M line is a warning: the first boot will end Manufacturing Mode. On a new chipset this cannot be undone.
-The second part of this film shows how to keep Manufacturing Mode open, so the chipset's fuses are not burned for one particular board.
+We will show a little later how to keep Manufacturing Mode open, so the chipset's fuses are not burned for one particular board. First, let's clean the region.
 
 ## Clear ME
 
@@ -14,14 +14,9 @@ The M E region holds two sets of data. The first is the working data, called M F
 The second is the manufacturer's O E M configuration. It is set when the image is built.
 Click Clear M E. The program will remove the working data and return the region to the manufacturer's configuration.
 The dialog lists the areas to be cleaned, and the warnings. Read them before you write the chip.
-Confirm. The state is now Configured: the manufacturer's configuration is in place, and the old chipset's data is gone.
+Confirm. The state is now Configured: the manufacturer's configuration is in place.
+On the Configuration tab, the M F S column is gone: the region no longer holds the old chipset's data.
 On the first boot the M E will create its working data again.
-
-## Checking the result
-
-Let's check the result on another board. We have two dumps of it: before its first boot and after.
-Clean the second dump and compare it with the first.
-The M E region matches completely, byte for byte. This is the state the manufacturer programmed it in.
 
 ## When the OEM settings are gone
 

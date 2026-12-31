@@ -7,11 +7,15 @@
      "hold": 2.4,
      "pause": 0.5,
      "text": "Данные ME привязаны к чипсету платы",
-     "say": "Эм-йе-регион работавшей платы хранит данные, привязанные к её чипсету. После замены чипсета эти данные недействительны.",
+     "say": "В эм-йе-регионе работавшей платы хранятся привязанные к её чипсету данные. После замены чипсета эти данные недействительны.",
      "fix": [
       [
-       "\\+?Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
-       "Эм-й+е"
+       "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
+       "эм-й+е"
+      ],
+      [
+       "(?i)(о)ткр\\+?о\\+?ем",
+       "\\1ткр+оем"
       ]
      ]
     },
@@ -66,8 +70,14 @@
      "at": 25.6,
      "hold": 27,
      "pause": 0.5,
-     "text": "Как этого избежать: во второй части",
-     "say": "Как оставить режим производства открытым и не зафиксировать фьюзы чипсета под конкретную плату, расскажем во второй части ролика."
+     "text": "Как этого избежать: чуть позже",
+     "say": "Как оставить режим производства открытым и не зафиксировать фьюзы чипсета под конкретную плату, расскажем чуть позже, а сейчас очистим регион.",
+     "fix": [
+      [
+       "(?i)(о)ткр\\+?о\\+?ем",
+       "\\1ткр+оем"
+      ]
+     ]
     }
    ],
    [
@@ -124,14 +134,41 @@
     },
     {
      "at": 32.4,
-     "hold": 40,
+     "hold": 38,
      "pause": 0.5,
-     "text": "Configured: данных прежнего чипсета в регионе нет",
-     "say": "Подтверждаем. Состояние сменилось на «Кон-фигурд»: конфигурация производителя на месте, данных прежнего чипсета в регионе нет."
+     "text": "Configured: конфигурация производителя на месте",
+     "say": "Подтверждаем. Состояние сменилось на «Кон-фигурд»: конфигурация производителя на месте.",
+     "fix": [
+      [
+       "(?i)(о)ткр\\+?о\\+?ем",
+       "\\1ткр+оем"
+      ]
+     ]
     },
     {
-     "at": 41.4,
-     "hold": 43,
+     "at": 39.4,
+     "hold": 46,
+     "pause": 0.5,
+     "text": "Колонки MFS больше нет: данные прежнего чипсета удалены",
+     "say": "На вкладке «Конфигурация» колонка, эм-эф-эс, исчезла. Данных прежнего чипсета в регионе нет.",
+     "fix": [
+      [
+       "\\+?э\\+?м\\+?\\-\\+?э\\+?ф\\+?\\-\\+?э\\+?с(?!\\+)",
+       "эм-эф-+эс"
+      ],
+      [
+       "\\+?о\\+?е\\+?м(?!\\+)",
+       "о+ем"
+      ],
+      [
+       "(?i)(о)ткр\\+?о\\+?ем",
+       "\\1ткр+оем"
+      ]
+     ]
+    },
+    {
+     "at": 48.4,
+     "hold": 50,
      "pause": 0.5,
      "text": "Рабочие данные появятся при первом включении",
      "say": "При первом включении эм-йе создаст рабочие данные заново.",
@@ -146,39 +183,10 @@
    [
     {
      "at": 0,
-     "hold": 4.6,
-     "pause": 0.5,
-     "text": "Lenovo NM-E231: до первого включения и после него",
-     "say": "Проверим результат на другой плате. Есть два её дампа: до первого включения и после него."
-    },
-    {
-     "at": 6.2,
-     "hold": 17,
-     "pause": 0.5,
-     "text": "Очищаем дамп, снятый после включения",
-     "say": "Очищаем второй дамп и сравниваем с первым."
-    },
-    {
-     "at": 17.4,
-     "hold": 22,
-     "pause": 0.5,
-     "text": "Файлы совпадают байт в байт",
-     "say": "Эм-йе-регион совпал полностью, байт в байт. Это то же состояние, в котором регион записал производитель.",
-     "fix": [
-      [
-       "\\+?Э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
-       "Эм-й+е"
-      ]
-     ]
-    }
-   ],
-   [
-    {
-     "at": 0,
      "hold": 9,
      "pause": 0.5,
      "text": "Файла с настройками OEM (fitc.cfg) в MFS нет",
-     "say": "В си-эс-эм-йе, с одиннадцатого по четырнадцатое поколение исходной конфигурации производителя на поработавшей плате может не оказаться. Эм-йе достаточно рабочих данных, и со временем он может удалить исходную оем-конфигурацию.",
+     "say": "В си-эс-эм-йе, с одиннадцатого по четырнадцатое поколение, исходной конфигурации производителя на поработавшей плате может не оказаться. Эм-йе достаточно рабочих данных, и со временем он может удалить исходную заводскую конфигурацию.",
      "fix": [
       [
        "\\+?с\\+?и\\+?\\-\\+?э\\+?с\\+?\\-\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
@@ -191,10 +199,6 @@
       [
        "\\+?э\\+?м\\+?\\-\\+?й\\+?е(?!\\+)",
        "эм-й+е"
-      ],
-      [
-       "\\+?о\\+?е\\+?м(?!\\+)",
-       "о+ем"
       ]
      ],
      "speed": 0.92
@@ -358,8 +362,8 @@
      "at": 25.6,
      "hold": 27,
      "pause": 0.5,
-     "text": "How to avoid it: in the second part",
-     "say": "The second part of this film shows how to keep Manufacturing Mode open, so the chipset's fuses are not burned for one particular board."
+     "text": "How to avoid it: a little later",
+     "say": "We will show a little later how to keep Manufacturing Mode open, so the chipset's fuses are not burned for one particular board. First, let's clean the region."
     }
    ],
    [
@@ -393,40 +397,24 @@
     },
     {
      "at": 32.4,
-     "hold": 40,
+     "hold": 38,
      "pause": 0.5,
-     "text": "Configured: the old chipset’s data is gone",
-     "say": "Confirm. The state is now Configured: the manufacturer's configuration is in place, and the old chipset's data is gone."
+     "text": "Configured: the manufacturer’s configuration is in place",
+     "say": "Confirm. The state is now Configured: the manufacturer's configuration is in place."
     },
     {
-     "at": 41.4,
-     "hold": 43,
+     "at": 39.4,
+     "hold": 46,
+     "pause": 0.5,
+     "text": "No MFS column: the old chipset’s data is gone",
+     "say": "On the Configuration tab, the M F S column is gone: the region no longer holds the old chipset's data."
+    },
+    {
+     "at": 48.4,
+     "hold": 50,
      "pause": 0.5,
      "text": "The working data is created again on the first boot",
      "say": "On the first boot the M E will create its working data again."
-    }
-   ],
-   [
-    {
-     "at": 0,
-     "hold": 4.6,
-     "pause": 0.5,
-     "text": "Lenovo NM-E231: before its first boot and after",
-     "say": "Let's check the result on another board. We have two dumps of it: before its first boot and after."
-    },
-    {
-     "at": 6.2,
-     "hold": 17,
-     "pause": 0.5,
-     "text": "Cleaning the dump taken after the boot",
-     "say": "Clean the second dump and compare it with the first."
-    },
-    {
-     "at": 17.4,
-     "hold": 22,
-     "pause": 0.5,
-     "text": "The files match byte for byte",
-     "say": "The M E region matches completely, byte for byte. This is the state the manufacturer programmed it in."
     }
    ],
    [
