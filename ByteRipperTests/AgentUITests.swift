@@ -647,8 +647,11 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(logged)
         controller.refresh()
         XCTAssertTrue(controller.shownDetails.isEmpty, "nothing selected: the placeholder")
+        XCTAssertTrue(controller.detailsPane.isFoldedWhileEmpty, "nothing selected: no details pane")
+        XCTAssertTrue(controller.toolsPage.detailPane.isFoldedWhileEmpty, "no tool chosen: no details pane")
 
         controller.selectLogRow(0)
+        XCTAssertFalse(controller.detailsPane.isFoldedWhileEmpty, "a request chosen: its details")
         let shown = Dictionary(uniqueKeysWithValues: controller.shownDetails.map { ($0.label, $0.value) })
         XCTAssertEqual(shown["Result"], "No annotation a1. Call `annotations` for the ones there are.")
         XCTAssertEqual(controller.shownArguments, """

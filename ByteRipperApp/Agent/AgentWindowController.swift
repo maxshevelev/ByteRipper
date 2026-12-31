@@ -41,7 +41,10 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
     var shownRows: [AgentCallRecord] { rows }
     private let tools = AgentToolsPage()
     private let clearButton = NSButton(title: "", target: nil, action: nil)
-    private let settingsButton = NSButton(title: "", target: nil, action: nil)
+    /// The gear beside the ?: Settings ▸ Agent, as the Analysis Server tab's
+    /// gear opens its own.
+    private lazy var settingsButton = HeaderButton.make(
+        symbol: "gearshape", describes: L("Agent Settings…"), target: self, action: #selector(openSettings))
     /// Whether the log scrolls to each new request as it comes in.
     private let followButton = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     /// Where the choice is kept, so the window opens the way it was left.
@@ -212,7 +215,6 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         logScroll.borderType = .bezelBorder
 
         details.borderType = .bezelBorder
-        details.showPlaceholder(L("Select a request to see all of it."))
         logSplit.isVertical = false
         logSplit.dividerThickness = 1
         logSplit.addPane(logScroll)
@@ -220,6 +222,9 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         detailPane.attach(to: table)
         logSplit.setPaneLayout(.fill, at: 0)
         logSplit.setPaneLayout(.fixed(170), at: 1)
+        // After the pane is in the split, with its height: with no request
+        // chosen it folds away, and opens at that height for the first.
+        details.showPlaceholder(L("Select a request to see all of it."))
 
 
         tools.build()
@@ -238,11 +243,6 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         followButton.target = self
         followButton.action = #selector(followChanged)
 
-        settingsButton.title = L("Agent Settings…")
-        settingsButton.bezelStyle = .rounded
-        settingsButton.target = self
-        settingsButton.action = #selector(openSettings)
-
         let help = HelpButton.standard(for: .topic(.agent))
         helpButton = help
 
@@ -253,14 +253,19 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         }
         NSLayoutConstraint.activate([
             // One row: the pages, then — only when the service could not
-            // start — why, and the help book at the right. The connections
+            // start — why, and the gear and the help book at the right. The connections
             // are in the tab's title.
             pages.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
             pages.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
 
             statusLabel.centerYAnchor.constraint(equalTo: pages.centerYAnchor),
             statusLabel.leadingAnchor.constraint(equalTo: pages.trailingAnchor, constant: 12),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: help.leadingAnchor, constant: -8),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: settingsButton.leadingAnchor, constant: -8),
+
+            settingsButton.centerYAnchor.constraint(equalTo: pages.centerYAnchor),
+            settingsButton.trailingAnchor.constraint(equalTo: help.leadingAnchor, constant: -8),
+            settingsButton.widthAnchor.constraint(equalToConstant: HeaderButton.side),
+            settingsButton.heightAnchor.constraint(equalToConstant: HeaderButton.side),
 
             help.centerYAnchor.constraint(equalTo: pages.centerYAnchor),
             help.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
@@ -280,9 +285,6 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
             clearButton.topAnchor.constraint(equalTo: logSplit.bottomAnchor, constant: 12),
             clearButton.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
             clearButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
-
-            settingsButton.centerYAnchor.constraint(equalTo: clearButton.centerYAnchor),
-            settingsButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
         ])
     }
 

@@ -98,7 +98,6 @@ final class AgentToolsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate
         scroll.borderType = .bezelBorder
 
         details.borderType = .bezelBorder
-        details.showPlaceholder(L("Select a tool to see what the agent is told about it."))
         split.isVertical = false
         split.dividerThickness = 1
         split.addPane(scroll)
@@ -106,6 +105,9 @@ final class AgentToolsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate
         detailPane.attach(to: table)
         split.setPaneLayout(.fill, at: 0)
         split.setPaneLayout(.fixed(170), at: 1)
+        // After the pane is in the split, with its height: with no tool
+        // chosen it folds away, and opens at that height for the first.
+        details.showPlaceholder(L("Select a tool to see what the agent is told about it."))
     }
 
     /// The tools and their use, a section to each group in the order the
