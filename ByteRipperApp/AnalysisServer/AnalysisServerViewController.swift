@@ -47,7 +47,15 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     var toolSavePanel: ((NSSavePanel) -> URL?)?
     var showSettings: (() -> Void)?
 
-    let stateLabel = NSTextField(wrappingLabelWithString: "")
+    let stateLabel = NSTextField(labelWithString: "")
+    /// Before the words: a green tick while the server answers, a red cross
+    /// while it does not; nothing while that is not known yet.
+    let stateIcon = NSImageView()
+    /// The words' start: after the icon, or at the edge while there is none.
+    private lazy var labelAfterIcon = stateLabel.leadingAnchor.constraint(equalTo: stateIcon.trailingAnchor, constant: 5)
+    private lazy var labelAtEdge = stateLabel.leadingAnchor.constraint(equalTo: stateLine.leadingAnchor, constant: 8)
+    /// The strip the state stands in: a dump pane's header.
+    let stateLine = PaneHeaderView()
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     let outline = NSOutlineView()
     private let split = ALSplitView()
@@ -122,23 +130,48 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     override func loadView() {
         let root = NSView()
 
-        stateLabel.textColor = .secondaryLabelColor
+        // The state is the tab's title line, drawn as a dump pane's header:
+        // the same strip, height and words, the gear and the ? at its end in
+        // the header's own small glyphs. One line; a long reason is cut, and
+        // whole in the tooltip and in the message where the catalogue stands.
+        stateLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        stateLabel.lineBreakMode = .byTruncatingTail
+        stateLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         stateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // help: window.analysis-server.settings
-        let settings = NSButton(title: L("Settings…"), target: self, action: #selector(openSettings))
-        ControlHelp.describe(settings, L("Opens Settings ▸ Code Analysis, where the server and its token are set"))
-        let help = HelpButton.inline(for: .topic(.codeAnalyses))
-        let stateLine = NSStackView(views: [stateLabel, NSView(), settings, help])
-        stateLine.orientation = .horizontal
-        stateLine.alignment = .centerY
-        stateLine.spacing = 8
-        stateLine.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-        // As high as its words. A stack's own priority is 250, and any wish
-        // in the tab as strong as that stretches it over the catalogue. Below
-        // the label's own 750, so that a reason of several lines still grows
-        // the line, and below the window's hold on its size (500).
-        stateLine.setHuggingPriority(NSLayoutConstraint.Priority(499), for: .vertical)
+        let settings = HeaderButton.make(
+            symbol: "gearshape", describes: L("Settings"),
+            tooltip: L("Opens Settings ▸ Code Analysis, where the server and its token are set"),
+            target: self, action: #selector(openSettings))
+        let help = HeaderButton.make(
+            symbol: "questionmark.circle", describes: L("Help"),
+            tooltip: L("Help for the analysis server"), target: self, action: #selector(openHelp))
         stateLine.translatesAutoresizingMaskIntoConstraints = false
+        stateLine.wantsLayer = true
+        stateLine.layer?.masksToBounds = true
+        stateIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+        stateIcon.imageScaling = .scaleNone
+        stateIcon.setContentHuggingPriority(.required, for: .horizontal)
+        for view in [stateIcon, stateLabel, settings, help] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            stateLine.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            stateLine.heightAnchor.constraint(equalToConstant: FilePaneView.headerHeight),
+            stateIcon.leadingAnchor.constraint(equalTo: stateLine.leadingAnchor, constant: 8),
+            stateIcon.centerYAnchor.constraint(equalTo: stateLine.centerYAnchor),
+            stateIcon.widthAnchor.constraint(equalToConstant: 16),
+            stateLabel.trailingAnchor.constraint(lessThanOrEqualTo: settings.leadingAnchor, constant: -8),
+            settings.trailingAnchor.constraint(equalTo: help.leadingAnchor, constant: -6),
+            help.trailingAnchor.constraint(equalTo: stateLine.trailingAnchor, constant: -8),
+            stateLabel.centerYAnchor.constraint(equalTo: stateLine.centerYAnchor),
+            settings.centerYAnchor.constraint(equalTo: stateLine.centerYAnchor),
+            help.centerYAnchor.constraint(equalTo: stateLine.centerYAnchor),
+            settings.widthAnchor.constraint(equalToConstant: HeaderButton.side),
+            settings.heightAnchor.constraint(equalToConstant: HeaderButton.side),
+            help.widthAnchor.constraint(equalToConstant: HeaderButton.side),
+            help.heightAnchor.constraint(equalToConstant: HeaderButton.side)
+        ])
 
         let column = NSTableColumn(identifier: .init("catalog"))
         column.resizingMask = .autoresizingMask
@@ -171,14 +204,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         split.setPaneLayout(.fill, at: 1)
         split.translatesAutoresizingMaskIntoConstraints = false
 
-        let rule = NSBox()
-        rule.boxType = .separator
-        rule.translatesAutoresizingMaskIntoConstraints = false
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stateLine)
-        root.addSubview(rule)
         // What the dock lies over: the tree and the card, or the message in
-        // their place. The state line stays below it, a status bar.
+        // their place. The state line stays above it, as a dump's header does.
         let content = NSView()
         content.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(split)
@@ -189,16 +218,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         root.addSubview(area)
         fragments.install(in: area, over: content)
         NSLayoutConstraint.activate([
-            stateLine.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            stateLine.topAnchor.constraint(equalTo: root.topAnchor),
             stateLine.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             stateLine.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            rule.bottomAnchor.constraint(equalTo: stateLine.topAnchor),
-            rule.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            rule.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            area.topAnchor.constraint(equalTo: root.topAnchor),
+            area.topAnchor.constraint(equalTo: stateLine.bottomAnchor),
             area.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             area.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            area.bottomAnchor.constraint(equalTo: rule.topAnchor),
+            area.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             split.topAnchor.constraint(equalTo: content.topAnchor),
@@ -279,19 +305,39 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     }
 
     private func showState() {
+        defer { stateLine.toolTip = stateLabel.stringValue }
+        func mark(_ symbol: String?, _ color: NSColor? = nil) {
+            stateIcon.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+            stateIcon.contentTintColor = color
+            stateIcon.isHidden = symbol == nil
+            labelAfterIcon.isActive = symbol != nil
+            labelAtEdge.isActive = symbol == nil
+        }
+        let ours = location.choice == .byteRipper
         switch location.state {
         case .local:
+            mark(nil)
             stateLabel.stringValue = L("No analysis server is connected: the analyses are kept on this Mac.")
             showMessage(L("Connect to an analysis server in Settings ▸ Code Analysis to see its catalogue."))
         case .connecting:
+            mark(nil)
             stateLabel.stringValue = L("Connecting to the analysis server…")
             showMessage(L("Connecting to the analysis server…"))
         case .connected:
-            stateLabel.stringValue = location.isServerDoubtful
-                ? L("The analysis server's heartbeat is late: %1$@", location.serverName)
-                : L("The analysis server is available: %1$@", location.serverName)
+            mark(location.isServerDoubtful ? "exclamationmark.circle.fill" : "checkmark.circle.fill",
+                 location.isServerDoubtful ? SemanticColors.caution : SemanticColors.good)
+            // The ByteRipper server goes by its name, not by an address.
+            switch (location.isServerDoubtful, ours) {
+            case (true, true): stateLabel.stringValue = L("ByteRipper server's heartbeat is late")
+            case (true, false):
+                stateLabel.stringValue = L("The analysis server's heartbeat is late: %1$@", location.serverName)
+            case (false, true): stateLabel.stringValue = L("ByteRipper server is available")
+            case (false, false):
+                stateLabel.stringValue = L("The analysis server is available: %1$@", location.serverName)
+            }
             if messageLabel.isHidden == false, !roots.isEmpty { showTree() }
         case .refused(let reason), .unreachable(let reason):
+            mark("xmark.circle.fill", SemanticColors.bad)
             stateLabel.stringValue = L("The analysis server is not available. %1$@", reason)
             showMessage(L("The analysis server is not available. %1$@", reason))
         }
@@ -311,9 +357,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         split.isHidden = false
     }
 
-    /// The words at the zoom's size: the state line, the messages, the hint.
+    /// The words at the zoom's size: the messages, the hint. The state
+    /// line is chrome, at the dump header's size.
     private func applyZoom() {
-        for label in [stateLabel, messageLabel] { label.font = ToolPanelFont.body() }
+        messageLabel.font = ToolPanelFont.body()
     }
 
     /// View ▸ Zoom moved: the rows on screen are drawn again at the
@@ -332,6 +379,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     }
 
     @objc private func openSettings() { showSettings?() }
+
+    @objc private func openHelp() { HelpPresenter.show(topic: .codeAnalyses, via: .button) }
 
     /// A failed read is tried again by itself, while the connection holds.
     private func retryLater() {

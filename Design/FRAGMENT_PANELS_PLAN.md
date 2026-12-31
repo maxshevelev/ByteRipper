@@ -378,8 +378,8 @@ window's.
 
 - **DK7.** **Open with Code** — the card's button, the row's menu, a double
   click — opens the code panel in this tab's dock, over the tree and the card,
-  with the line of the connection's state showing below it, at the bottom of the
-  tab. Folded, it is a pill, and the catalogue is there as it was.
+  with the line of the connection's state showing above it, as a dump's header
+  does. Folded, it is a pill, and the catalogue is there as it was.
 - **DK8.** The panel leaves for a tab of its own as from a dump: the header's
   button, the pill's menu, or dragged to the New Tab strip of this tab or of
   another window. That it came from the catalogue goes with it

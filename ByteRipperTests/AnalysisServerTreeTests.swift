@@ -93,22 +93,23 @@ final class AnalysisServerTreeTests: XCTestCase {
         }
     }
 
-    /// The line with the server's state and Settings… is a status bar: at the
-    /// bottom of the tab, under the tree.
-    func testTheStateLineIsAtTheBottom() throws {
+    /// The line with the server's state is the tab's header, drawn as a dump
+    /// pane's: at the top, the header's height, over the tree.
+    func testTheStateLineIsAHeaderAtTheTop() throws {
         let tab = AnalysisServerViewController()
         let window = makeTestWindow(width: 900, height: 600)
         window.contentViewController = tab
         window.setContentSize(NSSize(width: 900, height: 600))
         tab.view.layoutSubtreeIfNeeded()
-        let line = tab.stateLabel.convert(tab.stateLabel.bounds, to: nil)
+        let line = tab.stateLine.convert(tab.stateLine.bounds, to: nil)
         let tree = tab.scroll.convert(tab.scroll.bounds, to: nil)
-        XCTAssertLessThan(line.maxY, tree.minY)
-        XCTAssertLessThan(line.minY, 20)
-        XCTAssertEqual(tree.maxY, tab.view.convert(tab.view.bounds, to: nil).maxY, accuracy: 1)
+        XCTAssertEqual(line.height, FilePaneView.headerHeight, accuracy: 0.5)
+        XCTAssertEqual(line.maxY, tab.view.convert(tab.view.bounds, to: nil).maxY, accuracy: 1)
+        XCTAssertLessThanOrEqual(tree.maxY, line.minY + 0.5)
+        XCTAssertEqual(tree.minY, 0, accuracy: 1)
     }
 
-    /// The line with the server's state is as high as its words and no more:
+    /// The line with the server's state is a header's height and no more:
     /// the rest of the tab is the catalogue's, before it is read, with a node
     /// chosen, whatever sizes the window has gone through, and when something
     /// in the tab would rather be low.
@@ -138,22 +139,14 @@ final class AnalysisServerTreeTests: XCTestCase {
         try check(tab, "with a wish to be low")
         tab.outline.selectRowIndexes([2], byExtendingSelection: false)
         try check(tab, "a module chosen")
-        // A reason of several lines is shown whole, with that wish and without.
+        // A long reason keeps the header one line high.
         tab.stateLabel.stringValue = "The analysis server is not available. "
             + String(repeating: "The server closed the connection before it answered. ", count: 5)
-        for wish in [true, false] {
-            low.isActive = wish
-            for width in [520.0, 800] {
-                tab.view.window?.setContentSize(NSSize(width: width, height: 375))
-                tab.view.window?.layoutIfNeeded()
-                let label = tab.stateLabel
-                let needed = try XCTUnwrap(label.cell).cellSize(
-                    forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: 10_000)).height
-                XCTAssertGreaterThan(needed, 40, "the text wraps")
-                XCTAssertGreaterThanOrEqual(label.frame.height, needed - 1, "\(width), wish \(wish)")
-                let line = try XCTUnwrap(label.superview)
-                XCTAssertLessThan(line.frame.height, needed + 20, "\(width), wish \(wish)")
-            }
+        for width in [520.0, 800] {
+            tab.view.window?.setContentSize(NSSize(width: width, height: 375))
+            tab.view.window?.layoutIfNeeded()
+            XCTAssertEqual(tab.stateLine.frame.height, FilePaneView.headerHeight, accuracy: 0.5, "\(width)")
+            XCTAssertLessThanOrEqual(tab.stateLabel.frame.maxX, tab.stateLine.bounds.width, "\(width)")
         }
     }
 
