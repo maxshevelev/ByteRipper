@@ -1093,6 +1093,26 @@ line replaces, another adds, `remove` takes away, and the history keeps each.
   (`invalid`), an `id` that is none of them (`not_found`). A report of another token is refused in
   the words of one that does not exist.
 
+### 9.7 `ghidra_review_rules`
+
+The review kit through a tool, for an agent that has no way to read MCP resources: a subagent of
+Claude Code gets the tools of a server and not its resources. The app's own MCP server offers it,
+to whom it offers the kit (`Design/SERVER_ACCOUNTS.md` §8); it needs no lease and changes nothing.
+
+- `path` names a file of the kit, `ghidra-review/SKILL.md`, or its whole address,
+  `byteripper://kit/ghidra-review/SKILL.md`. Its `text` is what the resource of that address gives,
+  to the byte, the Mac's name put in. Without `path` the answer lists the files with what each is.
+- A page holds whole lines, at most 24,000 bytes of them; a longer line is a page of its own. The
+  pages joined are the text. `next` is null on the last page.
+- `kit` is the version of the whole kit. A `next` from another version, or of another file, is
+  refused: pages of two texts are never joined.
+- While the server cannot be reached, the answer is the last copy fetched, as the resources give it.
+- Refused: a `path` the kit does not have (`not_found`); an `after` without `path`, or one that is
+  not a `next` of this file and this kit (`invalid`); every call while there is no kit (`refused`).
+  The app's tool answers with the sentence alone.
+- The lead's role names this tool. Where the server's text is from before it, the app adds the
+  sentence.
+
 ## 10. The cases the tests cover
 
 The tests follow the contract, not the issues. Each line below is a set of tests, and each
@@ -1127,6 +1147,7 @@ and refusal codes that no case names, and fails when there is one.
 | Leases | every row of §2.1; the owner's token lapsed |
 | Letting a project go (§2.1) | each caller — the holder, another, a `review` token of an administrator's account, an administrator, the server's local socket — by published or not, by held by the caller, by another, by nobody, closed; a close, then a forget, then an open; a revision stored between the first question and the turn; a first publish in its journal; an owner that does not end, then a refusal in the turn; a store that cannot be read; an `admin` token whose account has lost the administrator's role or is disabled; the console's route refused to an observer by the server |
 | Reports read back (§9.6) | each filter alone; `id` at another status than `status` names; a report sent between two pages, and `after` whose report has left the filter; a page cut by its size, one report over the bound, `next` null at the end; `brief`; an unknown status, an `after` and an `id` of another token; a take and a done with the count above 0, at 0 and unreadable |
+| The rules through a tool (§9.7) | every file of the kit, its pages joined, against its resource; no text, no last line end, CRLF, a line over a page; `after` of another file, of another kit, made up, without `path`; no kit; the lead's role with and without the tool's name |
 | Schema | each call with a field missing, unknown, of another type |
 | Stored forms | each older version of marks, journals and revisions |
 

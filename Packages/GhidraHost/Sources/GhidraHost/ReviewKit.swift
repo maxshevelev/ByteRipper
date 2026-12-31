@@ -125,12 +125,33 @@ public struct ReviewKit: Equatable, Sendable {
     public func prompt(named name: String, mac: String) -> AgentPromptText? {
         guard let role = Self.roles.first(where: { $0.name == name }),
               let text = texts["\(Self.roleFolder)/\(name).md"] else { return nil }
-        return AgentPromptText(description: role.description, text: Self.naming(mac, in: text))
+        return AgentPromptText(description: role.description, text: Self.given(text, at: "\(Self.roleFolder)/\(name).md", mac: mac))
     }
 
-    private static func naming(_ mac: String, in text: String) -> String {
-        text.replacingOccurrences(of: "{{mac}}", with: mac)
+    /// A file's text as an agent on this Mac is given it: with the Mac's name,
+    /// and the lead's role with the rules' tool, which a server from before
+    /// the tool does not name.
+    private static func given(_ text: String, at path: String, mac: String) -> String {
+        var text = text.replacingOccurrences(of: "{{mac}}", with: mac)
+        if path == "\(roleFolder)/review.md", !text.contains(rulesTool) { text += toolNote }
+        return text
     }
+
+    /// The tool that reads the kit (`ReviewKitContent.rulesTool`).
+    public static let rulesTool = "ghidra_review_rules"
+
+    private static let toolNote = """
+
+
+        ## Subagents and the rules
+
+        A subagent may have no tool that reads MCP resources. The tool
+        `\(rulesTool)` of `byteripper` gives the same texts: `path` is the
+        address after `byteripper://kit/`, and `next` goes back as `after` until it
+        is null. Name it in every brief, a reviewer's and a checker's, beside the
+        full addresses. A subagent that reads the rules with it has read them.
+
+        """
 
     /// Every file of the kit, as an MCP resource: the rules, and the roles —
     /// a subagent reads its own, and the lead its own again after its context
@@ -139,14 +160,15 @@ public struct ReviewKit: Equatable, Sendable {
         manifest.files.map { file in
             AgentResource(uri: Self.resourceScheme + file.path, name: (file.path as NSString).lastPathComponent,
                           title: file.path, description: Self.describe(file.path),
-                          size: texts[file.path].map { Self.naming(mac, in: $0).utf8.count } ?? file.size)
+                          size: texts[file.path].map { Self.given($0, at: file.path, mac: mac).utf8.count } ?? file.size)
         }
     }
 
     public func resource(uri: String, mac: String) -> AgentResourceText? {
-        guard uri.hasPrefix(Self.resourceScheme),
-              let text = texts[String(uri.dropFirst(Self.resourceScheme.count))] else { return nil }
-        return AgentResourceText(uri: uri, text: Self.naming(mac, in: text))
+        guard uri.hasPrefix(Self.resourceScheme) else { return nil }
+        let path = String(uri.dropFirst(Self.resourceScheme.count))
+        guard let text = texts[path] else { return nil }
+        return AgentResourceText(uri: uri, text: Self.given(text, at: path, mac: mac))
     }
 
     private static func describe(_ path: String) -> String {
@@ -323,6 +345,75 @@ public struct ReviewKitContent: AgentContent {
             throw AgentToolError("No resource \(uri). resources/list names the review kit's files.")
         }
         return text
+    }
+
+    // MARK: - Through a tool
+
+    /// The kit for an agent that cannot read resources, as a subagent of Claude
+    /// Code cannot (`Design/TOOL_CONTRACTS.md` §9.7).
+    public func rulesTool() -> AgentTool {
+        AgentTool(
+            name: ReviewKit.rulesTool,
+            title: "Read the review rules",
+            description: """
+                Reads the rules and roles of a review in Ghidra: the same texts as the resources at \
+                `\(ReviewKit.resourceScheme)…`, for an agent that has no tool to read MCP resources, as a \
+                subagent often has not. A reviewer reads its role and the rules before its first call on the module: \
+                `review-roles/roles/reviewer.md`, `ghidra-review/SKILL.md`, \
+                `ghidra-review/reference/description.md`, then the rules of the module's kind, \
+                `ghidra-uefi/SKILL.md` or `ghidra-ec/SKILL.md`. Without `path` it lists every file. A long \
+                file comes in pages: pass `next` back as `after`, with the same `path`, until it is null; \
+                a file read in part is not read. Changes nothing and needs no module.
+                """,
+            inputSchema: AgentSchema.object([
+                "path": AgentSchema.string("A file of the list, e.g. \"ghidra-review/SKILL.md\", or its whole address."),
+                "after": AgentSchema.string("The `next` of the page before.")
+            ]),
+            annotations: .readOnly
+        ) { call in
+            let path = try call.arguments.optionalString("path"), after = try call.arguments.optionalString("after")
+            guard let kit = await cache.current() else { throw AgentToolError(Self.noKit) }
+            let mac = await mac()
+            guard let path else {
+                guard after == nil else { throw AgentToolError("`after` goes with the `path` it was given for.") }
+                return .json(["kit": .string(kit.manifest.version),
+                              "files": .array(kit.resources(mac: mac).map { file in
+                                  ["path": .string(String(file.uri.dropFirst(ReviewKit.resourceScheme.count))),
+                                   "description": .string(file.description ?? ""), "size": .count(file.size ?? 0)]
+                              })])
+            }
+            let name = path.hasPrefix(ReviewKit.resourceScheme) ? String(path.dropFirst(ReviewKit.resourceScheme.count)) : path
+            guard let text = kit.resource(uri: ReviewKit.resourceScheme + name, mac: mac)?.text else {
+                throw AgentToolError("The review kit has no \(name). Without `path` this tool lists its files.")
+            }
+            return .json(try Self.page(of: text, name: name, version: kit.manifest.version, after: after))
+        }
+    }
+
+    static let pageBytes = 24_000
+
+    /// Whole lines from where `after` says, up to `pageBytes`.
+    static func page(of text: String, name: String, version: String, after: String?) throws -> JSONValue {
+        // The cursor holds for this file of this kit alone.
+        let bound = ":" + String(SHA256Digest(data: Data("\(version) \(name)".utf8)).hex.prefix(16))
+        let bytes = Array(text.utf8), newline = UInt8(ascii: "\n")
+        var first = 0
+        if let after {
+            // A page starts where a line does.
+            guard after.hasSuffix(bound), let place = Int(after.dropLast(bound.count)),
+                  bytes.indices.contains(place), place > 0, bytes[place - 1] == newline else {
+                throw AgentToolError("`after` is no `next` of this text: it is another file's, or the rules have changed "
+                    + "since. Read \(name) again from the start, without `after`.")
+            }
+            first = place
+        }
+        var end = bytes.count
+        if end - first > pageBytes {
+            let within = bytes[first..<first + pageBytes].lastIndex(of: newline)
+            end = (within ?? bytes[first...].firstIndex(of: newline)).map { $0 + 1 } ?? end
+        }
+        return ["path": .string(name), "kit": .string(version), "text": .string(String(decoding: bytes[first..<end], as: UTF8.self)),
+                "next": end < bytes.count ? .string("\(end)\(bound)") : .null]
     }
 
     static let noKit = "The review kit comes from the analysis server, and Settings ▸ Code Analysis names none, "

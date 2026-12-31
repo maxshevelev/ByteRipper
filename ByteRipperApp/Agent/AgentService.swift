@@ -76,7 +76,7 @@ final class AgentService {
             info: AgentServerInfo(name: "byteripper", version: Self.appVersion, title: "ByteRipper"),
             instructions: Self.instructions,
             tools: catalogue.map { trimming(linking(noted($0.tool))) },
-            content: ReviewKitContent(cache: Self.reviewKit, mac: { Self.macName }),
+            content: Self.kitContent,
             // The analysis server's bound: a large function's C or listing is one
             // answer, which at 24 KiB a review could not read at all.
             limits: .init(maxAnswerBytes: 96 << 10),
@@ -114,6 +114,8 @@ final class AgentService {
             }
         })
 
+    private static let kitContent = ReviewKitContent(cache: reviewKit, mac: { macName })
+
     /// This Mac's name, which a role puts in the name its agents give the
     /// server ("Reviewer · Bench-Mac").
     nonisolated static var macName: String {
@@ -146,7 +148,7 @@ final class AgentService {
         list += entries(diffTools.tools(), .comparison)
         list += entries(findTools.tools() + refsTools.tools(), .search)
         list += entries(codeTools.tools(), .panels)
-        list += entries(ghidraTools.tools(), .ghidra)
+        list += entries(ghidraTools.tools() + [Self.kitContent.rulesTool()], .ghidra)
         list += entries(editTools.tools(), .edits)
         // A module's tools under the module; its edits are edits.
         let modules = self.modules

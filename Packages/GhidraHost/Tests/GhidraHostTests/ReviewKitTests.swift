@@ -88,7 +88,7 @@ final class ReviewKitTests: XCTestCase {
         let prompts = await content.prompts()
         XCTAssertEqual(prompts.map(\.name), ["review"])
         let lead = try await content.prompt(named: "review", arguments: [:])
-        XCTAssertEqual(lead.text, "Review · Bench reads byteripper://kit/ghidra-review/SKILL.md")
+        XCTAssertTrue(lead.text.hasPrefix("Review · Bench reads byteripper://kit/ghidra-review/SKILL.md"))
         let resources = await content.resources()
         XCTAssertEqual(resources.count, 5)
         let reviewer = try await content.resource(uri: "byteripper://kit/review-roles/roles/reviewer.md")
@@ -141,7 +141,7 @@ final class ReviewKitTests: XCTestCase {
         server.kit = Self.kit(review: "Review · {{mac}}, again")
         server.filesRead = []
         let changed = await cache.current()
-        XCTAssertEqual(changed?.prompt(named: "review", mac: "M")?.text, "Review · M, again")
+        XCTAssertEqual(changed?.prompt(named: "review", mac: "M")?.text.hasPrefix("Review · M, again"), true)
         XCTAssertEqual(server.filesRead, ["review-roles/roles/review.md"])
         server.filesRead = []
         _ = await cache.current()
@@ -191,6 +191,107 @@ final class ReviewKitTests: XCTestCase {
         let resources = await content.resources()
         XCTAssertEqual(prompts, [])
         XCTAssertEqual(resources, [])
+    }
+
+    // MARK: - The tool (`Design/TOOL_CONTRACTS.md` §9.7)
+
+    /// Reads a file to its end and answers its pages' texts.
+    private func pages(_ content: ReviewKitContent, _ path: String) async throws -> [String] {
+        var pages: [String] = [], after: JSONValue?
+        repeat {
+            var arguments: [String: JSONValue] = ["path": .string(path)]
+            if let after { arguments["after"] = after }
+            let answer = try await rules(content, arguments)
+            pages.append(try XCTUnwrap(answer["text"]?.stringValue))
+            after = answer["next"]
+        } while after != .null && pages.count < 50
+        return pages
+    }
+
+    private func rules(_ content: ReviewKitContent, _ arguments: [String: JSONValue]) async throws -> JSONValue {
+        let tool = content.rulesTool()
+        guard case .json(let answer) = try await tool.run(AgentCall(tool: tool.name, arguments: AgentArguments(arguments)))
+        else { throw AgentToolError("no JSON") }
+        return answer
+    }
+
+    private func refusal(_ content: ReviewKitContent, _ arguments: [String: JSONValue]) async -> String {
+        do { return "no refusal: \(try await rules(content, arguments))" } catch { return (error as? AgentToolError)?.message ?? "\(error)" }
+    }
+
+    /// Every file of the checkout's kit, read page by page, is the resource to
+    /// the byte, and no page is over the bound.
+    func testTheToolGivesEveryFileAsItsResourceDoes() async throws {
+        let kit = try ReviewKit.read(skills: ReviewKit.resolvedSkills())
+        let content = ReviewKitContent(cache: cache(FakeServer(kit: kit)), mac: { "Bench" })
+        var most = 0
+        for file in kit.manifest.files {
+            let resource = try await content.resource(uri: ReviewKit.resourceScheme + file.path)
+            let pages = try await pages(content, file.path)
+            XCTAssertEqual(pages.joined(), resource.text, file.path)
+            XCTAssertTrue(pages.allSatisfy { $0.utf8.count <= ReviewKitContent.pageBytes }, file.path)
+            most = max(most, pages.count)
+        }
+        XCTAssertGreaterThan(most, 1, "a file of several pages is among them")
+        let listed = try await rules(content, [:])
+        XCTAssertEqual(listed["files"]?.arrayValue?.compactMap { $0["path"]?.stringValue }, kit.manifest.files.map(\.path))
+        let byAddress = try await rules(content, ["path": "byteripper://kit/review-roles/roles/reviewer.md"])
+        XCTAssertEqual(byAddress["text"]?.stringValue?.contains("Reviewer · Bench"), true)
+    }
+
+    func testPagesAreWholeLinesWhateverTheText() async throws {
+        let long = String(repeating: "ж", count: ReviewKitContent.pageBytes)
+        for text in ["", "\n", "one", "one\n", "\n\none\n\n", "a\n\(long)\nb", long, "a\r\nb\r\n",
+                     String(repeating: "line of text\n", count: 5_000)] {
+            var kit = Self.kit().texts
+            kit["ghidra-uefi/SKILL.md"] = text
+            let content = ReviewKitContent(cache: cache(FakeServer(kit: ReviewKit(texts: kit)), interval: 0), mac: { "M" })
+            let pages = try await pages(content, "ghidra-uefi/SKILL.md")
+            XCTAssertEqual(Data(pages.joined().utf8), Data(text.utf8))
+            XCTAssertTrue(pages.dropLast().allSatisfy { $0.utf8.last == 10 }, "a page ends with a line")
+        }
+    }
+
+    func testTheToolRefusesWhatIsNotThere() async throws {
+        let long = String(repeating: "a rule\n", count: 5_000)
+        var texts = Self.kit().texts
+        texts["ghidra-review/SKILL.md"] = long
+        texts["ghidra-uefi/SKILL.md"] = long
+        let server = FakeServer(kit: ReviewKit(texts: texts))
+        let content = ReviewKitContent(cache: cache(server, interval: 0), mac: { "M" })
+        let unknown = await refusal(content, ["path": "../secret.md"])
+        XCTAssertTrue(unknown.contains("has no ../secret.md"), unknown)
+        let first = try await rules(content, ["path": "ghidra-review/SKILL.md"])
+        let next = try XCTUnwrap(first["next"])
+        XCTAssertNotEqual(next, .null)
+        for (arguments, what) in [(["path": "ghidra-uefi/SKILL.md", "after": next], "another file"),
+                                  (["path": "ghidra-review/SKILL.md", "after": "x"], "no cursor")] {
+            let said = await refusal(content, arguments)
+            XCTAssertTrue(said.contains("from the start"), "\(what): \(said)")
+        }
+        let alone = await refusal(content, ["after": next])
+        XCTAssertTrue(alone.contains("goes with the `path`"), alone)
+        texts["ghidra-ec/SKILL.md"] = "# New"
+        server.kit = ReviewKit(texts: texts)
+        let changed = await refusal(content, ["path": "ghidra-review/SKILL.md", "after": next])
+        XCTAssertTrue(changed.contains("from the start"), changed)
+
+        let none = ReviewKitContent(cache: ReviewKitCache(folder: directory.appendingPathComponent("none"), source: { nil }), mac: { "M" })
+        let noKit = await refusal(none, [:])
+        XCTAssertEqual(noKit, ReviewKitContent.noKit)
+    }
+
+    /// The lead learns of the tool from the server's text, or from the app
+    /// where that text is older; never twice.
+    func testTheLeadIsToldOfTheToolOnce() throws {
+        let older = try XCTUnwrap(Self.kit().prompt(named: "review", mac: "M")).text
+        XCTAssertTrue(older.contains("The tool\n`ghidra_review_rules`"), older)
+        let own = Self.kit(review: "Brief with ghidra_review_rules.")
+        XCTAssertEqual(own.prompt(named: "review", mac: "M")?.text, "Brief with ghidra_review_rules.")
+        let kit = try ReviewKit.read(skills: ReviewKit.resolvedSkills())
+        for role in ["review", "reviewer", "verifier"] {
+            XCTAssertEqual(kit.texts["review-roles/roles/\(role).md"]?.contains(ReviewKit.rulesTool), true, role)
+        }
     }
 
     // MARK: -

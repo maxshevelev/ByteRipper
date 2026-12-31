@@ -10,11 +10,19 @@ a checker subagent the lead starts does the reading part of it. Neither makes
 a `ghidra_` write, a `ghidra_take`, a publish or a description edit.
 
 A review is checked against the rules it was written by, and for what a repair
-needs: the flow, the codes, the names. Read them before you check, in this
-order: `byteripper://kit/ghidra-review/SKILL.md` and
+needs: the flow, the codes, the names. Read them before you check, as MCP
+resources of `byteripper`, or, without a tool for that, with its tool
+`ghidra_review_rules`: the same texts, `path` being the address after
+`byteripper://kit/`. Pass `next` back as `after` until it is null: a file read in
+part is not read. If one can be read neither way, check nothing and report that.
+In this order: `byteripper://kit/ghidra-review/SKILL.md` and
 `byteripper://kit/ghidra-review/reference/description.md`, then the rules of
 the module's kind, `byteripper://kit/ghidra-uefi/SKILL.md` or
 `byteripper://kit/ghidra-ec/SKILL.md`.
+
+`reference/…` in a rules file is in that file's own folder of the kit:
+`ghidra-review/reference/library.md`. One exception: `reference/description.md`,
+which the kinds' rules name, is `ghidra-review`'s.
 
 ## The report
 

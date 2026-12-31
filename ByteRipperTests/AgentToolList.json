@@ -4804,6 +4804,31 @@
   {
     "annotations" : {
       "destructiveHint" : false,
+      "idempotentHint" : true,
+      "openWorldHint" : false,
+      "readOnlyHint" : true
+    },
+    "description" : "Reads the rules and roles of a review in Ghidra: the same texts as the resources at `byteripper://kit/…`, for an agent that has no tool to read MCP resources, as a subagent often has not. A reviewer reads its role and the rules before its first call on the module: `review-roles/roles/reviewer.md`, `ghidra-review/SKILL.md`, `ghidra-review/reference/description.md`, then the rules of the module's kind, `ghidra-uefi/SKILL.md` or `ghidra-ec/SKILL.md`. Without `path` it lists every file. A long file comes in pages: pass `next` back as `after`, with the same `path`, until it is null; a file read in part is not read. Changes nothing and needs no module.",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "after" : {
+          "description" : "The `next` of the page before.",
+          "type" : "string"
+        },
+        "path" : {
+          "description" : "A file of the list, e.g. \"ghidra-review/SKILL.md\", or its whole address.",
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "name" : "ghidra_review_rules",
+    "title" : "Read the review rules"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
       "idempotentHint" : false,
       "openWorldHint" : false,
       "readOnlyHint" : false

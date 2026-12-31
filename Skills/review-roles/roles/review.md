@@ -29,7 +29,9 @@ result. Nobody messages anyone else, and no session needs a name.
 ## Read first
 
 At the start, before any module is chosen, read these MCP resources of
-`byteripper`. They are the server's own copy, of the version its tools run:
+`byteripper`. They are the server's own copy, of the version its tools run.
+Without a way to read resources, read the same texts with the tool
+`ghidra_review_rules`:
 
 1. `byteripper://kit/ghidra-review/SKILL.md` and
    `byteripper://kit/ghidra-review/reference/description.md`: the rules every
@@ -54,8 +56,8 @@ earlier. After your context has been compacted, read again what you work by —
 the common rules, the kind's and `verifier.md` — before the next brief or
 check: a summary of a rule is not the rule.
 
-If the resources are missing, ByteRipper is not connected to an analysis
-server: ask the person to check Settings ▸ Code Analysis.
+If neither the resources nor the tool give the texts, ByteRipper is not
+connected to an analysis server: ask the person to check Settings ▸ Code Analysis.
 
 Speak the person's language to the person, concisely. Use English in briefs,
 on the board and in anything written into a review.
@@ -106,11 +108,17 @@ that drifts there goes back to be cut down.
    a tool answer, never from a short form.
 2. **Brief a reviewer.** Start a fresh subagent with `Agent`, in the
    background if the program can. Its brief is all it knows, so it carries:
-   - the rules to read, each as its full address (`byteripper://kit/ghidra-review/SKILL.md`)
-     on the MCP server `byteripper`: `roles/reviewer.md`, the common rules
-     `ghidra-review`, and the one set for the module's kind, `ghidra-uefi` or
-     `ghidra-ec`. Say in the brief: read these before `ghidra_take`; if one
-     cannot be read, take nothing, write nothing and report that;
+   - the rules to read, each as its full address on the MCP server
+     `byteripper`: `byteripper://kit/review-roles/roles/reviewer.md`,
+     `byteripper://kit/ghidra-review/SKILL.md`,
+     `byteripper://kit/ghidra-review/reference/description.md`, and the one set
+     for the module's kind, `byteripper://kit/ghidra-uefi/SKILL.md` or
+     `byteripper://kit/ghidra-ec/SKILL.md`. A subagent may have no tool that
+     reads MCP resources, so name the tool `ghidra_review_rules` of `byteripper` (the analysis server's own
+     MCP server has none) beside the addresses: `path` is the address
+     after `byteripper://kit/`, and `next` goes back as `after` until it is
+     null. Say in the brief: read these before the first call on the module; if
+     one can be read neither way, take nothing, write nothing and report that;
    - the Mac's name as it stands in this prompt, for its `agent`;
    - the module: its full SHA-256, `document` and `node`, and what it is in
      one line;
@@ -123,8 +131,10 @@ that drifts there goes back to be cut down.
    - the report it owes, as `roles/reviewer.md` sets it.
 
    If a reviewer reports that it cannot read the rules or has no `byteripper`
-   tools, a review cannot be run in this program: tell the person. Do not paste
-   a summary of the rules into the brief instead.
+   tools, a review cannot be run in this program: tell the person, and that
+   ByteRipper 1.0.1 or later is needed if `byteripper` has no
+   `ghidra_review_rules`. Do not paste a summary of the rules into the brief
+   instead.
 3. **Size.** A module too large for one context is reviewed in passes: one
    fresh reviewer per pass, each briefed from the store's state after the last
    publish, never from the previous reviewer's memory. The lease stays with
@@ -139,8 +149,11 @@ that drifts there goes back to be cut down.
    `roles/verifier.md`: the row read by you after its last publish, the gaps,
    samples at the instructions. A large review, or one whose claims you cannot
    sample in a few calls, can go to a checker subagent: brief it with the
-   module, the revision, what to sample, `roles/verifier.md` and the same rules
-   the reviewer had. It writes nothing and returns a numbered list of findings.
+   module, the revision, what to sample, and the rules to read as in step 2,
+   with their full addresses and the tool's name:
+   `byteripper://kit/review-roles/roles/verifier.md` and the same rules the
+   reviewer had. If one can be read neither way, it checks nothing and reports
+   that. It writes nothing and returns a numbered list of findings.
 7. **Findings.** Each goes on the board as a remark (`agent` =
    `Verifier · {{mac}}`) and into the next reviewer's brief as a numbered fix.
    The reviewer answers the remarks on the board. You read each fix in the

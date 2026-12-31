@@ -17,7 +17,11 @@ gives the Mac's name in your brief.
 
 ## Read the rules first
 
-In this order, before the first call on the module:
+Read them as MCP resources of `byteripper`, or, without a tool for that, with
+its tool `ghidra_review_rules`: the same texts, `path` being the address after
+`byteripper://kit/`. Pass `next` back as `after` until it is null: a file read in
+part is not read. If one can be read neither way, take nothing, write nothing
+and report that. In this order, before the first call on the module:
 
 1. `byteripper://kit/ghidra-review/SKILL.md`: the common rules, with what a
    review is for;
@@ -31,6 +35,9 @@ In this order, before the first call on the module:
 The other `reference/` documents when a step needs them (the common
 `ghidra.md` for the tools and their pitfalls, `library.md` for the registry;
 `ghidra-uefi`'s `interfaces.md` and `uefi-images.md`).
+`reference/…` in a rules file is in that file's own folder of the kit:
+`ghidra-review/reference/library.md`. One exception: `reference/description.md`,
+which the kinds' rules name, is `ghidra-review`'s.
 If the brief names no kind, `ghidra_profile` does (`skill`).
 
 Where they and this role disagree, the rules win for how a review is written.
