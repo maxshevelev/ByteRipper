@@ -81,7 +81,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     var shownAsBytes: [(pane: PaneViewModel, state: CatalogPanelState)] = []
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
-    private let scroll = NSScrollView()
+    let scroll = NSScrollView()
     /// What the node chosen is, on the right.
     let card = CatalogNodeCard()
     /// The reads for the card of the module chosen; let go when another is.
@@ -128,17 +128,17 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         let settings = NSButton(title: L("Settings…"), target: self, action: #selector(openSettings))
         ControlHelp.describe(settings, L("Opens Settings ▸ Code Analysis, where the server and its token are set"))
         let help = HelpButton.inline(for: .topic(.codeAnalyses))
-        let header = NSStackView(views: [stateLabel, NSView(), settings, help])
-        header.orientation = .horizontal
-        header.alignment = .centerY
-        header.spacing = 8
-        header.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        let stateLine = NSStackView(views: [stateLabel, NSView(), settings, help])
+        stateLine.orientation = .horizontal
+        stateLine.alignment = .centerY
+        stateLine.spacing = 8
+        stateLine.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         // As high as its words. A stack's own priority is 250, and any wish
         // in the tab as strong as that stretches it over the catalogue. Below
         // the label's own 750, so that a reason of several lines still grows
         // the line, and below the window's hold on its size (500).
-        header.setHuggingPriority(NSLayoutConstraint.Priority(499), for: .vertical)
-        header.translatesAutoresizingMaskIntoConstraints = false
+        stateLine.setHuggingPriority(NSLayoutConstraint.Priority(499), for: .vertical)
+        stateLine.translatesAutoresizingMaskIntoConstraints = false
 
         let column = NSTableColumn(identifier: .init("catalog"))
         column.resizingMask = .autoresizingMask
@@ -175,10 +175,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         rule.boxType = .separator
         rule.translatesAutoresizingMaskIntoConstraints = false
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(header)
+        root.addSubview(stateLine)
         root.addSubview(rule)
         // What the dock lies over: the tree and the card, or the message in
-        // their place. The state line stays above it, as a dump's header does.
+        // their place. The state line stays below it, a status bar.
         let content = NSView()
         content.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(split)
@@ -189,16 +189,16 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         root.addSubview(area)
         fragments.install(in: area, over: content)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            rule.topAnchor.constraint(equalTo: header.bottomAnchor),
+            stateLine.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            stateLine.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            stateLine.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            rule.bottomAnchor.constraint(equalTo: stateLine.topAnchor),
             rule.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             rule.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            area.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            area.topAnchor.constraint(equalTo: root.topAnchor),
             area.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             area.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            area.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            area.bottomAnchor.constraint(equalTo: rule.topAnchor),
             content.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             split.topAnchor.constraint(equalTo: content.topAnchor),

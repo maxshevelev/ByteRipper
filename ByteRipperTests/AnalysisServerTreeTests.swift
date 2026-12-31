@@ -72,6 +72,21 @@ final class AnalysisServerTreeTests: XCTestCase {
         XCTAssertEqual(drawn(tab).last, expected.last, file: file, line: line)
     }
 
+    /// The line with the server's state and Settings… is a status bar: at the
+    /// bottom of the tab, under the tree.
+    func testTheStateLineIsAtTheBottom() throws {
+        let tab = AnalysisServerViewController()
+        let window = makeTestWindow(width: 900, height: 600)
+        window.contentViewController = tab
+        window.setContentSize(NSSize(width: 900, height: 600))
+        tab.view.layoutSubtreeIfNeeded()
+        let line = tab.stateLabel.convert(tab.stateLabel.bounds, to: nil)
+        let tree = tab.scroll.convert(tab.scroll.bounds, to: nil)
+        XCTAssertLessThan(line.maxY, tree.minY)
+        XCTAssertLessThan(line.minY, 20)
+        XCTAssertEqual(tree.maxY, tab.view.convert(tab.view.bounds, to: nil).maxY, accuracy: 1)
+    }
+
     /// The line with the server's state is as high as its words and no more:
     /// the rest of the tab is the catalogue's, before it is read, with a node
     /// chosen, whatever sizes the window has gone through, and when something

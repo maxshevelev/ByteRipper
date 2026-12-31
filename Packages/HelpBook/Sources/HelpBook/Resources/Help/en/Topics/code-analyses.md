@@ -94,7 +94,7 @@ The line below the fields says whether the server is reached. A token the server
 
 ## The Analysis Server tab
 
-The tab is available once a token is entered in **Settings ▸ Code Analysis**. **Window ▸ Analysis Server**, or a click on the server's cloud in the toolbar, opens a tab with the server's catalogue: which boards and firmware the server has reviewed modules of. The top line shows the server and whether it is reachable; **Settings…** opens **Settings ▸ Code Analysis**. While the server cannot be reached, the tab shows the reason in place of the catalogue.
+The tab is available once a token is entered in **Settings ▸ Code Analysis**. **Window ▸ Analysis Server**, or a click on the server's cloud in the toolbar, opens a tab with the server's catalogue: which boards and firmware the server has reviewed modules of. The line at the bottom shows the server and whether it is reachable; **Settings…** opens **Settings ▸ Code Analysis**. While the server cannot be reached, the tab shows the reason in place of the catalogue.
 
 The catalogue is a tree. The top level is the board: by its name, or by the board and the model where firmware for one board differs between models. Under a board are its firmware, named by the version; a firmware whose version is not known is named **BIOS dump** or **EC dump**. The number after a firmware is the number of its modules. **Unknown**, the last node, holds the published modules not yet tied to any board, and is there only while it holds one.
 
