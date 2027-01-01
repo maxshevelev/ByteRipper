@@ -149,6 +149,48 @@ final class LibraryCodeTests: XCTestCase {
         XCTAssertEqual(other.functions, ["0x90000"], "the table is elsewhere, so the bytes differ")
     }
 
+    /// Ghidra calls an address taken DATA, or PARAM once it sees it handed to a
+    /// call: the entry's code and the module may say either (issue c783fb2c:
+    /// GetHobList_X64's GUID, and two callers, stayed the module's).
+    func testAnAddressTakenIsTheSameDatumAsDataOrParam() throws {
+        func row(at entry: UInt64, target: UInt64, table: UInt64, as type: String) throws -> [String: Any] {
+            var row = function(at: entry, target: target, table: table)
+            var list = try XCTUnwrap(row["instructions"] as? [[String: Any]])
+            var references = try XCTUnwrap(list[2]["references"] as? [[String: Any]])
+            references[0]["type"] = type
+            list[2]["references"] = references
+            row["instructions"] = list
+            return row
+        }
+        for (held, here) in [("DATA", "PARAM"), ("PARAM", "DATA")] {
+            let source = try artifact([try row(at: 0x2000, target: 0x5000, table: 0x7000, as: held), calleeRow(at: 0x5000)])
+            let (known, code) = taught(source, index())
+            let theirs = try artifact([try row(at: 0x93000, target: 0x90000, table: 0x98000, as: here), calleeRow(at: 0x90000)])
+            XCTAssertEqual(ModuleFormat.stored(theirs, index: known, code: code).functions, ["0x93000", "0x90000"], "\(held), \(here)")
+            let read = try artifact([try row(at: 0x93000, target: 0x90000, table: 0x98000, as: "WRITE"), calleeRow(at: 0x90000)])
+            XCTAssertEqual(ModuleFormat.stored(read, index: known, code: code).functions, ["0x90000"], "a write is no address taken")
+
+            // A function's address, as for a callback: the entry calls it (§7.1).
+            func callback(at entry: UInt64, target: UInt64, table: UInt64, as type: String) throws -> [String: Any] {
+                var row = function(at: entry, target: target, table: table)
+                var list = try XCTUnwrap(row["instructions"] as? [[String: Any]])
+                let bytes = (0..<4).map { String(format: "%02X", UInt8((target >> (8 * UInt64($0))) & 0xFF)) }.joined(separator: " ")
+                list.append(instruction(String(format: "0x%llX", entry + 16), "8D 05 " + bytes, "LEA",
+                                        String(format: "LEA EAX,[0x%llx]", target),
+                                        [["to": String(format: "0x%llX", target), "type": type]]))
+                row["instructions"] = list
+                return row
+            }
+            let handing = try artifact([try callback(at: 0x2000, target: 0x5000, table: 0x7000, as: held), calleeRow(at: 0x5000)])
+            let (taught, objects) = self.taught(handing, index())
+            let digest = try XCTUnwrap(taught.entries[caller]?.variants[0].code)
+            let placed = try XCTUnwrap(LibraryCode.placedCallees(code: try XCTUnwrap(objects[digest])))
+            XCTAssertEqual(placed[4], [callee], "the entry knows the function whose address it takes")
+            let other = try artifact([try callback(at: 0x93000, target: 0x90000, table: 0x98000, as: here), calleeRow(at: 0x90000)])
+            XCTAssertEqual(ModuleFormat.stored(other, index: taught, code: objects).functions, ["0x93000", "0x90000"], "\(held), \(here)")
+        }
+    }
+
     /// The registry shows what a function calls by name, the name it has now.
     func testTheListingNamesTheCalleeAndNoAddressOfAModule() throws {
         let source = try artifact([function(at: 0x2000, target: 0x5000, table: 0x7000), calleeRow(at: 0x5000)])

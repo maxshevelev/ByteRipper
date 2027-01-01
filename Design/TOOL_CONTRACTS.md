@@ -629,7 +629,9 @@ Two cases are not decided by the facts alone, and neither links by itself:
 
 Two facts of the entry itself decide last: its code gives the function's bytes at this module's
 addresses, and its library may call the library of every entry it calls (§7.6). Where one does
-not hold, the entry goes out and step 4 is done again, until no entry goes out.
+not hold, the entry goes out and step 4 is done again, until no entry goes out. Whether Ghidra
+calls a reference that takes an address, a datum's or a function's, `DATA` or `PARAM` is no
+difference: it says only whether the analysis saw the address handed to a call.
 
 **R1. A mark chooses among entries the facts allow. It never overrules the facts.**
 

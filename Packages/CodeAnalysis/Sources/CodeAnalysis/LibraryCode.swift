@@ -97,7 +97,11 @@ public enum LibraryCode {
                 let position = used[type, default: 0]
                 used[type] = position + 1
                 guard let key = (reference["entry"] ?? reference["label"]) as? String else { continue }
-                guard let row = mine[type], position < row.count else {
+                // An address taken is DATA or, once the analysis sees it handed to
+                // a call, PARAM: which one is the project's state (c783fb2c).
+                var row = mine[type]
+                if row == nil, let other = Self.addressTaken[type], !Self.holds(other, theirs) { row = mine[other] }
+                guard let row, position < row.count else {
                     // What the function calls must be there; only a datum may be missing.
                     guard reference["entry"] == nil, let was = address(reference["to"]) else { return nil }
                     absent[key] = absent[key] ?? hex(was)
@@ -109,6 +113,13 @@ public enum LibraryCode {
             }
         }
         return targets.merging(absent) { here, _ in here }
+    }
+
+    /// The two types of a reference that takes an address, each the other's.
+    private static let addressTaken = ["DATA": "PARAM", "PARAM": "DATA"]
+
+    private static func holds(_ type: String, _ instruction: [String: Any]) -> Bool {
+        (instruction["references"] as? [[String: Any]] ?? []).contains { $0["type"] as? String == type }
     }
 
     /// What a module's instructions call or jump to outside themselves, as the
