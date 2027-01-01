@@ -213,6 +213,7 @@ final class Types {
             if (take) answer.addProperty("taken_from_shared", true);
             return answer;
         }
+        refuseSecondName(type, body, null);
         say(type, body, null);
         nameMembers(type);
         Owner.efiApiFunctionTypes(program);
@@ -387,11 +388,41 @@ final class Types {
             DataType last = text.last;
             text.finish(size, last);
             // The call's own words last, over the kept ones and over those in the C.
-            say(last, body, text);
-            for (Definition each : text.defined) each.unchanged = each.before != null && same(each.before, each.type);
+            refuseSecondName(last, body, text);
+            // A name given to a tag the program holds (`typedef struct _X X;`):
+            // the words are the held tag's, said of it once the name stands.
+            DataType inside = last instanceof TypeDef ? content(last) : null;
+            boolean ofHeldTag = inside != null && !(inside instanceof FunctionDefinition)
+                && text.defined.stream().noneMatch(each -> is(each.type, inside));
+            boolean saysOfTag = ofHeldTag && (body.has("description") && !body.get("description").isJsonNull()
+                || body.has("comments") && !body.get("comments").isJsonNull()), wrote = false;
+            if (saysOfTag && !checking && standing(inside) == null) {
+                // The library's tag would come along with the name: its words are the library's (§16.1 L2).
+                DataTypeManager lookup = owner.sharedLookup();
+                if (lookup != null && Owner.find(lookup, inside.getName()) != null) {
+                    throw takenType(List.of(inside.getName()), false);
+                }
+            }
+            if (!ofHeldTag) say(last, body, text);
+            for (Definition each : text.defined) {
+                each.unchanged = each.before != null && (same(each.before, each.type) || namesHeldTag(each, text));
+            }
             List<Definition> changed = new ArrayList<>();
             for (Definition each : text.defined) if (!each.unchanged) changed.add(each);
             if (!changed.isEmpty()) put(text, changed, answer);
+            if (saysOfTag) {
+                DataType tag = content(standing(last));
+                if (tag == null) throw new Owner.Failure(404, "no type " + inside.getName() + " in the program to describe");
+                if (!checking) {
+                    List<String> tagHeld = owner.heldNames(tag.getName());
+                    mayEditHeld(tagHeld, body);
+                    for (String each : tagHeld) if (!held.contains(each)) heldEdited(each, answer, body);
+                }
+                String before = tag.getDescription() + fieldComments(tag);
+                say(tag, body, null);
+                wrote = !before.equals(tag.getDescription() + fieldComments(tag));
+                if (!checking) record(standing(last));
+            }
 
             String library = says(body, "library") ? body.get("library").getAsString().trim() : null;
             String revision = says(body, "revision") ? body.get("revision").getAsString().trim() : null;
@@ -438,9 +469,23 @@ final class Types {
             told(type, answer);
             answer.add("definitions", text.told());
             text.report(answer);
-            answer.addProperty("unchanged", changed.isEmpty());
+            answer.addProperty("unchanged", changed.isEmpty() && !wrote);
             return answer;
         }
+    }
+
+    /**
+     * `typedef struct _X X;` where the program's X names its `_X` already: the
+     * text's own `_X` is an empty stand-in and not what X is compared by.
+     */
+    private boolean namesHeldTag(Definition each, Text text) {
+        if (!(each.type instanceof TypeDef now) || !(each.before instanceof TypeDef held)) return false;
+        DataType tag = now.getDataType();
+        DataType standing = standing(tag);
+        return (tag instanceof Composite || tag instanceof Enum)
+            && tag instanceof Union == standing instanceof Union && tag instanceof Enum == standing instanceof Enum
+            && text.defined.stream().noneMatch(other -> is(other.type, tag))
+            && is(held.getDataType(), standing);
     }
 
     /** Puts the definitions that are new or changed into the program, and nothing else. */
@@ -1164,6 +1209,58 @@ final class Types {
             if (!comment(base, member, said)) missing.add(member);
         }
         if (!missing.isEmpty()) throw new Owner.Failure(404, type.getName() + " has no " + String.join(", ", missing));
+    }
+
+    /**
+     * The type that keeps what a call says of `type`, null for a second name:
+     * its content, or the structure or enum under a tag spelled otherwise
+     * (`typedef struct _FOO { … } BAR;`) where BAR is the only name a review
+     * gave it. With `text`, the type is of that text.
+     */
+    private DataType keeper(DataType type, Text text) {
+        DataType own = content(type);
+        if (own != null || !(type instanceof TypeDef def)) return own;
+        DataType tag = def.getDataType();
+        if (!(tag instanceof Composite || tag instanceof Enum)) return null;
+        DataType there = tag;
+        if (text != null) {
+            if (text.defined.stream().noneMatch(each -> each.body && is(each.type, tag))) return null;
+            for (Definition each : text.defined) if (otherName(each.type, tag, type)) return null;
+            there = standing(tag);
+            if (there == null) return tag;
+        } else if (!Owner.madeHere(tag)) return null;
+        if (Harvest.reviewTypes(program).containsKey(there.getName())
+            || Harvest.takenTypes(program).contains(there.getName())) return null;
+        Iterator<DataType> all = manager.getAllDataTypes();
+        while (all.hasNext()) if (otherName(all.next(), there, type)) return null;
+        return tag;
+    }
+
+    /** Whether `each` is a typedef of `tag` under another name than `type`'s. */
+    private static boolean otherName(DataType each, DataType tag, DataType type) {
+        return each instanceof TypeDef def && is(def.getDataType(), tag) && !each.getName().equals(type.getName());
+    }
+
+    /** The type of the program a description of `type` is kept on, as `described` says it of an archive's. */
+    DataType describedHere(DataType type) {
+        DataType own = keeper(type, null);
+        return own instanceof FunctionDefinition ? null : own;
+    }
+
+    /**
+     * A typedef that only gives another type a second name keeps no texts: put
+     * on what it names, they would be that type's in every place it stands,
+     * and an empty one would take that type's away (§16 T8, issue ea8452c5).
+     */
+    private void refuseSecondName(DataType type, JsonObject body, Text text) throws Owner.Failure {
+        boolean described = body.has("description") && !body.get("description").isJsonNull();
+        boolean commented = body.has("comments") && body.get("comments").isJsonObject()
+            && body.getAsJsonObject("comments").size() > 0;
+        if (!described && !commented || !(type instanceof TypeDef def) || keeper(type, text) != null) return;
+        String named = def.getDataType().getName();
+        throw new Owner.Failure(400, "invalid", type.getName() + " is only another name for " + named + " and keeps no "
+            + (described ? "description" : "comments") + " of its own; make the call without it, and say it of "
+            + named + " if it is true of that type everywhere, or else where the value is used");
     }
 
     private static boolean hasMember(DataType type, String member) {

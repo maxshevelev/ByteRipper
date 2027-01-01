@@ -225,6 +225,14 @@ final class SharedTypeCases {
             listed(b.own(), "LN", true);
             Bench.has(b.definition("LM").toString(), "What it counts.");
         });
+        bench.test("L2 a name given to a library's tag says nothing of it (ea8452c5)", b -> {
+            shared(writer, b, "struct _LTG { int A; };");
+            String name = "{\"c\": \"typedef struct _LTG LTG;\"";
+            b.refused("taken_type", x -> x.type(name + ", \"description\": \"Mine.\"}"));
+            b.refused("taken_type", x -> x.type(name + ", \"comments\": {\"A\": \"mine\"}}"));
+            Bench.same(b.held("LTG"), null);
+            Bench.same(b.held("_LTG"), null);
+        });
         bench.test("L2 an agreed description is not written over a newer one, or on another type's name", b -> {
             File archive = shared(writer, b, "typedef struct _LQ { int A; } LQ; typedef enum _LR { LR_ONE = 1 } LR; typedef LQ LQ_ALIAS;"
                 + " typedef int (*LQ_CALL)(int A);");

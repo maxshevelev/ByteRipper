@@ -101,6 +101,53 @@ final class TypeCases {
             Bench.same(b.held("E2"), null);
             b.refused("invalid", x -> x.type(Bench.body("c", "typedef struct _S { int A; } S;", "size", 1)));
         });
+        bench.test("T8 a second name of a type takes no description or comments of its own (ea8452c5)", b -> {
+            b.type("{\"c\": \"typedef struct _N { int A; } N;\", \"description\": \"What.\", \"comments\": {\"A\": \"of A\"}}");
+            Bench.has(b.refused("invalid", x -> x.type("{\"c\": \"typedef unsigned int GROUP;\", \"description\": \"A group.\"}")), "GROUP");
+            Bench.same(b.held("GROUP"), null);
+            Bench.has(b.refused("invalid", x -> x.type("{\"c\": \"typedef N M;\", \"description\": \"Another.\"}")), "N");
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef N M;\", \"comments\": {\"A\": \"other\"}}"));
+            b.define("typedef unsigned int GROUP; typedef N M;");
+            b.refused("invalid", x -> x.type("{\"name\": \"GROUP\", \"description\": \"A group.\"}"));
+            b.refused("invalid", x -> x.type("{\"name\": \"M\", \"description\": \"Another.\"}"));
+            b.refused("invalid", x -> x.type("{\"name\": \"M\", \"description\": \"\"}"));
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef N M;\", \"description\": \"\"}"));
+            Bench.same(Bench.text(b.held("N"), "description"), "What.");
+            Bench.has(b.c("N"), "of A");
+            Bench.same(b.definition("M").getAsJsonObject("program").has("described_on"), false);
+            Bench.same(b.definition("GROUP").getAsJsonObject("program").has("described_on"), false);
+            Bench.same(Bench.text(b.definition("N").getAsJsonObject("program"), "described_on"), "_N");
+            // Under its own tag, and a function type, as before.
+            b.type("{\"name\": \"N\", \"description\": \"What else.\"}");
+            Bench.same(Bench.text(b.held("N"), "description"), "What else.");
+            b.define("struct _TG { int A; };");
+            b.type("{\"c\": \"typedef struct _TG TG;\", \"description\": \"By its tag.\"}");
+            Bench.same(Bench.text(b.held("TG"), "description"), "By its tag.");
+            String again = "{\"c\": \"typedef struct _TG TG;\", \"description\": \"Anew.\", \"comments\": {\"A\": \"of A\"}}";
+            Bench.same(b.type(again).get("unchanged").getAsBoolean(), false);
+            Bench.same(b.type(again).get("unchanged").getAsBoolean(), true);
+            Bench.same(Bench.text(b.held("TG"), "description"), "Anew.");
+            b.type("{\"c\": \"typedef struct _TG TG;\", \"description\": \"\"}");
+            Bench.same(Bench.text(b.held("TG"), "description"), "");
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef N *PN;\", \"description\": \"A pointer.\"}"));
+            b.type("{\"c\": \"typedef int (*CALL)(int A);\", \"description\": \"A call.\"}");
+        });
+        bench.test("T8 the only name of a structure or an enum is its own, however its tag is spelled", b -> {
+            b.type("{\"c\": \"typedef struct _FOO { int A; } BAR;\", \"description\": \"What.\", \"comments\": {\"A\": \"of A\"}}");
+            JsonObject bar = b.definition("BAR").getAsJsonObject("program");
+            Bench.same(Bench.text(bar, "description") + Bench.text(bar, "described_on"), "What._FOO");
+            Bench.has(b.c("BAR"), "of A");
+            b.type("{\"name\": \"BAR\", \"description\": \"Else.\"}");
+            Bench.same(Bench.text(b.held("BAR"), "description"), "Else.");
+            b.type("{\"c\": \"typedef enum _EFOO { EF_A = 1 } EBAR;\", \"description\": \"Values.\"}");
+            Bench.same(Bench.text(b.held("EBAR"), "description"), "Values.");
+            // A structure a review named by itself: the typedef is its second name.
+            b.type("{\"c\": \"struct BARE { int A; };\", \"description\": \"Bare.\"}");
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef struct BARE OTHER;\", \"description\": \"Other.\"}"));
+            b.define("typedef struct BARE OTHER;");
+            b.refused("invalid", x -> x.type("{\"name\": \"OTHER\", \"description\": \"Other.\"}"));
+            Bench.same(Bench.text(b.held("BARE"), "description"), "Bare.");
+        });
         bench.test("T8 a raw value that means nothing is exact, or refused", b -> {
             b.define("typedef struct _D { unsigned long long A; } D;");
             JsonObject answer = b.type("{\"name\": \"D\", \"display\": {\"A\": {\"kind\": \"hex\", \"none\": [0, -1, \"0xFFFFFFFFFFFFFFFE\"]}}}");

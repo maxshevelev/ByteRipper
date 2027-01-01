@@ -1607,13 +1607,21 @@ something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `no
 
 **T8. What a call says beside the C.** `library`, `revision`, `group` and `size` are said of every type
 the text defines, `size` of each enum among them; a type written inside another is not one of them.
-`description`, `comments` and `display` are said of the last. A width one of the enums does not fit
-refuses the call. A raw value in `display`'s `none` is a whole number of 64 bits; one past the signed
-range is given as hex text (`"0xFFFFFFFFFFFFFFFF"`), and a number there is refused (`invalid`), because
-a client's JSON may have rounded it.
+`description`, `comments` and `display` are said of the last. A name and the tag under it (`_X` or
+`X_TAG` of `X`) are one type (§16.1 L2): what is said with `typedef struct _X X;` is said of `_X`, also
+where the program held `_X` before. So is the only name a review gives a structure or an enum whose
+tag is spelled otherwise (`typedef struct _FOO { … } BAR;`). A typedef that only gives another type a
+second name (`typedef UINT32 X;`, `typedef EFI_GUID X;`, `typedef EFI_GUID *X;`) keeps no description
+or comments: the texts of the type it names are that type's, and a call that gives the name either, an
+empty description among them, is refused. A function type's typedef is not such a name. A transfer
+carries a description with the type that keeps it, and none for a second name. A width one of the
+enums does not fit refuses the call. A raw value in `display`'s `none` is a whole number of 64 bits;
+one past the signed range is given as hex text (`"0xFFFFFFFFFFFFFFFF"`), and a number there is refused
+(`invalid`), because a client's JSON may have rounded it.
 
 Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
-width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
+width its members do not fit, a description or comments for a second name of a type, two verbs in one
+call), `unknown_type`, `overlap`, `not_kept`,
 `no_such_memory`, and of shared types `taken_type`, `set_aside` and `other_board` (§16.1).
 
 ### 16.1 A shared type is a library's

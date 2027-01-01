@@ -11383,6 +11383,11 @@ public class Owner {
             answer.getAsJsonObject("program").addProperty("revision", revisionOf(here));
         }
         if (here != null && answer.get("program").isJsonObject()) {
+            // As for the shared type below: a second name's description is the named type's.
+            DataType keeps = types.describedHere(here);
+            if (keeps != null) {
+                answer.getAsJsonObject("program").addProperty("described_on", keeps.getName());
+            }
             JsonObject displays = Harvest.displays(program).get(here.getName());
             if (displays != null && displays.size() > 0) answer.getAsJsonObject("program").add("display", displays);
         }

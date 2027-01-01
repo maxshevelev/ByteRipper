@@ -64,6 +64,21 @@ final class SiblingHeldTypesTests: XCTestCase {
         XCTAssertEqual(facts["T_REC_Step"]?.c, "typedef UINT32 T_REC_Step(void);")
     }
 
+    /// TOOL_CONTRACTS §16 T8: a second name shows the description of the type
+    /// it names, which a write of the name would be refused for (ea8452c5).
+    func testASecondNamesDescriptionIsNotCarried() async {
+        let review: [String: Any] = ["types": [["name": "N", "c": "typedef struct _N { int A; } N;"],
+                                               ["name": "M", "c": "typedef N M;"]]]
+        let answers = [
+            "N": #"{"program": {"kind": "typedef", "description": "What.", "described_on": "_N"}}"#,
+            "M": #"{"program": {"kind": "typedef", "description": "What."}}"#]
+        let facts = await GhidraHost.typeFacts(review, source: { answers[$0].map { Data($0.utf8) } },
+                                               target: { _ in Data(#"{"program": null}"#.utf8) })
+        XCTAssertEqual(facts["N"]?.description, "What.")
+        XCTAssertNotNil(facts["M"])
+        XCTAssertNil(facts["M"]?.description)
+    }
+
     /// A target that cannot answer is not one without the type: its own,
     /// changed text would be written over.
     func testAFailedReadEndsTheTransfer() async throws {

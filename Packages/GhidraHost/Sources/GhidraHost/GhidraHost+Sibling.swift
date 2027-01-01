@@ -396,7 +396,8 @@ extension GhidraHost {
             if let program = read(await source(name))?["program"] as? [String: Any] {
                 var fact = SiblingTransfer.TypeFacts()
                 if program["values"] != nil { fact.enumSize = program["size"] as? Int }
-                if program["kind"] as? String != "function", let words = program["description"] as? String, !words.isEmpty {
+                // A second name of a type shows that type's words and takes none (§16 T8).
+                if program["described_on"] is String, let words = program["description"] as? String, !words.isEmpty {
                     fact.description = words
                 }
                 // A base type (`UINT32`) is on no list of the target's review once
