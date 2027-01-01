@@ -265,6 +265,24 @@ running build is left out with a line in the log, and the server starts.
 - Changing needs `console.manage`, seeing `console.read`. Every change goes to the activity: who, which
   value, from what to what.
 
+### The load on the Status page
+
+(The person, 2027-01-01.) The Status page shows how the pool of Ghidra processes stands and what the
+processors and the memory do, now and over time.
+
+- **Now**: each process with its module, what it does (at work, idle and for how long, starting, an
+  analysis), its memory and its share of the processors, by
+  the same measure as the graph (one that starts and an analysis show none); how many places there are and how much waits.
+- **Graphs**, one beside the other and each on a scale of its own that does not move with the values:
+  the processors from 0 to 100 % of what the server may use, the memory from 0 to all it may take, as what
+  is not free of it, which is the figure the reserve goes by, the processes from 0 to the places there are, higher only when more ran or waited.
+- **Over** the last hour, a point each 10 s, or the last day, a point each 2 minutes: of the
+  processors the average of the two minutes, of the rest the most, so that a short shortage is seen.
+- The server looks every 10 s by itself, whether the page is open or not. It keeps the day in memory;
+  a restart begins it anew. To look starts no process and keeps none running.
+- Seeing needs `console.read`. Who works on a module is not said here. macOS does not tell the figures
+  of the machine: there the processes alone are shown.
+
 ## 8. Not in scope
 
 - Several people with separate rights. One token is one person.

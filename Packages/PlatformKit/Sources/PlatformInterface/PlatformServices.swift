@@ -15,6 +15,30 @@ public struct SystemMemory: Equatable, Sendable {
     }
 }
 
+/// Processor time in seconds: what the server and all it started have used so
+/// far, and how many processors they may use, a part of one included.
+public struct SystemProcessor: Equatable, Sendable {
+    public let used: TimeInterval
+    public let processors: Double
+
+    public init(used: TimeInterval, processors: Double) {
+        self.used = used
+        self.processors = processors
+    }
+}
+
+/// What one process has used so far of the processors, in seconds, and the
+/// memory it has resident.
+public struct ProcessUsage: Equatable, Sendable {
+    public let processor: TimeInterval
+    public let resident: UInt64
+
+    public init(processor: TimeInterval, resident: UInt64) {
+        self.processor = processor
+        self.resident = resident
+    }
+}
+
 /// What shared code asks of the system (`Platform`). A platform answers all of
 /// it or does not build: there is no default to fall back on silently.
 ///
@@ -63,6 +87,11 @@ public protocol PlatformServices {
     /// The memory this process and those it starts may take, a container's
     /// limit included; nil where the system does not tell it.
     static func memory() -> SystemMemory?
+    /// The processor time of the same, a container's limit included; nil where
+    /// the system does not tell it.
+    static func processor() -> SystemProcessor?
+    /// What one process uses; nil when it is gone or the system does not tell.
+    static func usage(of pid: pid_t) -> ProcessUsage?
 
     // MARK: Sockets
 

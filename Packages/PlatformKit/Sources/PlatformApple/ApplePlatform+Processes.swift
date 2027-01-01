@@ -113,6 +113,11 @@ extension ApplePlatform {
     /// process may take.
     public static func memory() -> SystemMemory? { nil }
 
+    /// Nor one of what this process and those it started have used together.
+    public static func processor() -> SystemProcessor? { nil }
+
+    public static func usage(of pid: pid_t) -> ProcessUsage? { nil }
+
     // MARK: Unix sockets
 
     public static var streamSocketType: Int32 { SOCK_STREAM }

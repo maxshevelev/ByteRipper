@@ -36,6 +36,21 @@ final class ProcTests: XCTestCase {
         XCTAssertNil(LinuxPlatform.memory(machine: "", limit: "1000", used: "1", stat: ""))
     }
 
+    func testTheProcessorTimeIsTheContainersWithItsLimit() {
+        let stat = "usage_usec 12500000\nuser_usec 9000000\nsystem_usec 3500000\n"
+        XCTAssertEqual(LinuxPlatform.processor(stat: stat, limit: "max 100000\n", processors: 8), SystemProcessor(used: 12.5, processors: 8))
+        XCTAssertEqual(LinuxPlatform.processor(stat: stat, limit: "250000 100000\n", processors: 8)?.processors, 2.5)
+        XCTAssertEqual(LinuxPlatform.processor(stat: stat, limit: nil, processors: 8)?.processors, 8)
+        XCTAssertNil(LinuxPlatform.processor(stat: nil, limit: nil, processors: 8))
+    }
+
+    func testAProcesssUseIsReadPastANameWithBracketsInIt() {
+        let stat = "93 (a (b) c) S 42 93 93 0 -1 4194304 10 0 0 0 250 50 0 0 20 0 1 0 100 1000 200"
+        XCTAssertEqual(LinuxPlatform.usage(stat: stat, memory: "1000 200 30 1 0 90 0", ticks: 100, page: 4096),
+                       ProcessUsage(processor: 3, resident: 200 * 4096))
+        XCTAssertNil(LinuxPlatform.usage(stat: "93", memory: "1000 200", ticks: 100, page: 4096))
+    }
+
     func testAJDKsVersionIsItsFirstNumber() {
         XCTAssertEqual(LinuxPlatform.javaVersion("IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"25.0.1\"\n"), 25)
         XCTAssertNil(LinuxPlatform.javaVersion("IMPLEMENTOR=\"x\"\n"))

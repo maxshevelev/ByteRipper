@@ -385,7 +385,7 @@ work and says to repeat the call, not to report it. A start already begun is fin
 repeat finds the owner running; a repeat that finds none stands at the end of the line. Work that
 outlives its call (§8.6) and work nobody waits for keep their place in the line with no limit of
 time, and no refusal comes of the wait. At most 64 calls stand in the line; one more is `busy` at
-once. The 40 s count the waiting alone, added up over the call, and not the work between.
+once. The work of the sentence before is not counted among them and is never refused. The 40 s count the waiting alone, added up over the call, and not the work between.
 
 **A call that needs a second program**, as a transfer does its source's, does not wait in the line for
 it, since it holds a place itself and two such calls would wait for each other. When no idle owner can give up its place, it gets one above

@@ -129,6 +129,39 @@ extension LinuxPlatform {
         return memory(machine: machine, limit: text(group + "max"), used: text(group + "current"), stat: text(group + "stat"))
     }
 
+    public static func processor() -> SystemProcessor? {
+        func text(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+        let group = "/sys/fs/cgroup/cpu."
+        return processor(stat: text(group + "stat"), limit: text(group + "max"),
+                         processors: ProcessInfo.processInfo.activeProcessorCount)
+    }
+
+    /// `stat` and `limit` are the group's files: microseconds used, and how many
+    /// of each period's may be, or `max`.
+    static func processor(stat: String?, limit: String?, processors: Int) -> SystemProcessor? {
+        guard let line = stat?.split(separator: "\n").first(where: { $0.hasPrefix("usage_usec ") }),
+              let used = line.split(separator: " ").last.flatMap({ Double($0) }) else { return nil }
+        let parts = (limit ?? "").split(whereSeparator: \.isWhitespace).map { Double($0) }
+        var most = Double(processors)
+        if parts.count == 2, let quota = parts[0], let period = parts[1], period > 0 { most = min(most, quota / period) }
+        return SystemProcessor(used: used / 1_000_000, processors: most)
+    }
+
+    public static func usage(of pid: pid_t) -> ProcessUsage? {
+        guard let stat = procText("\(pid)/stat"), let memory = procText("\(pid)/statm") else { return nil }
+        return usage(stat: stat, memory: memory, ticks: Double(sysconf(Int32(_SC_CLK_TCK))), page: UInt64(sysconf(Int32(_SC_PAGESIZE))))
+    }
+
+    /// The name in `stat` may hold anything, brackets too: the fields are
+    /// counted from the last one. User and system time are the 14th and 15th.
+    static func usage(stat: String, memory: String, ticks: Double, page: UInt64) -> ProcessUsage? {
+        guard let end = stat.lastIndex(of: ")") else { return nil }
+        let fields = stat[stat.index(after: end)...].split(separator: " "), pages = memory.split(separator: " ")
+        guard fields.count > 12, let user = Double(fields[11]), let system = Double(fields[12]), ticks > 0,
+              pages.count > 1, let resident = UInt64(pages[1]) else { return nil }
+        return ProcessUsage(processor: (user + system) / ticks, resident: resident * page)
+    }
+
     /// `machine` is `/proc/meminfo`; the others are the group's files. A group
     /// without a limit says `max`, or has no such file.
     static func memory(machine: String, limit: String?, used: String?, stat: String?) -> SystemMemory? {

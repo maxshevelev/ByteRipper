@@ -3282,7 +3282,7 @@
     const error = h("div", {});
     dialog({
       icon: "pencil", title: "Resources of the server",
-      text: "Kept over a restart. A process that runs keeps its memory and idle time until it ends, and nothing open or running is stopped. Reading a published module needs a Ghidra process too: allow more than there are modules in work. An empty field is the standard value.",
+      text: "Kept over a restart. A process that runs keeps its memory and idle time until it ends, and nothing open or running is stopped. A module in work needs a Ghidra process only while something is done with it. An empty field is the standard value.",
       body: h("div", { class: "form" }, fields.map((f) => f.field.root), warning, error),
       actions: [{ label: "Cancel", kind: "ghost", value: null }, { label: "Save", kind: "primary", run: async () => {
         const changed = {};
@@ -3312,9 +3312,169 @@
     });
   }
 
+  // One measure over time. `series` are drawn from the back: `{label, color,
+  // value(point), fill, stack, quiet}`; a `stack` stands on the one before it, a
+  // `quiet` one is not drawn while it is 0. `steps` is for what is counted. The
+  // scale is given by the page and does not follow the values.
+  function plot(title, series, { show, unit = "", steps = false }) {
+    const ns = "http://www.w3.org/2000/svg";
+    const now = h("span", {});
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 1000 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const top = h("span", {}), middle = h("span", {});
+    const cursor = h("div", { class: "cursor" }), tip = h("div", { class: "plot-tip" });
+    const area = h("div", { class: "plot-area", role: "img" }, svg,
+      h("div", { class: "rule" }, top), h("div", { class: "rule half" }, middle), h("div", { class: "rule base" }));
+    const from = h("span", {});
+    // Set as properties: the page's policy refuses a style attribute.
+    const swatch = (color) => { const el = h("i", {}); el.style.background = color; return el; };
+    const key = (s) => h("span", { class: "plot-key" }, swatch(s.color), s.label);
+    const root = h("div", {}, h("div", { class: "plot-head" }, h("b", { text: title }), now), area,
+      h("div", { class: "plot-foot" }, from, h("span", { text: "now" })),
+      series.length > 1 ? h("div", { class: "plot-keys" }, series.map(key)) : null);
+    let drawn = null;
+
+    const leave = () => { cursor.remove(); tip.remove(); };
+    area.addEventListener("pointerleave", leave);
+    area.addEventListener("pointermove", (event) => {
+      if (!drawn) return;
+      const box = area.getBoundingClientRect();
+      const at = drawn.start + (event.clientX - box.left) / box.width * drawn.span;
+      const point = drawn.points.reduce((best, p) => Math.abs(p.time - at) < Math.abs(best.time - at) ? p : best);
+      const x = (point.time - drawn.start) / drawn.span * box.width;
+      cursor.style.left = `${x}px`;
+      fill(tip, h("div", { class: "at", text: new Date(point.time * 1000).toLocaleTimeString(undefined, { timeStyle: "short" }) }),
+        series.map((s) => h("div", {}, series.length > 1 ? [key(s), " "] : null, s.value(point) === null ? "not measured" : show(s.value(point)) + unit)));
+      area.append(cursor, tip);
+      tip.style.left = `${Math.max(0, Math.min(box.width - tip.offsetWidth, x + (x > box.width / 2 ? -tip.offsetWidth - 10 : 10)))}px`;
+    });
+
+    return { root, draw({ points, span, step, most, text, small, none }) {
+      fill(now, text, small ? h("small", { text: ` ${small}` }) : null);
+      area.setAttribute("aria-label", `${title}: ${text} ${small || ""}`);
+      fill(top, show(most) + unit);
+      fill(middle, !steps || most % 2 === 0 ? show(most / 2) + unit : "");
+      fill(from, span > 3600 ? "24 hours ago" : "1 hour ago");
+      [...svg.children].forEach((child) => child.remove());
+      area.querySelector(".none")?.remove();
+      const known = points.filter((p) => series.some((s) => s.value(p) !== null));
+      if (known.length < 2) {
+        drawn = null;
+        leave();
+        area.append(h("div", { class: "none", text: none || "The first points come within a few minutes." }));
+        return;
+      }
+      const start = points[points.length - 1].time - span;
+      drawn = { points: known, start, span };
+      const x = (p) => ((p.time - start) / span * 1000).toFixed(1), y = (v) => (100 - Math.min(1, v / most) * 100).toFixed(2);
+      const below = new Map();
+      for (const s of series) {
+        // Where the server did not look — it was stopped — the line breaks.
+        const runs = [];
+        let before = null;
+        for (const p of known) {
+          if (s.value(p) === null || (s.quiet && !s.value(p))) { before = null; continue; }
+          if (!before || p.time - before.time > step * 2.5) runs.push([]);
+          const base = s.stack ? below.get(p) || 0 : 0;
+          const run = runs[runs.length - 1], top = y(base + s.value(p));
+          // A count holds from the look before it to this one.
+          if (steps) run.push({ x: x({ time: p.time - step }), top, base: y(base) });
+          run.push({ x: x(p), top, base: y(base) });
+          below.set(p, base + s.value(p));
+          before = p;
+        }
+        const draw = (d, style) => {
+          const path = document.createElementNS(ns, "path");
+          path.setAttribute("d", d);
+          Object.assign(path.style, style);
+          svg.append(path);
+        };
+        for (const run of runs) {
+          const line = `M${run.map((p) => `${p.x} ${p.top}`).join(" L")}`;
+          if (s.fill) draw(`${line} L${[...run].reverse().map((p) => `${p.x} ${p.base}`).join(" L")} Z`, { fill: s.color, opacity: s.fill });
+          draw(line, { fill: "none", stroke: s.color, strokeWidth: s.quiet ? "3" : "1.5", strokeLinejoin: "round", strokeLinecap: "round" });
+        }
+      }
+    } };
+  }
+
+  const DOING = { working: ["at work", "accent"], idle: ["idle", "plain"], starting: ["starting", "info"], analysing: ["analysis", "accent"] };
+
+  // The Ghidra processes and what the server takes of the machine.
+  function loadCard() {
+    let day = false, asked = 0;
+    const processor = plot("Processors", [{ color: "var(--plot)", fill: 0.14, value: (p) => p.processor }],
+      { show: (v) => `${Math.round(v * 100)}`, unit: " %" });
+    const memory = plot("Memory not free", [{ color: "var(--plot)", fill: 0.14, value: (p) => p.memory }], { show: bytes });
+    const pool = plot("Ghidra processes", [
+      { label: "at work", color: "var(--plot)", fill: 0.3, stack: true, value: (p) => p.working },
+      { label: "idle", color: "var(--muted)", fill: 0.18, stack: true, value: (p) => p.idle },
+      { label: "waiting for a place", color: "var(--plot-wait)", quiet: true, value: (p) => p.waiting },
+    ], { show: String, steps: true });
+    const spans = h("div", { class: "seg" }, [[false, "Hour"], [true, "Day"]].map(([value, label]) =>
+      h("button", { type: "button", class: value === day ? "on" : "", "aria-pressed": String(value === day), onclick: (event) => {
+        day = value;
+        [...spans.children].forEach((b) => { b.classList.toggle("on", b === event.currentTarget); b.setAttribute("aria-pressed", String(b === event.currentTarget)); });
+        ask(true);
+      } }, label)));
+    const rows = h("tbody", {});
+    const table = h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {},
+      h("th", { text: "Ghidra process" }), h("th", { text: "Now" }), h("th", { class: "num", text: "Processor" }),
+      h("th", { class: "num", text: "Memory" }))), rows));
+    const plots = h("div", { class: "plots" }, processor.root, memory.root, pool.root);
+    const root = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, icon("gauge", 17), "Load"), spans), plots, table);
+
+    function update(data) {
+      const named = (values) => Object.fromEntries(data.points_are.map((name, index) => [name, values[index]]));
+      const points = data.points.map(named);
+      // The figures are of the last look, whatever a point of the graph is.
+      const last = data.now ? named(data.now) : {};
+      const common = { points, span: data.span, step: data.step };
+      const untold = "This system does not tell it.";
+      const share = last.processor === undefined ? null : last.processor;
+      processor.draw({ ...common, most: 1, text: share === null ? "—" : `${Math.round(share * 100)} %`,
+        small: data.processors ? `of ${plural(Math.round(data.processors * 10) / 10, "processor", "processors")}` : "", none: data.processors ? "" : untold });
+      memory.draw({ ...common, most: data.memory_total || 1, text: data.memory_total ? bytes(last.memory) : "—",
+        small: data.memory_total ? `of ${bytes(data.memory_total)}` : "", none: data.memory_total ? "" : untold });
+      pool.root.hidden = table.hidden = !data.pool;
+      if (!data.pool) return;
+      const { most, waiting, processes } = data.pool;
+      const working = processes.filter((p) => p.doing !== "idle").length;
+      pool.draw({ ...common, most: Math.max(most, ...points.map((p) => Math.max(p.working + p.idle, p.waiting))),
+        text: `${working} at work`, small: `of ${plural(most, "place", "places")}${waiting ? `, ${waiting} waiting` : ""}` });
+      fill(rows, processes.length ? processes.map((p) => {
+        const [text, tone] = DOING[p.doing] || [p.doing, "plain"];
+        return h("tr", {}, h("td", { text: p.name }),
+          h("td", {}, h("span", { class: `pill ${tone}`, text: p.doing === "idle" && p.idle_for ? `idle ${duration(p.idle_for)}` : text })),
+          h("td", { class: "num", text: p.processors === undefined ? "—" : `${Math.round(p.processors * 100)} %`, title: "Of all the processors the server may use" }),
+          h("td", { class: "num", text: p.memory === undefined ? "—" : bytes(p.memory) }));
+      }) : h("tr", {}, h("td", { colspan: "4", class: "muted", text: "None runs. One starts when a module is asked for." })));
+    }
+
+    // With the page's own polling, but no oftener than the server looks.
+    async function ask(again) {
+      if (!again && Date.now() - asked < 10000) return;
+      asked = Date.now();
+      const span = day;
+      let data;
+      try {
+        data = await call("GET", `/admin/api/load?span=${day ? "day" : "hour"}`);
+      } catch (error) {
+        // Else the page's own poll says that the server does not answer.
+        if (error.status === 404) root.hidden = true;
+        return;
+      }
+      if (span === day) update(data);
+    }
+    return { root, ask };
+  }
+
   function mountStatus() {
+    const load = loadCard();
     const uptime = tile("clock", "Uptime");
-    const memory = tile("server", "Memory");
+    const memory = tile("server", "Server memory");
     const documents = tile("chip", "Documents");
     const sessions = tile("users", "Console sessions");
     const server = h("dl", { class: "kv" });
@@ -3327,6 +3487,7 @@
     const change = h("div", {});
     const root = h("div", { class: "stack" },
       h("div", { class: "grid tiles" }, uptime.root, memory.root, documents.root, sessions.root),
+      load.root,
       h("div", { class: "grid two" },
         section("Server", "server", server),
         section("Network", "globe", network),
@@ -3338,6 +3499,7 @@
     const mono = (text) => h("span", { class: "mono", text });
 
     function update(data) {
+      load.ask();
       uptime.set(duration(data.uptime), null, `since ${when(data.started)}`);
       memory.set(data.memory !== undefined ? bytes(data.memory) : "—", null, "resident: snapshots, trees and what they decompressed");
       documents.set(String(data.documents.open), data.documents.missing ? `+ ${data.documents.missing} missing` : null,
@@ -3377,8 +3539,6 @@
       if (!resources) return;
       const { values, memory: free } = resources;
       kv(limits, [
-        ...(resources.processes === undefined ? [] : [["Ghidra processes now", `${resources.processes} of ${values.processes.value}`]]),
-        ...(free ? [["Memory left for the server", `${bytes(free.available)} of ${bytes(free.total)}`]] : []),
         ...RESOURCES.filter((r) => !r.ghidra || resources.processes !== undefined).map(({ key, label, show }) => [label,
           show(values[key].value) + (values[key].value === values[key].standard ? "" : `, standard ${show(values[key].standard)}`)]),
       ]);

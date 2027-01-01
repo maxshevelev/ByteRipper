@@ -42,6 +42,7 @@ public final class Server {
     /// console's Activity page: kept with the store, nil without the CAS role.
     public private(set) var events: ActivityLog?
     private var backups: Task<Void, Never>?
+    private var looks: Task<Void, Never>?
     /// What accounts used at the public entrance, and what they may.
     private var entrance: EntranceBook?
     private var counts: Task<Void, Never>?
@@ -242,6 +243,14 @@ public final class Server {
             .appendingPathComponent("public-entrance", isDirectory: true))
         self.addresses = addresses
 
+        // The load of the machine and of the Ghidra processes, for the Status page.
+        let load = ConsoleLoad { [ghidra] in
+            guard let pool = await ghidra?.pool() else { return nil }
+            return .init(most: pool.most, processes: pool.processes.map {
+                .init(name: $0.name, doing: $0.doing.rawValue, pid: $0.pid, used: $0.used)
+            }, waiting: pool.waiting)
+        }
+        looks = Task.detached(priority: .utility) { await load.run() }
         // The console, on every address behind the admin token, and only
         // under this server's own names (decision 19).
         let console: Console
@@ -269,7 +278,7 @@ public final class Server {
                                       events?.append(.init(kind: ActivityLog.Kind.resources, name: "the server", by: by, reason: what))
                                       log("resources: \(by) changed \(what)")
                                   },
-                                  summary: cas.map { Self.consoleSummary($0.store) }, log: log,
+                                  load: load, summary: cas.map { Self.consoleSummary($0.store) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()
@@ -571,6 +580,8 @@ public final class Server {
 
     public func stop() {
         backups?.cancel()
+        looks?.cancel()
+        looks = nil
         backups = nil
         counts?.cancel()
         counts = nil

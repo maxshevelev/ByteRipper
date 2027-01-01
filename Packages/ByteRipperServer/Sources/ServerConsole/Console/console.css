@@ -35,6 +35,9 @@
   --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.7);
   --radius: 14px;
   --radius-sm: 9px;
+  /* Graphs: what is measured, what waits. What is merely there is --muted. */
+  --plot: #e08a10;
+  --plot-wait: #4a8fe8;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --gradient: linear-gradient(135deg, #ffb547 0%, #fc9c14 55%, #f07e0c 100%);
@@ -66,6 +69,8 @@
     --danger-soft: rgba(220, 38, 38, 0.09);
     --info: #2563eb;
     --info-soft: rgba(37, 99, 235, 0.09);
+    --plot: #b96a00;
+    --plot-wait: #2563eb;
     --violet: #6d28d9;
     --violet-soft: rgba(109, 40, 217, 0.09);
     --shadow: 0 10px 30px -14px rgba(30, 35, 60, 0.22), 0 1px 3px rgba(30, 35, 60, 0.08);
@@ -316,6 +321,34 @@ button, input, select { font: inherit; color: inherit; }
 .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--gradient); transition: width 0.4s ease; }
 .meter.warn > span { background: linear-gradient(90deg, #f97316, #ef4444); }
 .meter.full > span { background: linear-gradient(90deg, var(--danger), #f43f5e); }
+
+/* ---------- Graphs over time ---------- */
+
+.plots { display: grid; gap: 26px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); padding: 18px 20px; }
+.plot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.plot-head b { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.plot-head span { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.plot-head small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.plot-area { position: relative; height: 128px; margin: 12px 0 0 46px; }
+.plot-area svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.plot-area svg path { vector-effect: non-scaling-stroke; }
+.plot-area .rule { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--border); pointer-events: none; }
+.plot-area .rule span { position: absolute; right: 100%; margin-right: 8px; top: -8px; white-space: nowrap; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plot-area .rule.half { top: 50%; }
+.plot-area .rule.base { top: 100%; background: var(--border-strong); }
+.plot-area .cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); pointer-events: none; }
+.plot-area .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12.5px; text-align: center; }
+.plot-tip {
+  position: absolute; top: 4px; z-index: 2; padding: 7px 10px; pointer-events: none; white-space: nowrap;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--panel-solid);
+  box-shadow: var(--shadow); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.plot-tip .at { color: var(--muted); }
+.plot-foot { display: flex; justify-content: space-between; gap: 10px; margin: 6px 0 0 46px; font-size: 11px; color: var(--muted); }
+.plot-key { display: inline-flex; align-items: center; gap: 6px; }
+.plot-key i { width: 12px; height: 3px; border-radius: 2px; }
+.plot-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0 46px; font-size: 12px; color: var(--text-2); }
+.plots + .table-wrap { border-top: 1px solid var(--border); }
 
 /* ---------- Tables ---------- */
 

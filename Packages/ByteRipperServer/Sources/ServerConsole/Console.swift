@@ -40,6 +40,8 @@ public struct Console: Sendable {
     public let entrance: ConsoleEntrance?
     /// What the server may use: nil in a test's console.
     public let resources: ConsoleResources?
+    /// The load of the machine and of the Ghidra processes: nil in a test's console.
+    public let load: ConsoleLoad?
     /// The summary of a module's description, made on the server with
     /// ModuleSummary so the console computes nothing. Nil without a store.
     public let summary: (@Sendable (_ module: String) async throws -> Data)?
@@ -51,6 +53,7 @@ public struct Console: Sendable {
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
                 tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil, catalog: ConsoleCatalog? = nil,
                 entrance: ConsoleEntrance? = nil, resources: ConsoleResources? = nil,
+                load: ConsoleLoad? = nil,
                 summary: (@Sendable (_ module: String) async throws -> Data)? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
@@ -69,6 +72,7 @@ public struct Console: Sendable {
         self.catalog = catalog
         self.entrance = entrance
         self.resources = resources
+        self.load = load
         self.summary = summary
         self.log = log
         assets = try ConsoleAssets.load()
@@ -367,6 +371,10 @@ public struct Console: Sendable {
             guard let resources else { throw HTTPError(.notFound, "this server's resources are not set here") }
             let what = try await resources.change(request.body, by: request.principal?.name ?? "an administrator")
             return Self.json(["changed": .string(what)])
+        }
+        add("GET", "/admin/api/load", .permission(.consoleRead)) { request in
+            guard let load else { throw HTTPError(.notFound, "this server does not measure its load") }
+            return Self.json(await load.json(day: request.query["span"] == "day"))
         }
         add("GET", "/admin/api/status", .permission(.consoleRead)) { request in
             let now = await status()

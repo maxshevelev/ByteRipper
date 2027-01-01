@@ -43,6 +43,52 @@ extension GhidraHost {
         return Set(seen.running.filter(\.value.lives).keys).union(seen.starting).count
     }
 
+    /// The pool of Ghidra processes as it is now.
+    public struct Pool: Equatable, Sendable {
+        public enum Doing: String, Sendable { case working, idle, starting, analysing }
+
+        public struct Process: Equatable, Sendable {
+            public var module: SHA256Digest
+            public var name: String
+            public var doing: Doing
+            /// Nil for one that only starts, and for an analysis.
+            public var pid: pid_t?
+            /// When it was last used; nil for one not yet in use.
+            public var used: Date?
+        }
+
+        public var most: Int
+        public var processes: [Process]
+        /// What waits for a place.
+        public var waiting: Int
+    }
+
+    /// Looked at, nobody asked: it changes nothing and keeps no owner running.
+    public func pool() -> Pool {
+        func name(_ module: SHA256Digest) -> String {
+            creating[module]?.name ?? (try? project(module).state().module.name) ?? String(module.hex.prefix(8))
+        }
+        var processes: [Pool.Process] = []
+        for (module, used) in ownerUsed {
+            guard let record = livingOwner(project(module)) else { continue }
+            processes.append(.init(module: module, name: name(module), doing: atWork(module) ? .working : .idle,
+                                   pid: record.pid, used: used))
+        }
+        for module in roomTaken where !processes.contains(where: { $0.module == module }) {
+            processes.append(.init(module: module, name: name(module), doing: creating[module] == nil ? .starting : .analysing,
+                                   pid: nil, used: nil))
+        }
+        processes.sort { ($0.name, $0.module.hex) < ($1.name, $1.module.hex) }
+        return Pool(most: resources.maxOwners, processes: processes, waiting: analysisWaitsFor == nil ? 0 : 1)
+    }
+
+    /// Whether something is being done with the module's owner now (M10). A
+    /// lease alone is no work.
+    func atWork(_ module: SHA256Digest) -> Bool {
+        starting[module] != nil || publishingOwners[module] != nil || stopping.contains(module)
+            || inFlight[module, default: 0] > 0
+    }
+
     /// Why no owner has room.
     enum OwnerShortage: Equatable {
         /// All that may run do.
