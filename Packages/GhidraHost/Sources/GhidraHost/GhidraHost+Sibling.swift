@@ -73,15 +73,17 @@ extension GhidraHost {
             sizes[entry] = size
             return SiblingMatch.Function(entry: entry, size: size, starts: function.instructions.map { Int($0.address.value) })
         }
-        guard let sourceBytes = try await programModuleBytes(source) else {
+        // The target's owner first, in its turn: a call that waited for it with the
+        // source's held would keep the place another such call waits for (M10).
+        beginCall(target)
+        defer { endCall(target) }
+        let record = try await owner(of: target)
+        guard let sourceBytes = try await programModuleBytes(source, second: true) else {
             throw GhidraHostError(.project, "\(sourceState.module.name)'s program does not read back as the module", status: 409)
         }
         guard let targetBytes = try await programModuleBytes(target) else {
             throw GhidraHostError(.project, "\(targetState.module.name)'s program does not read back as the module", status: 409)
         }
-        beginCall(target)
-        defer { endCall(target) }
-        let record = try await owner(of: target)
         let listed = try await Self.call(record.port, "GET", "/v1/functions?limit=5000").data
         let rows = ((try JSONSerialization.jsonObject(with: listed)) as? [String: Any])?["functions"] as? [[String: Any]] ?? []
         let entries = Set(rows.compactMap { ($0["entry"] as? String).flatMap { SiblingTransfer.address($0) } })
@@ -153,13 +155,29 @@ extension GhidraHost {
         }
         try tellClosed(target, holder: holder)
         if !dryRun { try requireLease(target, holder: holder) }
+        if object["pairs"] != nil && object["pairs_file"] != nil {
+            throw GhidraHostError(.refused, "give `pairs` or `pairs_file`, not both", status: 400)
+        }
+        try await untilMade(target, source)
+        for module in [target, source] where !self.project(module).exists {
+            throw GhidraHostError(.project, "\(module.hex) has no project", status: 404)
+        }
+        // The target's owner first, in its turn; then the source's, which keeps its
+        // place while its program is read, and no longer (M10).
+        beginCall(target)
+        defer { endCall(target) }
+        _ = try await owner(of: target)
+        beginCall(source)
+        var reads = true
+        func sourceRead() {
+            if reads { endCall(source) }
+            reads = false
+        }
+        defer { sourceRead() }
         // Between two firmwares a pair list places everything, in place of
         // the shift read from the bytes.
         var pairList: (pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String, targetUnpublished: Bool)?
         let pairing: SiblingPairing
-        if object["pairs"] != nil && object["pairs_file"] != nil {
-            throw GhidraHostError(.refused, "give `pairs` or `pairs_file`, not both", status: 400)
-        }
         if let given = try object["pairs"] ?? (object["pairs_file"].map { try pairsFile($0) }) {
             guard let list = given as? [String: Any] else {
                 throw GhidraHostError(.refused, "`pairs` is an object: functions, data, instructions", status: 400)
@@ -238,6 +256,7 @@ extension GhidraHost {
             }
         }
 
+        sourceRead()
         let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
         let carriedFrom = carried(revision.rev)
         var plan = SiblingTransfer.plan(.init(
@@ -367,7 +386,7 @@ extension GhidraHost {
         guard !(review["types"] as? [Any] ?? []).isEmpty else { return [:] }
         beginCall(source)
         defer { endCall(source) }
-        let sourcePort = try await owner(of: source).port
+        let sourcePort = try await owner(of: source, second: true).port
         @Sendable func definition(_ port: Int, _ name: String) async -> Data? {
             var allowed = CharacterSet.urlQueryAllowed
             allowed.remove(charactersIn: "&=+")
@@ -457,7 +476,7 @@ extension GhidraHost {
         guard !(review["held"] as? [String] ?? []).isEmpty else { return ([:], [:]) }
         beginCall(source)
         defer { endCall(source) }
-        let sourcePort = try await owner(of: source).port
+        let sourcePort = try await owner(of: source, second: true).port
         @Sendable func definition(_ port: Int, _ name: String) async throws -> Data {
             var allowed = CharacterSet.urlQueryAllowed
             allowed.remove(charactersIn: "&=+")

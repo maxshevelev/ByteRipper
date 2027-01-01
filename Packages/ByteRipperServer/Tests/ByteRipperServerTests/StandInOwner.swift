@@ -21,6 +21,10 @@ final class StandInOwner: @unchecked Sendable {
     private var waited: String?
     private var came: [String] = []
     private var endsItself = false
+    private var failing = false
+    private var quick = false
+    private var leaving = false
+    private var cut = false
     private var endedItself: Bool?
 
     var busy: Bool {
@@ -42,6 +46,27 @@ final class StandInOwner: @unchecked Sendable {
         get { lock.withLock { endsItself } }
         set { lock.withLock { endsItself = newValue } }
     }
+    /// Told to stop, it cannot save and goes on, unless it is forced to end.
+    var saveFails: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    /// Told to stop, it ends as soon as it has answered.
+    var endsAtOnce: Bool {
+        get { lock.withLock { quick } }
+        set { lock.withLock { quick = newValue } }
+    }
+    /// It says that it ends of itself, as after its idle time, until it is started again.
+    var isEnding: Bool {
+        get { lock.withLock { leaving } }
+        set { lock.withLock { leaving = newValue } }
+    }
+    /// It answers nothing that is an owner's, as one whose port is closing.
+    var isCutOff: Bool {
+        get { lock.withLock { cut } }
+        set { lock.withLock { cut = newValue } }
+    }
+    var runs: Bool { process.isRunning }
     /// Whether it was still there when its second was over; nil before that.
     var savedInTime: Bool? { lock.withLock { endedItself } }
     /// The one call it leaves unanswered while this names it.
@@ -62,6 +87,11 @@ final class StandInOwner: @unchecked Sendable {
         var routes = HTTPRouter()
         routes.add("GET", "/v1/hello", access: .open) { [self] _ in
             try await turn(nil)
+            if isCutOff { throw HTTPError(.internalError, "gone") }
+            if isEnding {
+                return HTTPResponse(.unavailable, headers: ["content-type": "application/json"],
+                                    body: Data(#"{"error": "busy: ending", "code": "owner_ending"}"#.utf8))
+            }
             return try hello()
         }
         routes.add("GET", "/v1/unpublished", access: .open) { [self] _ in
@@ -76,6 +106,14 @@ final class StandInOwner: @unchecked Sendable {
             try await turn(request.parameters["call"] ?? "")
             var answer = try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
                                         "image_base": "0x0", "token": "t", "expires_in": 3600])
+            if request.parameters["call"] == "stop", saveFails, !String(decoding: request.body, as: UTF8.self).contains("true") {
+                return HTTPResponse(.unavailable, headers: ["content-type": "application/json"],
+                                    body: Data(#"{"error": "busy: no room on the disk", "code": "save_failed"}"#.utf8))
+            }
+            if request.parameters["call"] == "stop", endsAtOnce || saveFails {
+                process.terminate()
+                return try Self.json(["stopping": true])
+            }
             if request.parameters["call"] == "stop", savesBeforeItEnds {
                 Task { [self] in
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -101,13 +139,17 @@ final class StandInOwner: @unchecked Sendable {
 
     /// Killed, with nothing saved.
     func kill() async throws {
-        process.terminate()
-        while process.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
+        // This one: the host may start the next at once.
+        let killed = process!
+        killed.terminate()
+        while killed.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
     }
 
     /// A new process for the same project, as `WriteRecord` starts one: what the
     /// record holds is put down as lost, and the record emptied.
     func startAgain() throws -> OwnerRecord {
+        isEnding = false
+        isCutOff = false
         let record = folder.appendingPathComponent("write-record")
         if let data = try? Data(contentsOf: record),
            let held = try JSONSerialization.jsonObject(with: data) as? [String: Any], let lost = held["writes"] as? [Any], !lost.isEmpty {

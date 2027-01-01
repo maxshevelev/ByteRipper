@@ -20,13 +20,13 @@ extension GhidraHost {
 
     /// The module's bytes as its program holds them; nil when they do not
     /// read back as the module.
-    func programModuleBytes(_ module: SHA256Digest) async throws -> Data? {
+    func programModuleBytes(_ module: SHA256Digest, second: Bool = false) async throws -> Data? {
         let project = self.project(module)
         guard project.exists else { return nil }
         let state = try project.state()
         beginCall(module)
         defer { endCall(module) }
-        let record = try await owner(of: module)
+        let record = try await owner(of: module, second: second)
         // An 8051 program holds its banks as overlays, not the image in one
         // block: its bytes are the ones the store keeps from the create.
         if Self.ecFamily(state)?.architecture == .i8051 { return nil }

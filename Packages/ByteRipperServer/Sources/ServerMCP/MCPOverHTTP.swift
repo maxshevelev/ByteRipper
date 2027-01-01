@@ -147,7 +147,7 @@ public actor MCPOverHTTP {
             await GhidraHost.$publisher.withValue(.agent(of: principal.login, token: principal.name)) {
                 await GhidraHost.$callerAdministers.withValue(principal.rights.contains(.admin)) {
                     await GhidraHost.$callerGone.withValue(client.map { client in { client.isGone() } }) {
-                        await connection.receive(line)
+                        await GhidraHost.$patience.withValue(CallPatience()) { await connection.receive(line) }
                     }
                 }
             }

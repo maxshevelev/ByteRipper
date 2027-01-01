@@ -97,8 +97,12 @@
       "about": "The entry the project links the function to, and whether its review changed since.",
       "fields": { "id": "string", "version": "int", "edited": "bool", "codes?": "[string]" }
     },
+    "StopRequest": {
+      "about": "Ends the owner. With `force` also where the program cannot be saved: the work is given up.",
+      "fields": { "force": "bool" }
+    },
     "Stopping": {
-      "about": "The owner saves and ends after this answer.",
+      "about": "The program is saved, and the owner ends after this answer.",
       "fields": { "stopping": "bool" }
     }
   },
@@ -107,6 +111,6 @@
     "takeLease": { "method": "POST", "path": "/v1/lease", "body": "LeaseRequest", "answer": "Lease" },
     "releaseLease": { "method": "DELETE", "path": "/v1/lease", "answer": "Released" },
     "facts": { "method": "POST", "path": "/v1/facts", "body": "FactsRequest", "answer": "Facts" },
-    "stop": { "method": "POST", "path": "/v1/stop", "answer": "Stopping" }
+    "stop": { "method": "POST", "path": "/v1/stop", "body": "StopRequest", "answer": "Stopping" }
   }
 }

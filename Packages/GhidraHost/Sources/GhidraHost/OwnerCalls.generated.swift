@@ -5,7 +5,7 @@ import Foundation
 /// The calls of a module's owner and what they carry (`Design/TOOL_CONTRACTS.md` §5).
 enum OwnerCalls {
     /// What both sides must agree on: an owner that says another is replaced.
-    static let schema = "be73ac925c7d"
+    static let schema = "f9379d843556"
 
     static let hello = OwnerCall<OwnerNothing, Hello>(
         name: "hello", method: "GET", path: "/v1/hello")
@@ -15,7 +15,7 @@ enum OwnerCalls {
         name: "releaseLease", method: "DELETE", path: "/v1/lease")
     static let facts = OwnerCall<FactsRequest, Facts>(
         name: "facts", method: "POST", path: "/v1/facts")
-    static let stop = OwnerCall<OwnerNothing, Stopping>(
+    static let stop = OwnerCall<StopRequest, Stopping>(
         name: "stop", method: "POST", path: "/v1/stop")
 
     /// What every answer is about.
@@ -265,7 +265,16 @@ enum OwnerCalls {
         }
     }
 
-    /// The owner saves and ends after this answer.
+    /// Ends the owner. With `force` also where the program cannot be saved: the work is given up.
+    struct StopRequest: OwnerMessage, Equatable {
+        var force: Bool
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case force
+        }
+    }
+
+    /// The program is saved, and the owner ends after this answer.
     struct Stopping: OwnerMessage, Equatable {
         var stopping: Bool
 
@@ -441,6 +450,14 @@ extension OwnerCalls.FactMark {
         version = try fields.decode(Int.self, forKey: .version)
         edited = try fields.decode(Bool.self, forKey: .edited)
         codes = fields.contains(.codes) ? try fields.decode([String].self, forKey: .codes) : nil
+    }
+}
+
+extension OwnerCalls.StopRequest {
+    init(from decoder: Decoder) throws {
+        try OwnerStrict.onlyKnown(CodingKeys.self, in: decoder)
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        force = try fields.decode(Bool.self, forKey: .force)
     }
 }
 

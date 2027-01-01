@@ -82,7 +82,10 @@ extension GhidraHost {
         for module in modules {
             if republishStopAsked { break }
             // The server's, whoever asked for the job.
-            let row = await Self.$publisher.withValue(.republish) { await republishOne(module, by: by) }
+            let row = await Self.$publisher.withValue(.republish) {
+                // Nobody waits for it: it waits for its place as long as it takes (M10).
+                await Self.$waitsForOwner.withValue(true) { await republishOne(module, by: by) }
+            }
             rows.append(row)
             await progress(row)
             if row.outcome == "failed" { break }
@@ -123,7 +126,7 @@ extension GhidraHost {
         if unfinished[module] != nil { return done("skipped", ["a publish of it is unfinished"]) }
         // Before the settling, which may start the owner.
         let wasRunning = livingOwner(project) != nil
-        defer { if !wasRunning { Task { await self.stop(module) } } }
+        defer { if !wasRunning { Task { await self.stopUnlessAtWork(module) } } }
         try? await settleWrites(module)
         if mayHaveLost(module) { return done("skipped", ["writes of it were lost, and its holder has not been told"]) }
         if await unpublishedWrites(module) != 0 {

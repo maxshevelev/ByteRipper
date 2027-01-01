@@ -19,7 +19,7 @@ extension GhidraHost {
     /// When a call that began at `began` stops waiting for extracts; nil for a
     /// publish and its dry run, which wait under P16.
     nonisolated static func extractDeadline(since began: Date = Date()) -> Date? {
-        waitsForOwner ? nil : began.addingTimeInterval(extractPatience)
+        waitsForOwner ? nil : began.addingTimeInterval(max(0, extractPatience - (patience?.spent ?? 0)))
     }
 
     /// The extracts of the analysis and the review `manifest` names. One that
@@ -46,6 +46,9 @@ extension GhidraHost {
                                      until: Date?) async throws -> AnalysisExtract {
         // One that is there is read whatever the time.
         if let kept = extracts.kept(object) { return kept }
+        let spent = Self.patience
+        spent?.begin()
+        defer { spent?.end() }
         let writer = self.writer, extracts = self.extracts
         let read: @Sendable () async throws -> Data = { try await writer.readObject(object) }
         do {
@@ -189,6 +192,9 @@ extension GhidraHost {
         var rows: [Row] = []
         var functions = 0, room = limit, truncated = false
         if !naming.isEmpty {
+            let spent = Self.patience
+            spent?.begin()
+            defer { spent?.end() }
             try await typeUsesTurn.enter(patience: min(patience, max(asked.timeIntervalSinceNow, 0)))
             defer {
                 Platform.giveBackFreedMemory()

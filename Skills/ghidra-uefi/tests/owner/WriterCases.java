@@ -62,6 +62,16 @@ final class WriterCases {
             {"invalid", "{'start': '0x1004', 'end': '0x1000'}"}, {"refused", "{'start': '0x1800', 'end': '0x1804'}"}}),
     };
 
+    /** The case's program has no file to be saved in, so its save fails: the process must not end (§2.2, W1). */
+    static void anEndWaitsForTheSave(Bench bench) throws Exception {
+        bench.owner("/v1/set/comment", "setComment", body("{'address': '0x1003', 'kind': 'eol', 'text': 'Not on the disk.'}"));
+        Bench.check(bench.program.isChanged(), "there is nothing to save");
+        Bench.same(bench.failure("save_failed", it -> it.call("saveBeforeEnd")).status, 503);
+        bench.set("lastRequest", 0L);
+        bench.call("endIdle", 1L);
+        Bench.same(bench.get("ending"), false);
+    }
+
     private static String record(String fields) {
         return "{'record': 'r', 'schema': {'key': ['id'], 'columns': [{'id': 'id', 'kind': 'text', 'required': true},"
             + " {'id': 'what', 'kind': 'text'}]}, " + fields + "}";
@@ -350,6 +360,7 @@ final class WriterCases {
         bench.owner("/v1/set/data", "setData", body("{'address': '0x1800', 'type': 'int', 'name': 'gHeld'}"));
         bench.program.clearUndo();
 
+        bench.test("an end waits for the save", WriterCases::anEndWaitsForTheSave);
         for (Call call : CALLS) {
             if (call.first() != null) bench.test(call.path() + " writes, then is unchanged: " + call.shows(), b -> {
                 long before = b.writes();

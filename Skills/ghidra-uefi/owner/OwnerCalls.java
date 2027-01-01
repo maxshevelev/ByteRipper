@@ -15,7 +15,7 @@ final class OwnerCalls {
     private OwnerCalls() {}
 
     /** What both sides must agree on; said in `hello`. */
-    static final String SCHEMA = "be73ac925c7d";
+    static final String SCHEMA = "f9379d843556";
 
     /** What every answer is about. */
     static final class Identity {
@@ -524,7 +524,31 @@ final class OwnerCalls {
         }
     }
 
-    /** The owner saves and ends after this answer. */
+    /** Ends the owner. With `force` also where the program cannot be saved: the work is given up. */
+    static final class StopRequest {
+        Boolean force;
+
+        private static final Set<String> KNOWN = Set.of("force");
+
+        static StopRequest read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            StopRequest read = new StopRequest();
+            read.force = take(from, place, "force", true, OwnerCalls::bool);
+            return read;
+        }
+
+        static StopRequest read(JsonElement value) {
+            return read(value, "StopRequest");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "StopRequest", "force", true, force, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The program is saved, and the owner ends after this answer. */
     static final class Stopping {
         Boolean stopping;
 

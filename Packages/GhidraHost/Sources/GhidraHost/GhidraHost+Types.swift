@@ -444,6 +444,9 @@ extension GhidraHost {
         }
         guard let index = try? store.typeArchive(bits: bits), index.versions.count > 1,
               let record = try? await owner(of: module) else { return texts }
+        // Counted from here with no step between: each version is a call of its own.
+        beginCall(module)
+        defer { endCall(module) }
         let wanted = Set(names).union(names.map(twin))
         // A version from no module's publish — the first, or one the host made —
         // is read for the names it touched and those no earlier version gave a text yet.
@@ -522,12 +525,18 @@ extension GhidraHost {
         for project in GhidraProject.all(in: configuration.projectsRoot) where project.module != module {
             guard let state = try? project.state(), Self.typeGroup(state) == bits else { continue }
             let shown = label[project.module] ?? state.module.name
+            beginCall(project.module)
+            defer { endCall(project.module, used: false) }
             if let record = await runningOwner(project) {
-                for name in names {
+                for (index, name) in names.enumerated() {
                     let query = "/v1/type?name=" + (name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name)
+                    // One that gives no answer may hold it and the rest: it is asked no more.
                     guard let data = try? await Self.call(record.port, "GET", query, timeout: 30).data,
-                          let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                          let program = answer["program"] as? [String: Any] else { continue }
+                          let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                        for name in names[index...] { holders[name, default: []].insert(shown + " (could not be asked)") }
+                        break
+                    }
+                    guard let program = answer["program"] as? [String: Any] else { continue }
                     let own = program["c"] as? String ?? ""
                     if answer["held"] as? Bool == true || (archive[name] ?? []).contains(where: { squeezed($0) == squeezed(own) }) {
                         holders[name, default: []].insert(shown)

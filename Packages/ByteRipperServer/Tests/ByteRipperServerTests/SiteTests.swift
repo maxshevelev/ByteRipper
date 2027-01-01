@@ -263,10 +263,10 @@ final class SiteTests: XCTestCase {
     /// Every route of the table, as an administrator and as a user: the same
     /// answers, of their own account, and of nobody else's.
     func testAnAdministratorIsAPersonHere() async throws {
-        let boss = try account("boss", role: .admin), eve = try account("eve"), ada = try account("ada", .review)
+        let boss = try account("boss", role: .admin), eve = try account("eve"), ada = try account("olga", .review)
         let hers = try authorizer.tokens.add(name: "secretmac", rights: [.casRead], account: ada).token
         let reports = try XCTUnwrap(host.issues)
-        _ = try await reports.report(.init(tool: "ada's tool", expected: "e"), by: Self.holder(hers.name))
+        _ = try await reports.report(.init(tool: "olga's tool", expected: "e"), by: Self.holder(hers.name))
         book.count(ada.id, token: hers.id) { $0.requests += 7 }
         var answers: [String: [String]] = [:]
         for person in [boss, eve] {
@@ -276,7 +276,8 @@ final class SiteTests: XCTestCase {
             for route in Site.calls where !route.pattern.contains("sign") {
                 let body = ["name": "New", "old": "wrong password", "new": "another password"]
                 let answer = await call(route.method, route.pattern.replacingOccurrences(of: ":id", with: hers.id), body, cookie: cookie)
-                for foreign in ["ada", hers.id, ada.id] { XCTAssertFalse(answer.text.contains(foreign), "\(person.login) \(route.pattern): \(answer.text)") }
+                // A login no id can hold: ids are in hex digits.
+                for foreign in ["olga", hers.id, ada.id] { XCTAssertFalse(answer.text.contains(foreign), "\(person.login) \(route.pattern): \(answer.text)") }
                 answers["\(route.method) \(route.pattern)", default: []].append(
                     "\(answer.code) \(answer.json.keys.sorted()) \((answer.json["rows"] as? [Any])?.count ?? -1) \((answer.json["tokens"] as? [Any])?.count ?? -1)")
             }

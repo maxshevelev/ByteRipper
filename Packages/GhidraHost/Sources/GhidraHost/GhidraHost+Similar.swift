@@ -62,7 +62,10 @@ extension GhidraHost {
                                       + "its review first", status: 409)
             }
             let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(digest))
-            guard let bytes = try await programModuleBytes(module) else {
+            // The caller's count keeps the target at work (`read`), so its owner
+            // comes first, in its turn, and the source's has the second place (M10).
+            if isSource { _ = try await owner(of: target) }
+            guard let bytes = try await programModuleBytes(module, second: isSource) else {
                 throw GhidraHostError(.project, "\(state.module.name)'s program does not read back as the module", status: 409)
             }
             let functions = artifact.functions.filter { !$0.external }.compactMap { function -> SimilarMatch.Function? in

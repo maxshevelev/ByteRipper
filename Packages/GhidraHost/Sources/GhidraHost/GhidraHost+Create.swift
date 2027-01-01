@@ -79,7 +79,7 @@ extension GhidraHost {
         }
         let making = creating[digest] ?? begin(blob, digest: digest, name: name, source: source, phase: phase, uefi: uefi,
                                                progress: progress)
-        if let patience { try await wait(for: making, of: digest, patience: patience) }
+        if let patience { try await wait(for: making, of: digest, patience: max(0, patience - (Self.patience?.spent ?? 0))) }
         return try await making.task.value
     }
 
@@ -108,7 +108,10 @@ extension GhidraHost {
     /// one left no module.
     /// Several modules share the one limit.
     func untilMade(_ modules: SHA256Digest..., patience: TimeInterval? = nil) async throws {
-        let deadline = Date().addingTimeInterval(patience ?? makingPatience)
+        let spent = Self.patience ?? CallPatience()
+        spent.begin()
+        defer { spent.end() }
+        let deadline = Date().addingTimeInterval(patience ?? max(0, makingPatience - spent.spent))
         for module in modules {
             guard let making = creating[module] else { continue }
             try await wait(for: making, of: module, patience: max(0, deadline.timeIntervalSinceNow))
@@ -116,7 +119,9 @@ extension GhidraHost {
     }
 
     private func wait(for making: ModuleMaking, of module: SHA256Digest, patience: TimeInterval) async throws {
-        let deadline = Date().addingTimeInterval(patience)
+        let deadline = Date().addingTimeInterval(patience), spent = Self.patience
+        spent?.begin()
+        defer { spent?.end() }
         while creating[module]?.id == making.id {
             guard Date() < deadline else {
                 let seconds = Int(Date().timeIntervalSince(making.since))
@@ -134,10 +139,10 @@ extension GhidraHost {
     private static func waitingText(_ shortage: OwnerShortage) -> String {
         switch shortage {
         case .number(let most):
-            return ", waiting for a Ghidra process: all \(most) are held by modules in work"
+            return ", waiting for a Ghidra process: all \(most) are at work"
         case .memory:
             return ", waiting for memory: too little is free for another Ghidra process, and those that run are "
-                + "held by modules in work"
+                + "at work"
         }
     }
 
@@ -148,19 +153,12 @@ extension GhidraHost {
     /// processes run than owners may (M10).
     private func analyze(_ module: SHA256Digest, _ install: GhidraInstall, _ arguments: [String],
                          log: URL) async throws -> Int32 {
-        let turn = UUID()
+        let turn = UUID(), order = nextInOrder()
         analysisLine.append(turn)
         defer { analysisLine.removeAll { $0 == turn } }
         while analysisLine.first != turn { try await Task.sleep(nanoseconds: 100_000_000) }
-        // With every owner held it keeps its place in the line and asks again.
-        while true {
-            let seen = ownersSeen()
-            guard let refusal = await roomForOwner(module) else { break }
-            analysisWaitsFor = refusal.shortage
-            defer { analysisWaitsFor = nil }
-            try await untilOwnersChange(from: seen, after: refusal.shortage)
-        }
         defer { roomTaken.remove(module) }
+        try await placeForAnalysis(module, order: order)
         var environment = install.environment
         if let bytes = resources.analysisMemory { environment["GHIDRA_HEADLESS_MAXMEM"] = "\(bytes >> 20)m" }
         return try await Subprocess.finish(install.analyzeHeadless, arguments, log: log, timeout: 1800,

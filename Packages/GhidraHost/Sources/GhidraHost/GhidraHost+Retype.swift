@@ -53,7 +53,9 @@ extension GhidraHost {
         for module in chosen {
             // The server's, whoever asked for the run.
             let row = await Self.$publisher.withValue(.retype) {
-                await retypeOne(module, manifest: newest[module], guids: paths.guidsTSV, by: by)
+                await Self.$waitsForOwner.withValue(true) {
+                    await retypeOne(module, manifest: newest[module], guids: paths.guidsTSV, by: by)
+                }
             }
             rows.append(row)
             progress(row)
@@ -111,7 +113,7 @@ extension GhidraHost {
         }
         // Before the settling, which may start the owner.
         let wasRunning = await runningOwner(project(module)) != nil
-        defer { if !wasRunning { Task { await self.stop(module) } } }
+        defer { if !wasRunning { Task { await self.stopUnlessAtWork(module) } } }
         try? await settleWrites(module)
         if mayHaveLost(module) {
             row.outcome = "skipped"

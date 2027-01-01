@@ -301,7 +301,7 @@ enum GhidraRoutes {
             let module = try digest(request.parameters["module"])
             let call = request.parameters["call"] ?? ""
             guard writes.contains(call) else { throw HTTPError(.notFound, "\(call) is not a write of the bridge") }
-            let data = try await answer {
+            let data = try await answer(request) {
                 try await host.write(module, "/v1/\(call)", body: request.body, holder: holder(request))
             }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
@@ -311,7 +311,7 @@ enum GhidraRoutes {
             let module = try digest(request.parameters["module"])
             let call = request.parameters["call"] ?? ""
             guard call == "preview/equate" else { throw HTTPError(.notFound, "\(call) is not a preview of the bridge") }
-            let data = try await answer {
+            let data = try await answer(request) {
                 try await host.preview(module, "/v1/\(call)", body: request.body, holder: holder(request))
             }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
@@ -377,7 +377,7 @@ enum GhidraRoutes {
             }
             // A citation only adds; a change of the registry itself is a
             // proposal's, applied once agreed.
-            let data = try await answer { try await host.library(module, asked, holder: holder(request)) }
+            let data = try await answer(request) { try await host.library(module, asked, holder: holder(request)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
@@ -640,9 +640,14 @@ enum GhidraRoutes {
     /// The host's refusal as the status a client acts on. The server's own
     /// folders are not named to a client: the full words are in the server's
     /// log, and the answer says `<projects>` and `~` instead.
-    static func answer<T>(_ body: () async throws -> T) async throws -> T {
+    /// With its request, a call that waits for a place ends when its client has gone.
+    static func answer<T>(_ request: HTTPRequest? = nil, _ body: () async throws -> T) async throws -> T {
         do {
-            return try await body()
+            let client = request?.client
+            return try await GhidraHost.$patience.withValue(CallPatience()) {
+                guard let client else { return try await body() }
+                return try await GhidraHost.$callerGone.withValue({ client.isGone() }) { try await body() }
+            }
         } catch let error as GhidraHostError {
             let message = hidingPaths(error.message)
             switch error.kind {

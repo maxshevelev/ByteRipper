@@ -53,7 +53,7 @@ extension GhidraHost {
         where !publishingOwners.values.contains(orphan.pid) {
             var how = "killed"
             if let port = Platform.listeningPort(of: orphan.pid),
-               (try? await Self.ask(port, OwnerCalls.stop, timeout: 30)) != nil {
+               (try? await Self.ask(port, OwnerCalls.stop, .init(force: true), timeout: 30)) != nil {
                 how = "stopped"
             }
             let deadline = Date().addingTimeInterval(wait)

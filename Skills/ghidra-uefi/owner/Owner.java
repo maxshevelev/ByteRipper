@@ -283,10 +283,7 @@ public class Owner {
         long idle = Long.parseLong(options.getOrDefault("idle", "0"));
         if (idle > 0) {
             Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
-                if (System.currentTimeMillis() - lastRequest > idle * 1000) {
-                    System.out.println("OWNER IDLE");
-                    closeAndExit(server);
-                }
+                if (System.currentTimeMillis() - lastRequest > idle * 1000) server.getExecutor().execute(() -> endIdle(idle));
             }, idle, Math.max(1, idle / 4), TimeUnit.SECONDS);
         }
         // An expired lease saves what its holder changed; it does not publish:
@@ -319,6 +316,38 @@ public class Owner {
      */
     private void closeAndExit(HttpServer server) {
         server.getExecutor().execute(this::closeAndExit);
+    }
+
+    /** Set once the program is on the disk and this process is about to end: no call is served any more. */
+    private boolean ending;
+
+    /**
+     * An end that may wait: a stop, the idle end. The program is saved first, and
+     * where that fails this process goes on, with every write in it (§2.2, W1). A
+     * signal does not pass here: it gives the work up.
+     */
+    private void saveBeforeEnd() throws Failure {
+        try {
+            if (program != null && program.isChanged()) saveProgram("before the end");
+        } catch (Exception error) {
+            sayOnDisk("GOES ON, its save failed: " + error);
+            throw new Failure(503, "save_failed", "busy: the module's program could not be saved (" + error + "), so its "
+                + "Ghidra goes on running with every write in it. Nothing was lost; an administrator has to look at the disk");
+        }
+        ending = true;
+    }
+
+    /** After the idle time, unless a call came meanwhile; tried again later where the save fails. */
+    private void endIdle(long idle) {
+        if (ending || System.currentTimeMillis() - lastRequest <= idle * 1000) return;
+        System.out.println("OWNER IDLE");
+        try {
+            saveBeforeEnd();
+        } catch (Failure failed) {
+            return;
+        }
+        // Beside this thread, as a stop's: a call that comes now is told `owner_ending`.
+        new Thread(this::closeAndExit).start();
     }
 
     private void closeAndExit() {
@@ -396,6 +425,7 @@ public class Owner {
         String holder = exchange.getRequestHeaders().getFirst("X-Holder");
         journalHolder = holder == null ? "" : java.net.URLDecoder.decode(holder, StandardCharsets.UTF_8);
         try {
+            if (ending) throw new Failure(503, "owner_ending", "busy: the module's Ghidra is ending, its program saved. Send the same call again");
             if (journalKind != null && record.refusal() != null) {
                 throw new Failure(500, "nothing was written: " + record.refusal());
             }
@@ -497,6 +527,8 @@ public class Owner {
                 };
                 if (write != null) { json(exchange, 200, write); return; }
                 if (path.equals("/v1/stop")) {
+                    if (!OwnerCalls.StopRequest.read(body(exchange)).force) saveBeforeEnd();
+                    ending = true;
                     OwnerCalls.Stopping answer = new OwnerCalls.Stopping();
                     answer.stopping = true;
                     json(exchange, 200, answer.json());
