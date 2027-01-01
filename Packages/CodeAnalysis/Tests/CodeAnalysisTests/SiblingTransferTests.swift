@@ -201,14 +201,13 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(rows?.first?["handler"] as? String, "0x40C")
         XCTAssertEqual(rows?.first?["confidence"] as? String, "established")
         XCTAssertEqual(writes(plan, "set/description").first?["text"] as? String,
-                       "# A\n\nSee [PowerOn](0x408).\n\n## Review status\n\nDone.\n\nCarried from A rev 7.\n")
+                       "# A\n\nSee [PowerOn](0x408).\n\n## Review status\n\nDone.\n")
     }
 
-    func testATargetsOwnDescriptionGetsOnlyTheLine() {
+    func testATargetsOwnDescriptionIsLeftAsItIs() {
         let plan = SiblingTransfer.plan(input(source: [:], description: "# A\n", targetDescription: "# B\n\nMine.\n"))
         XCTAssertEqual(plan.conflicts.map(\.what), ["description"])
-        XCTAssertEqual(writes(plan, "set/description").first?["text"] as? String,
-                       "# B\n\nMine.\n\n## Review status\n\nCarried from A rev 7.\n")
+        XCTAssertEqual(writes(plan, "set/description").count, 0)
     }
 
     /// A moved address a comment names is written as its place here; one
@@ -285,7 +284,7 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(writes(plan, "set/comment").first?["text"] as? String,
                        earlierPlate.replacingOccurrences(of: "rev 7", with: "rev 8"))
         XCTAssertEqual(writes(plan, "set/description").map { $0["text"] as? String },
-                       ["# A\n\nText.\n\n## Review status\n\nCarried from A rev 8.\n"])
+                       ["# A\n\nText.\n"], "the line of an earlier build's carry goes")
     }
 
     /// A description the source changed reaches the target over the carried one.
@@ -296,13 +295,27 @@ final class SiblingTransferTests: XCTestCase {
                                               rev: 8, previousRev: 7))
         XCTAssertEqual(plan.conflicts, [])
         XCTAssertEqual(writes(plan, "set/description").map { $0["text"] as? String },
-                       ["# A\n\nNew.\n\n## Review status\n\nCarried from A rev 8.\n"])
+                       ["# A\n\nNew.\n"])
     }
 
-    func testATextHoldingBothLinesKeepsTheNewOne() {
-        let text = "# A\n\n## Review status\n\nCarried from A rev 7.\nCarried from A rev 8.\n"
-        XCTAssertEqual(SiblingTransfer.withStatusLine(text, "Carried from A rev 8.", replacing: "Carried from A rev 7."),
-                       "# A\n\n## Review status\n\nCarried from A rev 8.\n")
+    /// EC Manager, 2027-01-01: a description says nothing of where its review came from.
+    func testOnlyTheLinesOfACarryLeaveADescription() {
+        let clean = SiblingTransfer.withoutCarriedLines
+        XCTAssertEqual(clean("# A\n\n## Review status\n\nCarried from A rev 7.\nCarried from A (0a1b) rev 8.\n"), "# A\n")
+        XCTAssertEqual(clean("# A\n\n## Review status\n\nDone.\n\nCarried from A rev 7.\n\n## Flow\n\nx\n"),
+                       "# A\n\n## Review status\n\nDone.\n\n## Flow\n\nx\n")
+        // What an earlier build made of a source with no, one and two blank lines before the next heading.
+        for gap in ["\n", "\n\n", "\n\n\n"] {
+            XCTAssertEqual(clean("# A\n\n## Review status\nDone.\n\nCarried from A rev 7." + gap + "## Flow\n"),
+                           "# A\n\n## Review status\nDone." + gap + "## Flow\n")
+        }
+        let only = SiblingTransfer.plan(input(source: [:], description: "# A\n",
+                                              targetDescription: "## Review status\n\nCarried from A rev 7.\n"))
+        XCTAssertEqual(only.conflicts, [])
+        XCTAssertEqual(writes(only, "set/description").map { $0["text"] as? String }, ["# A\n"])
+        for own in ["# A\n\n## Review status\n", "# A\n\nCarried from A rev 7.\n", "# A\n\n## Review status\n\nCarried from the older board.\n\n"] {
+            XCTAssertEqual(clean(own), own)
+        }
     }
 
     /// A record's reader inside a changed function, at an instruction that is

@@ -2067,6 +2067,9 @@ public class ExportCode extends GhidraScript {
 
         public boolean isIdentity() { return json == null; }
 
+        /** Whether a 16-bit code address lies in the window that shows any bank; never in an image without banks. */
+        public boolean inWindow(long offset) { return offset >= windowStart && offset < windowEnd; }
+
         public long linear(Address address) {
             if (json == null) return address.getOffset();
             String space = address.getAddressSpace().getName();

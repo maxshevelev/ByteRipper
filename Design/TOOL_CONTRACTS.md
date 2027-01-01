@@ -2264,6 +2264,15 @@ these parts is at hand.
   `A`–`E` are refused.
   A channel past 5 on another series is reported, not forced into a row.
 
+**A row the import makes a thunk is one whoever makes it**, in both families. Where such a row has lost it (the function
+deleted, by itself or with its target), `ghidra_function_create` at the row makes it the thunk of its target again, also of a
+function there that has no name yet, and answers `thunk_of`; a target that is no function is made one, and where that is
+refused nothing is made. Which page the row's stub selects is taken from the rows that are thunks still; where none is left,
+the code is not known for a row. A row that cannot be a thunk (the other rows disagree, its target lies outside the window or
+the module, it leads back to itself) is a plain function, and `row_left_plain` says why.
+So is a function that stands there with a name: `ghidra_function_delete` first, then the same call, and the name is gone,
+for a row shows its target's.
+
 Everything else of an 8051 module (Keil's switches and inline operands, the six records but for the names of pins and channels, the
 shared types `I8051`) is the same for both families.
 
@@ -2311,6 +2320,11 @@ say which. For a transfer with `pairs`, in a comment, a name's reason and a reco
   `eflash_area` row stands beside the right one.
 - `not_carried` names what the source's review has and a transfer with `pairs` never writes: the description, groups, interfaces, origin, the
   records' status and notes. This holds for every chip, and the short answer of a call with `pairs_file` or `summary` names them too.
+
+**W17. A transfer writes nothing into a description about itself.** Which module and revision a review came from is in
+the answer (`carried_from`) and in the store. Readers see the description, and it says what the module is. The lines
+`Carried from … rev N.` that earlier builds wrote into a `## Review status` section are left out of what is carried,
+and the next transfer takes them out of the target's description, with the section where they were all it held.
 
 ## 19. Port writes in the code index
 

@@ -127,7 +127,7 @@ final class GhidraHostSiblingTests: XCTestCase {
         XCTAssertTrue("\(plate)".contains("The function changed in this build"), "\(plate)")
         let description = try json(try await host.read(target, "/v1/description"))["text"] as? String ?? ""
         XCTAssertTrue(description.contains("(\(relocatedTarget))"), description)
-        XCTAssertTrue(description.contains("Carried from Build A"), description)
+        XCTAssertFalse(description.contains("Carried from"), description)
 
         // Again: the source has not changed since.
         let again = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
@@ -147,8 +147,7 @@ final class GhidraHostSiblingTests: XCTestCase {
         XCTAssertEqual(renamed, "CarriedRenamed")
         let newerRevision = try XCTUnwrap(newer["source_revision"] as? Int)
         let movedOn = try json(try await host.read(target, "/v1/description"))["text"] as? String ?? ""
-        XCTAssertTrue(movedOn.contains("rev \(newerRevision)."), movedOn)
-        XCTAssertFalse(movedOn.contains("rev \(newerRevision - 1)."), movedOn)
+        XCTAssertFalse(movedOn.contains("Carried from"), movedOn)
         let newerPlate = try json(try await host.read(target, "/v1/function/\(changedTarget)"))
         XCTAssertTrue("\(newerPlate)".contains("rev \(newerRevision). The function changed"), "\(newerPlate)")
 

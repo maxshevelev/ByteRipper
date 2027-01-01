@@ -214,6 +214,10 @@ final class TypeCases {
         return bench;
     }
 
+    private static JsonObject create(Bench b, String address) throws Exception {
+        return b.owner("/v1/create/function", "createFunction", Bench.body("address", address));
+    }
+
     /** The 8051: pointers say their memory, and bit fields lie as Keil lays them out. */
     static Bench keil() throws Exception {
         Bench bench = new Bench("8051:BE:16:default", 0, new byte[0x1000], null);
@@ -265,6 +269,89 @@ final class TypeCases {
                 Bench.check(!ExportCode.writtenByAnalysis(ExportCode.addressMap.at(b.program, 0x810), "plate", "analysis"), "another place's");
             } finally {
                 ExportCode.analysisComments = java.util.Set.of();
+                ExportCode.addressMap = ExportCode.AddressMap.IDENTITY;
+                b.program.endTransaction(transaction, true);
+            }
+        });
+        bench.test("W13 a far-call row made again is its target's thunk again (cbdc7bda)", b -> {
+            int transaction = b.program.startTransaction("rows");
+            try {
+                b.program.getOptions("ByteRipper").setString("addressMap", "{\"banks\": {\"window_start\": 2048, "
+                    + "\"window_end\": 3072, \"first_bank\": 4096, \"overlays\": {\"BANK0\": 0, \"BANK1\": 1}}}");
+                var code = b.program.getAddressFactory().getDefaultAddressSpace();
+                byte[] returns = new byte[0x400];
+                java.util.Arrays.fill(returns, (byte) 0x22);
+                for (String name : new String[] { "BANK0", "BANK1" }) {
+                    if (b.program.getMemory().getBlock(name) == null) {
+                        b.program.getMemory().createInitializedBlock(name, code.getAddress(0x800),
+                            new java.io.ByteArrayInputStream(returns), 0x400, ghidra.util.task.TaskMonitor.DUMMY, true);
+                    } else {
+                        var block = b.program.getMemory().getBlock(name);
+                        b.program.getMemory().setBytes(block.getStart(), returns);
+                    }
+                }
+                ExportCode.addressMap = ExportCode.AddressMap.of(b.program);
+                // The stub at 0x200; rows of bank 1 at 0x100 (LJMP), 0x106 (AJMP), 0x10B; code that is no row at 0x120.
+                b.program.getMemory().setBytes(code.getAddress(0x200), new byte[] { 0x22 });
+                b.program.getMemory().setBytes(code.getAddress(0x100), new byte[] { (byte) 0x90, 0x08, 0x10, 0x02, 0x02, 0x00 });
+                b.program.getMemory().setBytes(code.getAddress(0x106), new byte[] { (byte) 0x90, 0x08, 0x20, 0x41, 0x00 });
+                b.program.getMemory().setBytes(code.getAddress(0x10B), new byte[] { (byte) 0x90, 0x08, 0x30, 0x41, 0x00 });
+                b.program.getMemory().setBytes(code.getAddress(0x120), new byte[] { (byte) 0x90, 0x08, 0x20, 0x22 });
+                JsonObject alone = create(b, "0x106");
+                Bench.same(alone.has("thunk_of"), false);
+                create(b, "0x1410");
+                create(b, "0x1420");
+                var functions = b.program.getFunctionManager();
+                var first = create(b, "0x100");
+                Bench.same(first.has("thunk_of"), false);
+                functions.getFunctionAt(code.getAddress(0x100)).setThunkedFunction(
+                    functions.getFunctionAt(ExportCode.addressMap.at(b.program, 0x1410)));
+                // One already there and unnamed is put right too.
+                Bench.same(Bench.text(create(b, "0x106").getAsJsonObject("thunk_of"), "entry"), "0x1420");
+                b.owner("/v1/delete/function", "deleteFunction", Bench.body("address", "0x106"));
+                Bench.same(Bench.text(create(b, "0x106").getAsJsonObject("thunk_of"), "entry"), "0x1420");
+                Bench.check(functions.getFunctionAt(code.getAddress(0x106)).isThunk(), "a plain function");
+                // A target that is no function is made one.
+                Bench.same(create(b, "0x10B").getAsJsonObject("thunk_of").toString().contains("\"created\":true"), true);
+                Bench.same(create(b, "0x120").has("thunk_of"), false);
+                // With a name the thunk is made first; a target past the page, and one inside a body.
+                b.program.getMemory().setBytes(code.getAddress(0x130), new byte[] { (byte) 0x90, 0x08, 0x50, 0x41, 0x00 });
+                b.program.getMemory().setBytes(code.getAddress(0x138), new byte[] { (byte) 0x90, 0x7F, 0x00, 0x41, 0x00 });
+                b.program.getMemory().setBytes(code.getAddress(0x140), new byte[] { (byte) 0x90, 0x08, 0x41, 0x41, 0x00 });
+                b.program.getMemory().setBytes(ExportCode.addressMap.at(b.program, 0x1440), new byte[] { 0x00, 0x00, 0x22 });
+                create(b, "0x1440");
+                JsonObject named = b.owner("/v1/create/function", "createFunction", Bench.body("address", "0x130", "name", "ByName", "reason", "a row's own"));
+                Bench.same(Bench.text(named.getAsJsonObject("thunk_of"), "entry"), "0x1450");
+                Bench.has(Bench.text(create(b, "0x138"), "row_left_plain"), "outside");
+                // Deleted with its target, both come back; a name left at a row goes with the function.
+                b.owner("/v1/delete/function", "deleteFunction", Bench.body("address", "0x1420"));
+                Bench.check(functions.getFunctionAt(code.getAddress(0x106)) == null, "the row outlived its target");
+                Bench.has(create(b, "0x106").getAsJsonObject("thunk_of").toString(), "\"created\":true");
+                b.owner("/v1/delete/function", "deleteFunction", Bench.body("address", "0x130"));
+                Bench.has(create(b, "0x130").toString(), "thunk_of");
+                Bench.hasNot(functions.getFunctionAt(code.getAddress(0x130)).getName(), "ByName");
+                var reasons = b.program.getUsrPropertyManager().getStringPropertyMap(Harvest.REASON);
+                Bench.check(reasons == null || reasons.getString(code.getAddress(0x130)) == null, "the dropped name's reason stayed");
+                b.program.getMemory().setBytes(code.getAddress(0x148), new byte[] { (byte) 0x90, 0x08, 0x60, 0x41, 0x00 });
+                new ghidra.app.cmd.disassemble.DisassembleCommand(code.getAddress(0x148), null, true).applyTo(b.program);
+                b.program.getListing().createFunction("Mine", code.getAddress(0x148), new ghidra.program.model.address.AddressSet(
+                    code.getAddress(0x148), code.getAddress(0x14C)), ghidra.program.model.symbol.SourceType.USER_DEFINED);
+                Bench.has(Bench.text(create(b, "0x148"), "row_left_plain"), "Mine");
+                b.owner("/v1/delete/function", "deleteFunction", Bench.body("address", "0x148"));
+                Bench.same(Bench.text(create(b, "0x148").getAsJsonObject("thunk_of"), "entry"), "0x1460");
+                // A page at its own address, seen through the window at a shift: DPTR past the window is no target.
+                b.program.getMemory().setBytes(code.getAddress(0x210), new byte[] { 0x22 });
+                b.program.getMemory().setBytes(code.getAddress(0xC00), returns);
+                b.program.getMemory().setBytes(code.getAddress(0x150), new byte[] { (byte) 0x90, 0x08, 0x10, 0x02, 0x02, 0x10 });
+                b.program.getMemory().setBytes(code.getAddress(0x158), new byte[] { (byte) 0x90, 0x08, 0x20, 0x02, 0x02, 0x10 });
+                b.program.getMemory().setBytes(code.getAddress(0x160), new byte[] { (byte) 0x90, 0x0C, 0x20, 0x02, 0x02, 0x10 });
+                create(b, "0xC10");
+                create(b, "0x150");
+                functions.getFunctionAt(code.getAddress(0x150)).setThunkedFunction(functions.getFunctionAt(code.getAddress(0xC10)));
+                Bench.same(Bench.text(create(b, "0x158").getAsJsonObject("thunk_of"), "entry"), "0xC20");
+                Bench.has(Bench.text(create(b, "0x160"), "row_left_plain"), "outside");
+                Bench.has(b.refused(null, x -> create(x, "0x140")), "row at 0x140");
+            } finally {
                 ExportCode.addressMap = ExportCode.AddressMap.IDENTITY;
                 b.program.endTransaction(transaction, true);
             }

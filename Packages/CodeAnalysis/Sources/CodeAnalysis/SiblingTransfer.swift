@@ -1940,54 +1940,52 @@ public enum SiblingTransfer {
             return out
         }
 
+        /// Where a review came from is the answer's to say and the store's to
+        /// keep, never the description's, which readers see (§18 W17).
         mutating func description() {
-            let line = input.carriedFrom + "."
-            let earlierLine = input.previousCarriedFrom.map { $0 + "." }
+            let target = input.targetDescription.flatMap { $0.isEmpty ? nil : $0 }
+            // Nothing but an earlier carry's section is no description of the target's.
+            let clean = target.map(SiblingTransfer.withoutCarriedLines)
+                .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             if input.pairs == nil, let source = input.sourceDescription, !source.isEmpty {
-                let placed = SiblingTransfer.withStatusLine(placedLinks(source), line)
-                let previous = input.previousDescription.flatMap { text in
-                    earlierLine.map { SiblingTransfer.withStatusLine(placedLinks(text), $0) }
-                }
-                let target = input.targetDescription.flatMap { $0.isEmpty ? nil : $0 }
+                let placed = SiblingTransfer.withoutCarriedLines(placedLinks(source))
+                let previous = input.previousDescription.map { SiblingTransfer.withoutCarriedLines(placedLinks($0)) }
                 let before = plan.writes.count
-                // Unchanged since the previous run: only the line moves on.
-                if !(input.previous != nil && SiblingTransfer.equal(previous, target)
-                     && input.previousDescription == source) {
-                    offer("description", place: "module", source: placed, previous: previous, target: target) {
-                        Write(path: "set/description", body: ["text": placed], what: "description", place: "module")
-                    }
+                offer("description", place: "module", source: placed, previous: previous, target: clean) {
+                    Write(path: "set/description", body: ["text": placed], what: "description", place: "module")
                 }
                 if plan.writes.count > before { return }
             }
-            // The target's description, its own or carried before, says where
-            // the review came from now.
-            if let target = input.targetDescription, !target.isEmpty, !target.contains(line) {
-                plan.writes.append(Write(path: "set/description",
-                                         body: ["text": SiblingTransfer.withStatusLine(target, line, replacing: earlierLine)],
-                                         what: "description: review status", place: "module"))
+            // A line an earlier build's carry wrote goes, unless nothing would be left.
+            if let target, let clean, clean != target {
+                plan.writes.append(Write(path: "set/description", body: ["text": clean],
+                                         what: "description: the line of an earlier carry", place: "module"))
             }
         }
     }
 
-    /// The text with `line` in its `## Review status` section — a section
-    /// added at the end when it has none; a line it already holds once; in
-    /// place of `replacing`, the line an earlier carry wrote, when it is there.
-    public static func withStatusLine(_ text: String, _ line: String, replacing earlier: String? = nil) -> String {
-        if text.contains(line) {
-            guard let earlier, text.contains(earlier) else { return text }
-            return text.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces) != earlier }
-                .joined(separator: "\n")
-        }
-        if let earlier, text.contains(earlier) { return text.replacingOccurrences(of: earlier, with: line) }
-        var lines = text.components(separatedBy: "\n")
+    /// The text without the lines `Carried from <module> rev N.` that carries
+    /// once wrote into its `## Review status` section, each with the blank
+    /// line written before it, and without a section that holds nothing. All
+    /// else stays as it is: a carried text untouched since is its source's again.
+    static func withoutCarriedLines(_ text: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+        func blank(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespaces).isEmpty }
         guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Review status" }) else {
-            var out = text
-            while out.hasSuffix("\n") { out.removeLast() }
-            return out + "\n\n## Review status\n\n" + line + "\n"
+            return text
         }
-        var end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("## ") } ?? lines.count
-        while end > heading + 1, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty { end -= 1 }
-        lines.insert(contentsOf: ["", line], at: end)
-        return lines.joined(separator: "\n")
+        let end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("## ") } ?? lines.count
+        var kept: [String] = []
+        for line in lines[(heading + 1)..<end] {
+            guard line.trimmingCharacters(in: .whitespaces)
+                .range(of: #"^Carried from .+ rev [0-9]+\.$"#, options: .regularExpression) != nil else {
+                kept.append(line)
+                continue
+            }
+            if let last = kept.last, blank(last) { kept.removeLast() }
+        }
+        guard kept.count < end - heading - 1 else { return text }
+        let section = kept.allSatisfy(blank) ? [] : [lines[heading]] + kept
+        return (Array(lines[..<heading]) + section + Array(lines[end...])).joined(separator: "\n")
     }
 }

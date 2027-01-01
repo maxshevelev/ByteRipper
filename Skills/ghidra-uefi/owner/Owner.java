@@ -9092,6 +9092,100 @@ public class Owner {
     }
 
     /**
+     * A function on a row of an 8051 image's far-call table, made the thunk of
+     * its target again, as the import makes each row (§18 W13, issue
+     * cbdc7bda); null for other code. Which page the row's stub selects is
+     * read from the rows that are thunks still: with none left the code is not
+     * known for a row. A row that cannot be a thunk stays a function, with
+     * `why`; so does one that stood there and has a name. One `created` just
+     * now has only the name a label kept of a function deleted there.
+     */
+    private JsonObject farCallRow(Function function, boolean created) throws Exception {
+        if (!program.getLanguage().getProcessor().toString().equals("8051") || function.isThunk()) return null;
+        Address at = function.getEntryPoint(), stub = farCallStub(at);
+        if (stub == null) return null;
+        ghidra.program.model.address.AddressSpace space = null;
+        long shift = 0;
+        for (Function each : program.getFunctionManager().getFunctions(true)) {
+            if (!each.isThunk() || !stub.equals(farCallStub(each.getEntryPoint()))) continue;
+            Address to = each.getThunkedFunction(false).getEntryPoint();
+            long by = to.getOffset() - farCallOperand(each.getEntryPoint());
+            if (space != null && (!space.equals(to.getAddressSpace()) || by != shift)) {
+                return leftPlain("the rows that jump to " + hex(stub) + " lead to different pages");
+            }
+            space = to.getAddressSpace();
+            shift = by;
+        }
+        if (space == null) return null;
+        boolean named = function.getSymbol().getSource() != ghidra.program.model.symbol.SourceType.DEFAULT;
+        if (named && !created) {
+            return leftPlain("it has the name " + function.getName() + ": delete the function and make it again");
+        }
+        long operand = farCallOperand(at);
+        long offset = operand + shift;
+        Address to = ExportCode.addressMap.inWindow(operand) && offset >= 0 && offset <= space.getMaxAddress().getOffset()
+            ? space.getAddress(offset) : null;
+        if (to == null || !program.getMemory().contains(to)) {
+            return leftPlain("its target, DPTR " + String.format("0x%X", operand) + ", lies outside the window or the module");
+        }
+        JsonObject answer = new JsonObject();
+        Function callee = program.getFunctionManager().getFunctionAt(to);
+        if (callee == null) {
+            JsonObject wanted = new JsonObject();
+            wanted.addProperty("address", hex(to));
+            JsonObject made;
+            try {
+                made = createFunction(wanted);
+            } catch (Failure refused) {
+                throw new Failure(refused.status, refused.code,
+                    "the target of the far-call row at " + hex(at) + ": " + refused.getMessage());
+            }
+            // What making it changed elsewhere is told with it.
+            for (String key : identity().keySet()) made.remove(key);
+            answer = made;
+            callee = program.getFunctionManager().getFunctionAt(to);
+        }
+        for (Function each = callee; each != null; each = each.getThunkedFunction(false)) {
+            if (!each.getEntryPoint().equals(at)) continue;
+            JsonObject left = leftPlain("it leads through rows back to itself");
+            if (answer.size() > 0) left.add("target", answer);
+            return left;
+        }
+        function.setThunkedFunction(callee);
+        // The name is the target's, as on every row.
+        if (named) {
+            function.setName(null, ghidra.program.model.symbol.SourceType.DEFAULT);
+            for (String reason : java.util.List.of(Harvest.REASON, Harvest.SIGNATURE_REASON)) propertyMap(reason).remove(at);
+        }
+        answer.addProperty("entry", hex(to));
+        answer.addProperty("name", callee.getName());
+        return answer;
+    }
+
+    private static JsonObject leftPlain(String why) {
+        JsonObject answer = new JsonObject();
+        answer.addProperty("why", why);
+        return answer;
+    }
+
+    /** Where `MOV DPTR,#target; LJMP|AJMP stub` at `at` jumps; null for other code. */
+    private Address farCallStub(Address at) throws Exception {
+        ghidra.program.model.listing.Instruction load = program.getListing().getInstructionAt(at);
+        if (load == null || load.getLength() != 3 || (load.getByte(0) & 0xFF) != 0x90) return null;
+        ghidra.program.model.listing.Instruction jump = program.getListing().getInstructionAt(at.add(3));
+        if (jump == null) return null;
+        int code = jump.getByte(0) & 0xFF;
+        if (code != 0x02 && (code & 0x1F) != 0x01) return null;
+        Address[] flows = jump.getFlows();
+        return flows.length == 1 ? flows[0] : null;
+    }
+
+    private long farCallOperand(Address at) throws Exception {
+        ghidra.program.model.listing.Instruction load = program.getListing().getInstructionAt(at);
+        return ((load.getByte(1) & 0xFF) << 8) | (load.getByte(2) & 0xFF);
+    }
+
+    /**
      * A function at `address` where Ghidra made none: code reached only
      * through a table — a services table's slot, a PPI's member — that no
      * call names. The instructions are disassembled first when they are not
@@ -9137,6 +9231,7 @@ public class Owner {
             function = program.getFunctionManager().getFunctionAt(at);
             created = true;
         }
+        JsonObject target = farCallRow(function, created);
         // The references the analysis's constant propagation gives the
         // functions it found itself — a register address built in two
         // instructions (`sethi a1,0xf01` then `sbi a0,[a1+0x609]`) — which a
@@ -9168,6 +9263,11 @@ public class Owner {
         answer.addProperty("created", created);
         answer.addProperty("size", function.getBody().getNumAddresses());
         if (referencesAdded > 0) answer.addProperty("references_added", referencesAdded);
+        if (target != null && target.has("why")) {
+            answer.add("row_left_plain", target.get("why"));
+            if (target.has("target")) answer.add("row_target", target.get("target"));
+        }
+        else if (target != null) answer.add("thunk_of", target);
         if (tailCalls.size() > 0) answer.add("tail_calls", tailCalls);
         for (String key : switches.keySet()) answer.add(key, switches.get(key));
         if (bodiesBefore != null) {
