@@ -2,7 +2,7 @@
 """Writes the Swift and the Java types of the calls between host and owner.
 
 One file describes the calls, Skills/ghidra-uefi/owner/owner-calls.json; both
-sides' types come from it and are committed (Design/TOOL_CONTRACTS.md, M10).
+sides' types come from it and are committed (Design/TOOL_CONTRACTS.md, M17).
 
     python3 Scripts/owner-calls.py           write both files
     python3 Scripts/owner-calls.py --check   compare them, 1 when one differs

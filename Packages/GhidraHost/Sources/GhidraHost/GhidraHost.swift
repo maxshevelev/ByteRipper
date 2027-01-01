@@ -1401,7 +1401,7 @@ public actor GhidraHost {
             return record
         }
         // An owner of another schema answers what this host cannot read: it is
-        // an older build's, whatever it says of itself (contracts, M12).
+        // an older build's, whatever it says of itself (contracts, M19).
         let running = try? OwnerCalls.hello.answer(hello.data)
         guard running?.build != current || running?.schema != OwnerCalls.schema else { return record }
         _ = try? await Self.ask(record.port, OwnerCalls.stop, timeout: 60)

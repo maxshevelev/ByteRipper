@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a call carries one way: read strictly, so that a field one side forgot
-/// is an error at once and not a silence (`Design/TOOL_CONTRACTS.md`, M11).
+/// is an error at once and not a silence (`Design/TOOL_CONTRACTS.md`, M18).
 protocol OwnerMessage: Codable, Sendable {}
 
 /// The body of a call that has none.

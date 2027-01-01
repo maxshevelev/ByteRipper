@@ -1,7 +1,7 @@
 @testable import GhidraHost
 import XCTest
 
-/// M10–M12 of `Design/TOOL_CONTRACTS.md`: what owner and host say to each other
+/// M17–M19 of `Design/TOOL_CONTRACTS.md`: what owner and host say to each other
 /// is one file's, and anything else is an error that names the call and the field.
 final class OwnerCallsTests: XCTestCase {
     private let repository = URL(fileURLWithPath: #filePath)
