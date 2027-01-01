@@ -33,9 +33,14 @@ Stdlib only, read-only, no network, and the binary is never run.
 
 import hashlib
 import json
+import os
 import re
 import sys
 import zlib
+
+# `python3 -I` leaves the script's own folder out of the path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tool_labels import kept_label  # noqa: E402
 
 # The zlib streams inside a FIT build do not all open with the same byte after
 # the `0x78` — the usual `0x9C` misses more than half of them.
@@ -484,7 +489,7 @@ def swift(files):
             # The tool's own name for the setting, where it differs from the
             # identifier: a map that repeats the identifier says the tool shows
             # nothing else.
-            if s.get("label") and s["label"] != s["name"]:
+            if kept_label(s):
                 args.append("label: %s" % swift_literal(s["label"]))
             if s.get("help"):
                 args.append("help: %s" % swift_literal(s["help"]))
@@ -515,7 +520,7 @@ def setting_json(setting):
     entry = {"name": setting["name"],
              "offset": setting["offset"],
              "length": setting["length"]}
-    if setting.get("label") and setting["label"] != setting["name"]:
+    if kept_label(setting):
         entry["label"] = setting["label"]
     if setting.get("help"):
         entry["help"] = setting["help"]

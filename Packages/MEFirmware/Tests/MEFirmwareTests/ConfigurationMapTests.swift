@@ -253,6 +253,24 @@ final class ConfigurationMapTests: XCTestCase {
         }
     }
 
+    /// The tool labels `FwUpdEnable` with the words of its neighbour, whose
+    /// sense is the opposite. It goes by its identifier in every map.
+    func testTheFirmwareUpdateSettingDoesNotBorrowItsNeighboursLabel() throws {
+        for id in ["csme11", "csme12", "csme12Desktop", "csme13",
+                   "csme13Desktop", "csme14", "csme14Desktop", "csme15",
+                   "csme15Desktop", "csme16", "csme18", "csme19", "csme20",
+                   "csme21"] {
+            let settings = try XCTUnwrap(MEConfigurationData.map(id: id), id)
+                .files.flatMap(\.settings)
+            let update = settings.filter { $0.name == "FwUpdEnable" }
+            XCTAssertEqual(update.count, 1, id)
+            XCTAssertNil(update.first?.label, id)
+            if let hide = settings.first(where: { $0.name == "HideMEBxFwUpdCtrl" }) {
+                XCTAssertEqual(hide.label, "Hide MEBx Firmware Update Control", id)
+            }
+        }
+    }
+
     /// What the tools say about a setting travels with it, in the reader's
     /// words: prose, with the tool's own breaks and none of its markup — FIT
     /// writes them as `&lt;br /&gt;` and MFIT as `&#13;&#10;`, and both are

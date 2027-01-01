@@ -62,7 +62,8 @@ what its panel says about a setting (`help`, on the `<UI>` element — shown
 behind the `?` beside a row) and
 its `Auto`/`Generic` marks, and the tool's own name for a setting where its panel
 shows something other than the identifier (`label` — "LAN Power Well" for
-`MELanPowerWell`). **Several builds may be given at once**, and are merged with
+`MELanPowerWell`). A label the tool gives to the wrong setting is dropped by name in
+`scripts/tool_labels.py`, with the reason. **Several builds may be given at once**, and are merged with
 the same rules: the CSME 16 map is emitted from 16.1.42 and 16.0.15.1817
 together, so a file a newer build's lists dropped is still read out of the
 images the older ones wrote. It merges the platform lists and reports what

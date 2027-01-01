@@ -42,6 +42,10 @@ import re
 import sys
 import zlib
 
+# `python3 -I` leaves the script's own folder out of the path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tool_labels import kept_label  # noqa: E402
+
 TWO_KINDS = {
     "no_yes_options": {0: "No", 1: "Yes"},
     "yes_no_options": {0: "Yes", 1: "No"},
@@ -222,7 +226,7 @@ def setting_json(setting):
     entry = {"name": setting["name"],
              "offset": setting["offset"],
              "length": setting["length"]}
-    if setting.get("label") and setting["label"] != setting["name"]:
+    if kept_label(setting):
         entry["label"] = setting["label"]
     if setting.get("help"):
         entry["help"] = setting["help"]
@@ -315,7 +319,7 @@ def swift(name, files):
             args = ["name: %s" % swift_literal(s["name"]),
                     "offset: %d" % s["offset"],
                     "length: %d" % s["length"]]
-            if s.get("label") and s["label"] != s["name"]:
+            if kept_label(s):
                 args.append("label: %s" % swift_literal(s["label"]))
             if s.get("help"):
                 args.append("help: %s" % swift_literal(s["help"]))
