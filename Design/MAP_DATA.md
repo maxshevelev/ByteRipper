@@ -274,7 +274,12 @@ Strings are NUL-terminated UTF-8, deduplicated. A string reference is a byte
 offset into this section; `0xFFFFFFFF` means "no string". Strings may not
 contain NUL.
 
-An option is 8 bytes: `u16 value`, `u16 reserved`, `u32 text reference`.
+An option is 8 bytes: `u16 value`, `u16 reserved`, `u32 text reference`. In the
+configuration file (kind 2) it is `u32 value`, `u32 text reference`: CSME 21 has
+a value beyond 16 bits. Files written before read the same either way.
+**A change of a record's layout is told to the readers in other repositories**
+(the web edition copies the binary with its version mark, so neither stops an
+old reader).
 Options shared by settings are stored once and referenced by offset.
 
 ### Kind 1: strap
@@ -619,7 +624,7 @@ python3 Skills/me-eom-structures/scripts/map_bin.py build \
     --manifest Packages/MEFirmware/MapSources/manifest.json \
     --swift-version-file Packages/MEFirmware/Sources/MEFirmware/Configuration/MEConfigurationDataVersion.swift \
     --swift-enum-name MEConfigurationDataVersion \
-    Packages/MEFirmware/MapSources/configuration/csme11.json … csme18.json
+    Packages/MEFirmware/MapSources/configuration/csme11.json … csme21.json
 python3 Skills/me-eom-structures/scripts/map_bin.py build \
     --out Packages/MEFirmware/Sources/MEFirmware/Resources/UEPMaps/UEPMaps.bin \
     --manifest Packages/MEFirmware/MapSources/uep/manifest.json \

@@ -161,7 +161,7 @@ enum MEConfigurationData {
                             name: "option")
                         for optionIndex in 0..<optionCount {
                             let optionAt = optionsAt + optionIndex * optionRecordSize
-                            let value = Int(try file.u16(optionAt))
+                            let value = Int(try file.u32(optionAt))
                             if let text = try file.string(try file.u32(optionAt + 4)) {
                                 options[value] = text
                             }
@@ -221,4 +221,7 @@ public extension MEConfigurationMap {
     }
     static var csme16: MEConfigurationMap { MEConfigurationData.required("csme16") }
     static var csme18: MEConfigurationMap { MEConfigurationData.required("csme18") }
+    static var csme19: MEConfigurationMap { MEConfigurationData.required("csme19") }
+    static var csme20: MEConfigurationMap { MEConfigurationData.required("csme20") }
+    static var csme21: MEConfigurationMap { MEConfigurationData.required("csme21") }
 }

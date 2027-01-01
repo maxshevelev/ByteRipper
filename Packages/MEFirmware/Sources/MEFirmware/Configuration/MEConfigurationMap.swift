@@ -182,6 +182,11 @@ public struct MEConfigurationMap: Sendable, Equatable {
         }
     }
 
+    /// The generations whose map no dump has confirmed: it is the tool's own,
+    /// and nothing read through it has been seen yet. The Configuration tab
+    /// says so; a dump that reads right takes the number out.
+    public static let untriedGenerations: Set<Int> = [21]
+
     /// The map for a ME generation's major number, or nil where none has been
     /// made for it yet. The number is the one the engine identifies the image
     /// by (`version.major`), which is what a map is verified against.
@@ -205,6 +210,9 @@ public struct MEConfigurationMap: Sendable, Equatable {
         case 15: id = desktop ? "csme15Desktop" : "csme15"
         case 16: id = "csme16"
         case 18: id = "csme18"
+        case 19: id = "csme19"
+        case 20: id = "csme20"
+        case 21: id = "csme21"
         default: return nil
         }
         guard let map = MEConfigurationData.map(id: id) else { return nil }

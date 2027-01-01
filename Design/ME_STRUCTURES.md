@@ -759,6 +759,15 @@ by alias and without the project lists), 59 files and 127 settings in this
 build, with a second `<Files>` document listing the MFS paths
 (`<FileName>`/`<FilePath>`).
 
+**MFIT 19, 20 and 21 keep this shape**, and the same script reads them
+(`--tool` names the version): 62 settings in 26 files, 65 in 31 and 68 in 35.
+What 19 and 20 share with 18 is at the same places; 21 moved `MeClinkEnable`
+(byte 344, bit 23) and made `ProcEmulation` a whole dword whose "No Emulation"
+is 0xFFFFFFFE. The maps of 19 and 20 were checked on three used dumps (19.0.5
+twice, 20.0.5): 11 files each, and of 166 values the tool has words for, one is
+outside them, `/home/mca/eom` = 4 in an ASUS G835LX dump, which is shown as a number.
+No dump of 21 was at hand; the tab says so (`untriedGenerations`).
+
 **The strap layouts are still in the executable**, in the harness documents
 the layout imports by name (`DescriptorPluginsCommon/data/straps/`:
 `mtl_arl_p_a0_complex_straps.xml`, `mtl_m_…`, `mtl_p_…`). The packaging keeps

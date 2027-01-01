@@ -61,6 +61,7 @@ The format (`BRM1`, version 1), all numbers little-endian:
         u16 optionsCount | u16 reserved
         flags: 1 = default present, 2 = options present, 4 = label present
     section 4, options: 8 bytes each: u16 value | u16 reserved | u32 textRef
+        (in the configuration file u32 value | u32 textRef)
 
 Reader rules: the magic, the format version and the data version must match
 what the
@@ -615,7 +616,7 @@ def compile_configuration(documents, version):
                         option_offsets[key] = len(options_blob)
                         for number, text in pairs:
                             options_blob += struct.pack(
-                                "<HHI", int(number), 0, strings.ref(text))
+                                "<II", int(number), strings.ref(text))
                     options_offset = option_offsets[key]
                 bits = setting.get("bits")
                 condition = condition_value(setting.get("condition"), entry["path"])
@@ -1276,8 +1277,8 @@ def dump_configuration(data, sections, text):
                     print("        help %r" % text(help_ref))
                 if flags & 2:
                     for option_index in range(options_count):
-                        number, _, option_ref = struct.unpack_from(
-                            "<HHI", data, options_at + options_offset
+                        number, option_ref = struct.unpack_from(
+                            "<II", data, options_at + options_offset
                             + option_index * OPTION_RECORD)
                         print("        %d = %r" % (number, text(option_ref)))
     return 0

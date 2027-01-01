@@ -16,6 +16,13 @@ import ToolModuleCore
 /// generation nobody has mapped yet shows no tab content rather than another
 /// generation's offsets read as values.
 public enum MEAConfiguration {
+    /// The image's generation, where its map has not been checked on a dump.
+    public static func untriedMajor(_ analysis: FirmwareAnalysis) -> Int? {
+        let major = analysis.version.major
+        return MEConfigurationMap.untriedGenerations.contains(major)
+            && analysis.configuration?.isEmpty == false ? major : nil
+    }
+
     /// The tab's blocks — one per file, in the map's order — or none where the
     /// image's generation has no map.
     public static func build(_ analysis: FirmwareAnalysis,

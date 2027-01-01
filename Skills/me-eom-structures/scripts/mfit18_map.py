@@ -1,4 +1,4 @@
-"""Emit the CSME 18 configuration map from MFIT 18's rewritten database.
+"""Emit the configuration map of CSME 18 to 21 from MFIT's rewritten database.
 
 MFIT 18 no longer carries the 16-shaped `<Files project="…">` lists. Its
 database is a set of `<Files>` documents — one with the settings, one with the
@@ -28,8 +28,8 @@ Two kinds of place a file cannot state by size:
 A setting two platform documents state with different `config_type` or option
 lists is dropped and named: its words would be another platform's.
 
-    python3 mfit18_map.py <mfit-18.1.exe> > \\
-        Packages/MEFirmware/Sources/MEFirmware/Configuration/MEConfigurationMap+CSME18.swift
+    python3 mfit18_map.py --format json --tool 20.0 <mfit-20.exe> > \\
+        Packages/MEFirmware/MapSources/configuration/csme20.json
 
 Stdlib only, read-only, no network; read the diff, don't paste blind.
 """
@@ -161,8 +161,11 @@ def options_of(entry):
         return TWO_KINDS[kind]
     if kind != "fixed_options" or not entry["params"]:
         return None
+    # An option the panel hides is a record of its own, `'PSE TPM':{'value':'2',
+    # 'hidden':'true'}`: a dump may still hold its number.
+    params = re.sub(r"\{[^{}]*?'value'\s*:\s*('[^']*')[^{}]*\}", r"\1", entry["params"])
     table = {}
-    for label, number in re.findall(r"'([^']*)'\s*:\s*'([^']*)'", entry["params"]):
+    for label, number in re.findall(r"'([^']*)'\s*:\s*'([^']*)'", params):
         try:
             table[int(number, 0)] = label
         except ValueError:
@@ -272,13 +275,14 @@ def pretty_json(document):
 
 
 def json_document(name, files):
+    major = name.split(".")[0]
     return pretty_json({
         "schema": "byteripper.map/1",
         "kind": "configuration",
         "tool": name,
         "maps": [{
-            "id": "csme18",
-            "name": "CSME 18 (Flash Image Tool %s)" % name,
+            "id": "csme" + major,
+            "name": "CSME %s (Flash Image Tool %s)" % (major, name),
             "files": [{
                 "path": path,
                 "alias": alias,
@@ -354,13 +358,25 @@ def main():
     if output_format not in ("swift", "json"):
         print("--format is swift or json", file=sys.stderr)
         return 2
+    # The version the map is named by, where the file's own name has none of use.
+    tool = None
+    if "--tool" in argv:
+        at = argv.index("--tool")
+        tool = argv[at + 1]
+        del argv[at:at + 2]
     args = [a for a in argv if not a.startswith("-")]
     if not args:
         print(__doc__)
         return 2
     path = args[0]
     version = re.search(r"(\d+(?:\.\d+){1,3})", os.path.basename(path))
-    name = version.group(1) if version else os.path.basename(path)
+    name = tool or (version.group(1) if version else None)
+    if not name or not re.match(r"\d+(\.\d+)*$", name):
+        print("the file's name has no version: give --tool <version>", file=sys.stderr)
+        return 2
+    if output_format == "swift" and name.split(".")[0] != "18":
+        print("the Swift form is CSME 18's alone: give --format json", file=sys.stderr)
+        return 2
     docs = list(documents(open(path, "rb").read()))
     paths_of = paths(docs)
     words, conflicts = ui_items(docs)

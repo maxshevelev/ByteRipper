@@ -1,7 +1,9 @@
 import AppKit
 import AppPalette
 import XCTest
+import Localization
 import MEFirmware
+import MEPresentation
 import UEFIImage
 @testable import MEATool
 @testable import MEAToolUI
@@ -611,6 +613,25 @@ final class MEAToolFlowTests: XCTestCase {
         let landed = descendants(of: panel, NSTextField.self).map(\.stringValue)
         XCTAssertFalse(landed.contains("Analyzing the ME firmware…"),
                        "a finished analysis is not still analyzing: \(landed)")
+    }
+
+    /// A generation whose map no dump has confirmed says so over its rows, and
+    /// the warning goes with the next file.
+    func testAnUntriedMapIsNamedOverTheConfiguration() {
+        let controller = MEAToolViewController()
+        let block = MEAConfigurationBlock(alias: "A", detail: "/a, 1 byte", rows: [
+            MEAConfigurationRow(name: "Setting", identifier: "s", fitc: "No", mfs: "Yes")])
+        func isWarned() -> Bool {
+            let text = MEAText.configurationUntried(major: 21, in: Localization.appLanguage)
+            return descendants(of: controller.view, ToolNoticeBanner.self).contains { banner in
+                descendants(of: banner, NSTextField.self).contains { $0.stringValue.contains(text) }
+            }
+        }
+        controller.loadViewIfNeeded()
+        controller.showConfiguration([block], untriedMajor: 21)
+        XCTAssertTrue(isWarned())
+        controller.showConfiguration([block])
+        XCTAssertFalse(isWarned())
     }
 
     /// The Configuration tab's warnings and column names stay in sight: the

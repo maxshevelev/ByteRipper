@@ -18,6 +18,9 @@ final class ConfigurationMapTests: XCTestCase {
         XCTAssertEqual(MEConfigurationMap.forME(major: 15)?.name, MEConfigurationMap.csme15.name)
         XCTAssertEqual(MEConfigurationMap.forME(major: 16)?.name, MEConfigurationMap.csme16.name)
         XCTAssertEqual(MEConfigurationMap.forME(major: 18)?.name, MEConfigurationMap.csme18.name)
+        XCTAssertEqual(MEConfigurationMap.forME(major: 19)?.name, MEConfigurationMap.csme19.name)
+        XCTAssertEqual(MEConfigurationMap.forME(major: 20)?.name, MEConfigurationMap.csme20.name)
+        XCTAssertEqual(MEConfigurationMap.forME(major: 21)?.name, MEConfigurationMap.csme21.name)
         // A generation nobody has mapped reads nothing rather than another
         // generation's offsets.
         XCTAssertNil(MEConfigurationMap.forME(major: 17))
@@ -74,7 +77,7 @@ final class ConfigurationMapTests: XCTestCase {
     /// the platform's byte side by side. It is appended by `forME`, not written
     /// into a generated map — a regeneration must not lose it.
     func testEveryMapCarriesTheBoardsLockRecord() throws {
-        for major in [11, 12, 13, 14, 15, 16] {
+        for major in [11, 12, 13, 14, 15, 16, 18, 19, 20, 21] {
             let map = try XCTUnwrap(MEConfigurationMap.forME(major: major), "\(major)")
             let lock = try XCTUnwrap(map.file(at: "/home/mca/manuf_lock"), "\(major)")
             XCTAssertEqual(lock.alias, "ManufLock")
@@ -113,6 +116,41 @@ final class ConfigurationMapTests: XCTestCase {
         let ports = try XCTUnwrap(map.file(at: "/home/pavp/hdcp_ports"))
         XCTAssertEqual(ports.settings.map(\.name), ["Hdcp5kedisp1"])
         XCTAssertNil(map.file(at: "/home/icc/hash"))
+    }
+
+    /// 19 and 20 place what they share with 18 where 18 does; 21 moved two
+    /// settings of `cfg_rules`, which is why no map stands in for another.
+    func testTheLaterMapsAgainstTheEighteenOne() throws {
+        func places(_ map: MEConfigurationMap) -> [String: [Int]] {
+            Dictionary(uniqueKeysWithValues: map.files.flatMap { file in
+                file.settings.map {
+                    (file.path + " " + $0.name,
+                     [$0.offset, $0.length, $0.bits?.lowerBound ?? -1, $0.bits?.upperBound ?? -1])
+                }
+            })
+        }
+        func moved(_ map: MEConfigurationMap) -> [String] {
+            let eighteen = places(.csme18)
+            return places(map).filter { eighteen[$0.key] != nil && eighteen[$0.key] != $0.value }
+                .keys.sorted()
+        }
+        XCTAssertEqual(moved(.csme19), [])
+        XCTAssertEqual(moved(.csme20), [])
+        let rules = "/home/policy/cfgmgr/cfg_rules"
+        XCTAssertEqual(moved(.csme21), [rules + " MeClinkEnable", rules + " ProcEmulation"])
+
+        // An option beyond 16 bits keeps its whole number.
+        let emulation = try XCTUnwrap(MEConfigurationMap.csme21.file(at: rules)?
+            .settings.first { $0.name == "ProcEmulation" })
+        XCTAssertEqual(emulation.options?[0xFFFF_FFFE], "No Emulation")
+        XCTAssertNil(emulation.options?[0xFFFE])
+
+        // An option the tool hides is read by its own name.
+        XCTAssertEqual(MEConfigurationMap.csme21.file(at: rules)?
+            .settings.first { $0.name == "TPMTechnology" }?.options,
+                       [0: "dTPM", 1: "Intel (R) PTT", 2: "PSE TPM"])
+
+        XCTAssertEqual(MEConfigurationMap.untriedGenerations, [21])
     }
 
     /// The 18 map is MFIT 18's rewritten database: `<nvar>` places and

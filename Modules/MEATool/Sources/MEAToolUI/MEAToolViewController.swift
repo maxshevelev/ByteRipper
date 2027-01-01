@@ -83,6 +83,8 @@ import ToolModuleKit
     private var isOEMConfigurationMissing = false
     /// Intel's defaults are another build's than the ME's code.
     private var isIntelConfigurationForeign = false
+    /// The generation, where its map has not been checked on a dump.
+    private var untriedConfigurationMajor: Int?
     /// The tab on screen.
     private var tabIndex = 0
     /// True while state is being shown — a selection the code made is not news,
@@ -891,12 +893,14 @@ import ToolModuleKit
 
     /// The Configuration tab's blocks, fed and kept the way the summary's are.
     func showConfiguration(_ blocks: [MEAConfigurationBlock], isOEMMissing: Bool = false,
-                           isIntelForeign: Bool = false) {
+                           isIntelForeign: Bool = false, untriedMajor: Int? = nil) {
         guard blocks != configurationBlocks || isOEMMissing != isOEMConfigurationMissing
-                || isIntelForeign != isIntelConfigurationForeign else { return }
+                || isIntelForeign != isIntelConfigurationForeign
+                || untriedMajor != untriedConfigurationMajor else { return }
         configurationBlocks = blocks
         isOEMConfigurationMissing = isOEMMissing
         isIntelConfigurationForeign = isIntelForeign
+        untriedConfigurationMajor = untriedMajor
         renderConfiguration()
         selectTab(tabIndex)
         if !blocks.isEmpty {
@@ -975,6 +979,9 @@ import ToolModuleKit
 
         let columns = configurationColumns
         var notices: [String] = []
+        if let major = untriedConfigurationMajor {
+            notices.append(MEAText.configurationUntried(major: major, in: Localization.appLanguage))
+        }
         if isIntelConfigurationForeign {
             notices.append(MEAText.configurationIntelForeign(in: Localization.appLanguage))
         }

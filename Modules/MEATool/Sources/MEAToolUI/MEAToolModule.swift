@@ -464,7 +464,8 @@ struct MEAParkedState: PersistableToolSessionState {
         controller.showSummary(MEASummary.build(analysis, pending: pending))
         controller.showConfiguration(MEAConfiguration.build(analysis, in: Localization.appLanguage),
                                      isOEMMissing: analysis.isOEMConfigurationMissing == true,
-                                     isIntelForeign: analysis.isIntelConfigurationForeign == true)
+                                     isIntelForeign: analysis.isIntelConfigurationForeign == true,
+                                     untriedMajor: MEAConfiguration.untriedMajor(analysis))
         show()
         checkWhetherClean()
         loadFileNames()

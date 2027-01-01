@@ -12,7 +12,8 @@ final class MEConfigurationDataTests: XCTestCase {
             ("csme13Desktop", 27, 61), ("csme14", 31, 71),
             ("csme14Desktop", 27, 65), ("csme15", 38, 85),
             ("csme15Desktop", 35, 77), ("csme16", 40, 88),
-            ("csme18", 32, 67),
+            ("csme18", 32, 67), ("csme19", 26, 62),
+            ("csme20", 31, 65), ("csme21", 35, 68),
         ]
         for (id, files, settings) in expected {
             let map = MEConfigurationData.map(id: id)

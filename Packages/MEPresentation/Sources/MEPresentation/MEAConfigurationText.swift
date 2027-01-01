@@ -60,6 +60,11 @@ extension MEAText {
         L("Intel's default settings (intel.cfg) are from another version of the ME. The likely cause is a BIOS or ME update.", in: language)
     }
 
+    /// What the tab says where the generation's map has not met a dump yet.
+    public static func configurationUntried(major: Int, in language: AppLanguage) -> String {
+        L("The layout of the CSME %1$@ settings is taken from Flash Image Tool and has not been checked against a dump. Values may be wrong.", in: language, String(major))
+    }
+
     /// What the MFS column shows for a file the engine keeps encrypted.
     public static func configurationEncrypted(in language: AppLanguage) -> String {
         L("encrypted", in: language)

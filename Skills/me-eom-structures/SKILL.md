@@ -96,6 +96,9 @@ python3 Skills/me-eom-structures/scripts/mfit18_map.py ~/Downloads/1/mfit-18.1.e
     --format json > Packages/MEFirmware/MapSources/configuration/csme18.json
 ```
 
+MFIT 19, 20 and 21 keep this shape: the same command with `--tool 20.0`, where
+the file's own name says no more than `mfit-20.exe`.
+
 The same rules apply in the new shape: `length="dynamic"` is a place only the
 plugin knows and is read when the file is one setting of a numeric kind, the
 width taken from the kind; an `<nvar>` with no `<physical>` is a build input or
