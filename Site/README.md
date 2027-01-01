@@ -45,13 +45,12 @@ The system disk is small, so everything the films are made of and made into live
 9. Before a render, look at a still of every outline in both languages; after it, at a contact sheet of the whole film.
 10. All texts, the captions, the titles, the closing card and the card on the site, go to the Translator session for review before the render.
 
-## Pages of the films
+## The cards' popups
 
-`articles.mjs` holds the pages of single films, in English and Russian: the
-heading, the text and the second each part starts at. `build.mjs` makes them
-from the head and the footer of `site.html`; a new page also goes into
-`.gitignore` and into the list `publish.sh` checks. `?t=60` starts the film at
-that second.
+A card opens a popup with a short description, two pictures and its film.
+`cards.mjs` holds the descriptions and the captions, in English and Russian.
+`node pictures.mjs [FILM …]` cuts the pictures out of the finished films; after
+a film is rendered again, check the moments it names.
 
 On a phone or a tablet `film.js` plays a film in full screen from its start, and a
 swipe down closes it; the animation on the front page stays in its place.
@@ -60,7 +59,7 @@ swipe down closes it; the animation on the front page stays in its place.
 
 `stat.js` counts page views, films and downloads in PostHog: `$pageview`,
 `$pageleave`, `film_started` and `film_watched` (`film`, `place`: `front`,
-`dialog` or `page`, `percent`: 25, 50, 75, 95 of the film really played) and
+`dialog` or `card`, a task card's popup, `percent`: 25, 50, 75, 95 of the film really played) and
 `download_clicked` (`to`). They go to the app's
 project with `edition: "site"`: the app's dashboard leaves that edition out,
 the dashboard "ByteRipper website" shows only it. The film on the front page

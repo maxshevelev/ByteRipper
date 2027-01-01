@@ -25,7 +25,7 @@
       for (const p of [25, 50, 75, 95]) if (p > told && (100 * played) / v.duration >= p) { told = p; send("film_watched", { film: name(), place, percent: p }); }
     });
   };
-  for (const [id, place] of [["v", "front"], ["fv", "dialog"], ["av", "page"]]) { const v = document.getElementById(id); if (v) watch(v, place); }
+  for (const [id, place] of [["v", "front"], ["fv", "dialog"], ["cv", "card"]]) { const v = document.getElementById(id); if (v) watch(v, place); }
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.("a"); if (!a) return;
     const to = a.dataset.dl ?? (/ByteRipperWeb\/releases/.test(a.href) ? "portable" : a.href === "https://maxshevelev.github.io/ByteRipperWeb/" ? "browser" : null);

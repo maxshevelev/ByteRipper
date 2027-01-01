@@ -1,10 +1,10 @@
 // On a phone or a tablet a film plays in full screen from its start, and a swipe down closes it. The front page's own animation (#v) stays where it is.
 {
   const iPhone = /iPhone|iPod/.test(navigator.userAgent), full = () => document.fullscreenElement ?? document.webkitFullscreenElement;
-  if (document.documentElement.classList.contains("touch")) for (const id of ["fv", "av"]) {
+  if (document.documentElement.classList.contains("touch")) for (const id of ["fv", "cv"]) {
     const v = document.getElementById(id); if (!v) continue;
-    const dlg = v.closest("dialog"); let on = false, from = null;
-    const shut = () => { on = false; v.style.touchAction = ""; if (dlg?.open) dlg.close(); else v.pause(); };
+    const dlg = id === "fv" ? v.closest("dialog") : null; let on = false, from = null;
+    const shut = () => { on = false; v.style.touchAction = ""; if (dlg?.open) dlg.close(); else { v.pause(); v.dispatchEvent(new Event("shut")); } };
     // The iPhone opens its own full screen player for a video that is not marked as inline, and closes it by a swipe itself.
     v.removeAttribute("playsinline");
     if (iPhone) { v.addEventListener("webkitendfullscreen", () => { if (v.webkitPresentationMode !== "picture-in-picture") shut(); }); continue; }

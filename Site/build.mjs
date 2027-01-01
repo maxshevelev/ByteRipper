@@ -1,16 +1,16 @@
 // node build.mjs: makes the pages of every language from site.html into page/. English is the front page, the others have folders of their own.
 // In site.html an element with data-LANG is kept in that language's page only, and {{name}} is filled in here.
-import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { ARTICLES } from "./articles.mjs";
+import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { CARDS } from "./cards.mjs";
 const root = import.meta.dirname, SITE = "https://maxshevelev.github.io/ByteRipper/", MAIN = "en";
 const url = (l, slug) => SITE + (l === MAIN ? "" : l + "/") + (slug ? slug + "/" : "");
 // The words of one language that are not in site.html. `takes`: the browser languages this page is the best answer to.
 const L = {
   en: { name: "English version", locale: "en_US", author: "Maxim Shevelev", takes: ["en"], title: "ByteRipper – BIOS and EC dump editor", description: "Free BIOS and EC dump editor for repair shops and anyone learning how firmware works: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.",
-    from: "Play from", all: "All tasks", more: "Other tasks", get: "Try it on your own dump", tell: "ByteRipper is free and open source, for Windows, macOS and the browser.", go: "Download ByteRipper", about: "Read",
+   
     over: "Start over", play: "Play", pause: "Pause", close: "Close", watch: "Watch", voiced: "with voice-over", mute: "no sound", soon: "Video coming soon", own: ["Don’t see your task?", "Tell us what you do with dumps, and it may become the next feature.", "Tell us on GitHub"],
     film: "ME region check, Lenovo board data, comparison with the minimap, search inside compressed sections, microcode update" },
   ru: { name: "Русская версия", locale: "ru_RU", author: "Максим Шевелев", takes: ["ru", "uk", "be", "kk"], title: "ByteRipper – редактор дампов BIOS и EC", description: "Бесплатный редактор дампов BIOS и EC для ремонтных мастерских и для тех, кто изучает устройство прошивки: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение дампов. Windows, macOS и браузер.",
-    from: "Смотреть с", all: "Все задачи", more: "Другие задачи", get: "Попробуйте на своём дампе", tell: "ByteRipper – бесплатная программа с открытым исходным кодом: для Windows, macOS и в браузере.", go: "Скачать ByteRipper", about: "Подробнее",
+   
     over: "Начать сначала", play: "Воспроизвести", pause: "Пауза", close: "Закрыть", watch: "Смотреть", voiced: "с озвучкой", mute: "без звука", soon: "Ролик готовится", own: ["Нет вашей задачи?", "Расскажите, что вы делаете с дампами: это может стать следующей фичей.", "Написать на GitHub"],
     film: "Проверка ME-региона, данные платы Lenovo, сравнение с миникартой, поиск внутри сжатых секций, обновление микрокода" },
 };
@@ -33,11 +33,6 @@ const Q=[
 ['Что программа передаёт автору?','Анонимную статистику: какими командами и инструментами пользуются, действующие настройки, размер файла с точностью до класса, версии программы и системы, страну и сведения об ошибках. Имена и содержимое файлов, адреса в дампе и введённый текст не передаются. Статистику можно отключить в настройках.','What does the program send its author?','Anonymous statistics: which commands and tools are used, the settings in force, the size class of files, the program and system versions, the country and error reports. File names and contents, addresses in the dump and typed text are never sent. You can switch it off in Settings.'],
 ['Почему Windows показывает предупреждение?','Сборка для Windows пока не подписана, поэтому SmartScreen предупреждает при первом запуске. Выберите «Подробнее», затем «Выполнить в любом случае».','Why does Windows show a warning?','The Windows build is not code-signed yet, so SmartScreen warns on the first launch. Choose More info, then Run anyway.'],
 ['Можно ли испортить исходный файл?','Изменения попадают в файл только после сохранения, а до этого отмечены красным и отменяются по шагам.','Can I damage the original file?','Changes reach the file only when you save. Until then they are shown in red and can be undone step by step.']];
-// A section's button, and ?t=SECONDS in the address, play the film from that place.
-const ARTICLE_JS = `<script>{const v=document.getElementById('av'),go=s=>{v.currentTime=s;v.play().catch(()=>{})};
-for(const b of document.querySelectorAll('[data-at]'))b.onclick=()=>{go(+b.dataset.at);v.scrollIntoView({block:'center'})};
-const t=+new URLSearchParams(location.search).get('t');if(t>0)go(t);
-const l=document.getElementById('lang');l.onclick=()=>{try{localStorage.setItem('lang',l.lang)}catch{}}}</script>`;
 const langs = Object.keys(L), src = fs.readFileSync(path.join(root, "site.html"), "utf8");
 // What a search engine and a messenger read in the head of a page: its address in every language, its card and its data.
 const head = (l, slug, t, image, graph) => [`<link rel="canonical" href="${url(l, slug)}">`, ...langs.map((x) => `<link rel="alternate" hreflang="${x}" href="${url(x, slug)}">`), `<link rel="alternate" hreflang="x-default" href="${url(MAIN, slug)}">`,
@@ -53,7 +48,10 @@ const SPEAKER = (on) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4
 // A task's film plays with its voice-over when page/FILM-voice-LANG.mp4 is there, its length read off the file; else the silent film and the length written above.
 const voiced = (f, l) => fs.existsSync(path.join(root, "page", `${f}-voice-${l}.mp4`)), seconds = (file) => +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString();
 const length = (f, l) => { const s = Math.round(seconds(path.join(root, "page", `${f}-voice-${l}.mp4`))); return l === "ru" ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${Math.floor(s / 60)} min ${s % 60} s`; };
-const page = (film) => ARTICLES.find((a) => a.film === film), clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+// A task's button with its film's length and sound, in the card and in the popup the card's title opens, and that popup's contents.
+const watch = (x, l, e, t) => { const v = voiced(x[4][0], l); return `<div class="go"><button data-film="${x[4][0]}"${v ? " data-voice" : ""}>${t.watch}, ${v ? length(x[4][0], l) : x[4][e ? 2 : 1]}</button><span class="snd">${SPEAKER(v)}${v ? t.voiced : t.mute}</span></div>`; };
+const popup = (x, l, e, t, up) => { const k = x[4]?.[0] ?? "compare", [text, pics, note] = CARDS[k][l];
+  return `<template><h2 id="ct">${x[e]}</h2>${x[4] ? watch(x, l, e, t) : `<small>${t.soon}</small>`}<div class="stage"></div>${text.map((p) => `<p>${p}</p>`).join("")}${pics.map((c, i) => `<figure><img src="${up}pic-${k}-${i + 1}-${l}.jpg" width="1280" height="704" alt="${esc(c)}"><figcaption>${c}</figcaption></figure>`).join("")}${note ? `<small>${note}</small>` : ""}</template>`; };
 for (const l of langs) {
   const t = L[l], e = l === "en" ? 2 : 0, up = l === MAIN ? "" : "../", to = langs.find((x) => x !== l);
   const fill = {
@@ -64,7 +62,7 @@ for (const l of langs) {
     choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
 if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}'){let h='';try{h=document.referrer?new URL(document.referrer).host:'direct'}catch{}const q=new URLSearchParams(location.search);if(h&&h!==location.host)q.set('from',h);location.replace(k+'/'+(q.size?'?'+q:'')+location.hash)}}</script>\n`,
     switch: `<a id="lang" lang="${to}" hreflang="${to}" href="${to === MAIN ? "../" : up + to + "/"}" aria-label="${L[to].name}">${to.toUpperCase()}</a>`,
-    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3>${page(x[4]?.[0]) ? `<a href="${page(x[4][0]).slug}/">${x[e]}</a>` : x[e]}</h3><p>${x[e + 1]}</p>${x[4] ? `<div class="go">${voiced(x[4][0], l) ? `<button data-film="${x[4][0]}" data-voice>${t.watch}, ${length(x[4][0], l)}</button><span class="snd">${SPEAKER(true)}${t.voiced}</span>` : `<button data-film="${x[4][0]}">${t.watch}, ${x[4][e ? 2 : 1]}</button><span class="snd">${SPEAKER(false)}${t.mute}</span>`}</div>` : `<small>${t.soon}</small>`}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
+    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3><button data-card>${x[e]}</button></h3><p>${x[e + 1]}</p>${x[4] ? watch(x, l, e, t) : `<small>${t.soon}</small>`}${popup(x, l, e, t, up)}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
     questions: Q.map((q) => `<div><dt>${q[e]}</dt><dd>${q[e + 1]}</dd></div>`).join("\n"),
   };
   const make = (text, f, w) => { const html = text.replace(/<(span|p) data-(\w\w)>([\s\S]*?)<\/\1>/g, (_, tag, x, inner) => (x !== l ? "" : tag === "p" ? `<p>${inner}</p>` : inner))
@@ -72,24 +70,10 @@ if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.s
     if (/data-(ru|en)>/.test(html)) throw Error("a text of another language is left in " + l); return html; };
   const write = (dir, html) => { fs.mkdirSync(path.join(root, "page", dir), { recursive: true }); fs.writeFileSync(path.join(root, "page", dir, "index.html"), html); };
   write(l === MAIN ? "" : l, make(src, fill, t));
-  for (const a of ARTICLES) {
-    const w = a[l], up = l === MAIN ? "../" : "../../", mp4 = `${a.film}-${l}.mp4`, jpg = `poster-${a.film}-${l}.jpg`, other = `${to === MAIN ? up : up + to + "/"}${a.slug}/`;
-    const parts = [...w.parts].map(([s, h, text]) => `<section><h2>${h}</h2><p>${text}</p><button data-at="${s}">${t.from} ${clock(s)}</button></section>`).join("\n");
-    const main = `<main id="top" class="w art"><h1>${w.title}</h1><p class="lead">${w.lead}</p>
-<video id="av" controls muted playsinline preload="metadata" poster="${up}${jpg}" src="${up}${mp4}" aria-label="${esc(w.title)}"></video>${w.note ? `<small>${w.note}</small>` : ""}
-<section><h2>${w.how[0]}</h2><p>${w.how[1]}</p></section>
-${parts}
-<aside><h2>${t.get}</h2><p>${t.tell}</p><a class="b hot" href="../#get">${t.go}</a></aside>
-<nav aria-label="${t.more}"><h2>${t.more}</h2><ul>${ARTICLES.filter((x) => x !== a).map((x) => `<li><a href="../${x.slug}/">${x[l].title}</a></li>`).join("")}<li><a href="../#tasks">${t.all}</a></li></ul></nav></main>`;
-    const video = { "@type": "VideoObject", name: w.title, description: w.description, thumbnailUrl: SITE + jpg, contentUrl: SITE + mp4, uploadDate: a.date + "T12:00:00+01:00", duration: a.length, inLanguage: l, isFamilyFriendly: true,
-      hasPart: [...w.parts].sort((x, y) => x[0] - y[0]).map(([s, h], i, all) => ({ "@type": "Clip", name: h, startOffset: Math.floor(s), endOffset: Math.floor(all[i + 1]?.[0] ?? a.seconds), url: `${url(l, a.slug)}?t=${Math.floor(s)}` })) };
-    const f = { ...fill, up, title: `${w.title} – ByteRipper`, description: esc(w.description), choose: "", links: head(l, a.slug, w, jpg, [video, app(l)]), switch: fill.switch.replace(/href="[^"]*"/, `href="${other}"`) };
-    write(path.join(l === MAIN ? "" : l, a.slug), make(src.replace(/<main[\s\S]*<\/main>/, () => main).replace(/<script>\{[\s\S]*?\}<\/script>(?=\n<script src)/, () => ARTICLE_JS).replace(/(<a class="(?:logo|n)" href=")#(\w+)/g, (_, x, h) => x + "../" + (h === "top" ? "" : "#" + h)), f, t));
-  }
 }
 // The list of the pages for search engines; every entry names the page in the other languages too.
 const entry = (slug) => langs.map((l) => `<url><loc>${url(l, slug)}</loc>${langs.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x, slug)}"/>`).join("")}<xhtml:link rel="alternate" hreflang="x-default" href="${url(MAIN, slug)}"/></url>`).join("\n");
-fs.writeFileSync(path.join(root, "page", "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${["", ...ARTICLES.map((a) => a.slug)].map(entry).join("\n")}\n</urlset>\n`);
+fs.writeFileSync(path.join(root, "page", "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${entry("")}\n</urlset>\n`);
 // The statistics: the script of this folder, and PostHog's SDK as the web edition installs it, served from this site.
 // PostHog answers "Ok" to a wrong key and drops the events, so a cut key has to fail here.
 if (!/TOKEN = "phc_\w{44}"/.test(fs.readFileSync(path.join(root, "stat.js"), "utf8"))) throw new Error("stat.js: the PostHog key is not whole");

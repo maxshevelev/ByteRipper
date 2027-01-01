@@ -11,10 +11,9 @@ page/sitemap.xml
 page/stat.js
 page/film.js
 page/posthog.js
-page/serial-number-windows-key/
-page/intel-me-region/
 page/*.mp4
 page/poster-*.jpg
 page/records-*.jpg
 # The manufacturers' update files the films open.
 demo/*.[0-9][0-9][0-9]
+page/pic-*.jpg
