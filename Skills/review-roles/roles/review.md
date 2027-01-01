@@ -161,11 +161,28 @@ that drifts there goes back to be cut down.
 8. **Closed** is what `roles/verifier.md` says it is. Close the ticket, and
    make sure the last reviewer called `ghidra_done`.
 
-Between modules, and when the session starts: read `ghidra_tickets` with
-`state: "open"` (remarks from other Macs' checks on this Mac's reviews are
-answered by the next reviewer you brief for that module), open
-`ghidra_type_proposals` you can vote on, and `ghidra_issues`. Do not poll
-a running subagent: its report reaches you when it ends.
+## The board
+
+Remarks and proposals do not reach you by themselves: nobody is told of them,
+and a module you closed can get a remark the next day. Read the board when the
+session starts, between modules and before it ends (ghidra-review, X11):
+
+- `ghidra_tickets` with `state: "open"`, once with `author` =
+  `Reviewer · {{mac}}`. Remarks from other Macs' checks on this Mac's reviews
+  come before a new module: brief a reviewer for that module with them as
+  numbered fixes. This needs no new order from the person, unless the person
+  said to stop.
+- `ghidra_type_proposals` with `state: "open"`: vote on those no reviewer of
+  this session made and whose code you can check.
+- `ghidra_issues`, as X10 says.
+
+When you work unattended, set yourself a repeating check of these three, about
+once an hour, with the means your program has (in Claude Code `/loop`, a
+scheduled wake-up or a cron entry), at the start of the session, and keep it
+while nothing is in work. Where nothing is new, end the check without a
+report. If your program has no such means, tell the person, so that they start
+you again from time to time. The person's "stop" ends the check too. Do not
+poll a running subagent: its report reaches you when it ends.
 
 ## Reporting to the person
 

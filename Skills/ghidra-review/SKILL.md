@@ -187,7 +187,8 @@ module follows a function from its C alone. Every review applies eight rules.
    a tool goes to `ghidra_report_issue` once (read `ghidra_issues` first): the
    call, its arguments, what came back, what was expected. A `busy` (503)
    answer is not a defect: the server runs only a few modules' Ghidra at
-   once, and all of them are held; wait a few minutes and repeat the same
+   once, and all of them are held, or too little memory is free for another
+   (the text says which); wait a few minutes and repeat the same
    call, do not report it and do not retry in a tight loop.
 7. **The module is described.** The description is an article for a service
    technician who does not program, in the fixed structure of
@@ -385,6 +386,11 @@ intermediate state and is reported as one.
   - at `waiting_for_data`, send what the note asks with `ghidra_report_issue`, naming the id.
   A reviewer working under a lead tries and reports; the lead confirms. The lead puts the waiting reports that a module's work can show into that module's brief.
   Why: on 2026-12-29 13 of the 35 newest reports waited for confirmation, some for four days, though the fixes were installed: only the lead's role text named the step.
+- **X11.** The board is read again and again, not only when a module is opened: nobody is told of a remark, and a closed review gets remarks too. The session that runs the reviews (the lead, or the one agent that works alone) reads, when it starts, after each module and before it ends:
+  - `ghidra_tickets` with `state: "open"`, and `author` = each name its reviews are written under. An open remark on its own review comes before a new module: take the module, fix or answer each remark (`ghidra_ticket_reply`), publish, give it back;
+  - `ghidra_type_proposals` with `state: "open"`: vote on those it did not make and whose code it can check (`ghidra_type_vote`), and answer an objection to its own. With `state: "agreed"`: its own module's next `ghidra_publish` settles one.
+  A session that works unattended also sets itself a repeating check, about once an hour, with the means its program has (in Claude Code `/loop`, a scheduled wake-up or a cron entry), and keeps it while it waits with no module in work. The check is these three calls; where nothing is new, it ends there, without a report. Without such a means, say so to the person in the last report. The person's "stop" ends the check too. A reviewer subagent sets none: the lead does.
+  Why: an agent working on its own closed a module, and five remarks made an hour later would never have reached it.
 
 ## 5. Library functions
 
