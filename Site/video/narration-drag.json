@@ -199,10 +199,14 @@
     },
     {
      "at": 14.7,
-     "text": "The settings are back to factory, but the dump is not what it was: the reset was written as a new record too. That is why dumps of one board almost always differ in NVRAM.",
+     "text": "The settings are back to factory, but the dump is not what it was: the reset was written as a new record too.",
      "say": "The settings are back to factory, but the dump is not what it was. The reset was written as a new record too. That is why dumps of one board almost always differ in N V RAM.",
      "hold": 25,
-     "pause": 0.3
+     "pause": 0.3,
+     "then": [
+      7.2,
+      "That is why dumps of one board almost always differ in NVRAM."
+     ]
     }
    ],
    [

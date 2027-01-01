@@ -12,7 +12,7 @@
 .fd{width:236px;padding:34px 10px 12px;border-radius:9px;background:#26282c;box-shadow:0 12px 34px #0008;color:#e9ecee;font:500 15px/1 Onest}.fd>b{position:absolute;left:14px;top:11px;font-weight:600;font-size:13px;color:#aeb6ba}.fl{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;border-radius:6px;white-space:nowrap}.fl.on{background:#2f6feb}.fl:before,.pl:before{content:"";flex:none;width:19px;height:24px;border-radius:3px;background:linear-gradient(225deg,#26282c 6px,#cfd8dc 6.5px)}
 .pl{display:flex;align-items:center;gap:9px;padding:8px 14px 8px 10px;border-radius:8px;background:#33415cf2;border:1px solid #7fa6ff;color:#fff;font:600 15px/1 Onest;box-shadow:0 8px 22px #000a;white-space:nowrap}.pl+.pl{margin-top:4px}
 .ln{position:absolute;height:3px;margin-top:-1.5px;background:#ff9f0a;transform-origin:0 50%}
-#cap{position:absolute;left:40px;right:40px;top:650px;height:70px;display:grid;align-content:center;text-align:center}
+/* the site trims 60px off each side of a film and fades the next 29 */#cap{position:absolute;left:90px;right:90px;text-wrap:balance;top:650px;height:70px;display:grid;align-content:center;text-align:center}
 #card{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:26px;padding:0 120px}
 #card img{width:132px;display:none}#card p{white-space:pre-line;line-height:1.45}#card h1{margin:0;font:350 66px/1.08 "Source Serif 4"}#card p{margin:0;color:#b5cbc4;font-size:24px}</style>
 <style id="en" media="not all">#card h1{font-family:Newsreader;font-weight:400}</style><div id="win"><div id="cam"><img id="a"><img id="b"><div id="lay"></div><div id="hls"></div><div id="ring"></div><svg id="cur" viewBox="0 0 26 26"><path d="M2 2v19l5-4.6 3.3 7.4 3.4-1.5-3.2-7.2H17z" fill="#fff" stroke="#000" stroke-width="1.4"/></svg></div><div id="nts"></div></div><div id="cap"></div>
@@ -50,7 +50,7 @@ async function voice(){H=2.2;const F=new URLSearchParams(location.search).get('f
 Z.forEach((z,i)=>{const ls=N.scenes[i];if(!ls?.length)return;const P=[],s=[],B=busy(z);let n=0;z.cue=[];
 if(!i){P.push([0,0,.25,0,.25],[.25,.25,0,1,LEAD-.25]);n=LEAD;ls[0].at=Math.max(ls[0].at,.25);if(ls[0].at>.25)n+=play(P,n,.25,ls[0].at,0,B)}else if(ls[0].at>0)n+=play(P,n,0,ls[0].at,0,B);
 ls.forEach((l,j)=>{const a=l.at,b=j+1<ls.length?ls[j+1].at:z.d,h=Math.min(b,Math.max(a,l.hold??a)),need=len[`${i}-${j}`]+(l.pause??.5);
-s.push([i||j?n:0,l.text]);z.cue.push([n,`${i}-${j}`]);
+s.push([i||j?n:0,l.text]);if(l.then)s.push([n+l.then[0],l.then[1]]);/* a line too long for two rows: its second sentence, at the second it is said */z.cue.push([n,`${i}-${j}`]);
 if(b-a>=need)n+=play(P,n,a,b,need,B);else{P.push([n,a,h-a,0,h-a]);n+=h-a;P.push([n,h,0,1,need-(b-a)]);n+=need-(b-a);P.push([n,h,b-h,0,b-h]);n+=b-h}});
 P.push([n,z.d,0,1,1.2]);n+=1.2; // the last frame of a scene stays 1.2 s after its last line (user, 2026-12-25)
 z.P=P.filter(p=>p[4]>0);z.s=s;z.d=n});
