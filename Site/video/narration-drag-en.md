@@ -1,4 +1,4 @@
-# The film on files, panes and tabs with the mouse: the voice-over
+# The film “Dragging files, panes and tabs”: the voice-over
 
 Made from `narration-drag.json`, which holds it with its timing in the scenes; edit it there. Reviewed by ByteRipper Translator.
 
