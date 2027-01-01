@@ -484,6 +484,16 @@ reaches the part of the site that is about them.
 - The first stage is reading only: no module is created, taken or published
   there (the person, 2026-12-27). Its address, for the time of the trial service,
   is `https://bserver.taila1bfc9.ts.net`.
+- Before the second stage lets an outside token create, take, write or publish,
+  these guard the shared Ghidra pool and are in place first (the security review,
+  2027-01-01): a limit on the body of each write, preview and library route, with
+  a deadline for the whole body, so that calls waiting in the line cannot together
+  take more memory than there is; the per-account places cap (§9, the account's
+  limits) counts the lasting work too — a publish, a dry run, a done — because a
+  dry run needs no lease and one per holder and module would otherwise let one
+  account camp a place on every module; and the busy text names no other account's
+  holder to a stranger, saying `held by another account` instead, the exact word
+  the user's when the circle opens.
 
 ### What an observer does not see
 
