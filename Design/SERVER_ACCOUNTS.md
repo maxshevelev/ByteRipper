@@ -394,6 +394,22 @@ reaches the part of the site that is about them.
   as the other limits. A revoked token does not count, and renewing one makes no
   further one. An account that has more already, or whose number is lowered,
   keeps its tokens and makes no new one until it is below the number.
+- An account has at most 5 modules in work and 2 of the analysis pool's Ghidra
+  processes at once, over all its tokens (the person, 2027-01-01). The pool holds
+  a limited number of processes, not of modules (`TOOL_CONTRACTS.md` M10, M13):
+  an idle module's process is saved and ended to make room, so a module in work
+  costs a place only while a call of its own runs. Both caps are changed in the
+  console for everybody or for one account, an empty field giving the standard
+  back, and hold at once without a restart, written to the activity with who
+  changed what, as the other limits. Lowered below what an account already holds,
+  neither takes anything away: the account gets no new module or place until it is
+  under the limit, and no running work is ever ended. The places cap counts an
+  account's calls waiting in the line together with those running. Because the
+  number of places can itself be lowered in the console, the places an account may
+  hold at once is the smaller of its own limit and one less than the pool (at
+  least one), so one account can never fill the pool while another waits. These
+  limits are the account's alone: the user's own sessions have none (the person,
+  2027-01-01).
 - So the site at the public entrance is there when the service opens, not after
   it: sign-in and the first change of the password, the account's tokens, its
   usage, its profile, its issues and tickets.
