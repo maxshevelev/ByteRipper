@@ -25,7 +25,7 @@ async function stageAt() {
   const cdp = (method, params = {}) => new Promise((r, j) => { w.set(++id, (d) => (d.error ? j(Error(d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
   const js = async (e) => { const r = await cdp("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails)); return r.result.value; };
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1.5, mobile: false });
-  await cdp("Page.navigate", { url: `http://127.0.0.1:${srv.address().port}/video/${stage}.html?l=${lang}&f=${film}&v=${voice}` }); // Eight Chromes start at once on a busy machine: wait for the stage's script, not a fixed time.
+  await cdp("Page.navigate", { url: `http://127.0.0.1:${srv.address().port}/video/${stage}.html?l=${lang}&f=${film}&v=${voice}${only && process.env.CLEAN ? "&clean=1" : ""}` }); // Eight Chromes start at once on a busy machine: wait for the stage's script, not a fixed time.
   for (let i = 0; !(await js("typeof init==='function'").catch(() => false)); i++) { if (i > 200) throw Error("the stage did not load"); await sleep(150); } await js("init()");
   const grab = async (t) => { await js(`render(${t});Promise.all([...document.images].map(i=>i.decode()))`); return Buffer.from((await cdp("Page.captureScreenshot", { format: only ? "jpeg" : "png", ...(only ? { quality: 93 } : {}) })).data, "base64"); };
   return { js, grab };

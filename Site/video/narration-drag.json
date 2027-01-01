@@ -1,0 +1,286 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "text": "Дамп сняли до сборки ноутбука. Потом плату включили и поменяли настройки в BIOS. Что изменилось в прошивке?",
+     "say": "Дамп сняли до сборки ноутбука. Потом плату включили и поменяли настройки в биос. Что изменилось в прошивке?",
+     "hold": 7.4,
+     "pause": 0.4
+    },
+    {
+     "at": 7.8,
+     "text": "Сравним дампы до и после. И попробуем обойтись одной мышью, не открыв ни одного меню.",
+     "say": "Сравним дампы: до… и после. И попробуем обойтись одной мышью, не открыв ни одного меню.",
+     "hold": 13.6,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Берём сразу два файла и бросаем в окно. Они открылись рядом и уже сравниваются.",
+     "say": "Берём сразу два файла и бросаем в окно. Они открылись рядом и уже сравниваются.",
+     "hold": 6,
+     "pause": 0.4
+    },
+    {
+     "at": 6.3,
+     "text": "Отличается всего пара килобайт из шестнадцати мегабайт, на глаз их не найти. Нажимаем кнопку «Следующее различие».",
+     "say": "Отличается всего пара килобайт из шестнадцати мегабайт, на глаз их не найти. Нажимаем кнопку «Следующее различие».",
+     "hold": 12.6,
+     "pause": 0.3
+    },
+    {
+     "at": 12.9,
+     "text": "Старую запись Setup BIOS не переписал: он пометил её удалённой, а в той же области NVRAM добавил новую.",
+     "say": "Старую запись сетап биос не переписал: он пометил её удалённой, а в той же области эн-ви-рам добавил новую.",
+     "hold": 23,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Теперь вернём заводские настройки и снимем дамп ещё раз. Третий файл перетаскиваем в окно, и программа показывает, что с ним можно сделать.",
+     "say": "Теперь вернём заводские настройки и снимем дамп ещё раз. Третий файл перетаскиваем в окно, и программа показывает, что с ним можно сделать.",
+     "hold": 7.5,
+     "pause": 0.4
+    },
+    {
+     "at": 8.6,
+     "text": "Вставить в начало, дописать в конец или заменить текущий файл. Нам нужна замена.",
+     "say": "Вставить в начало, дописать в конец или заменить текущий файл. Нам нужна замена.",
+     "hold": 14,
+     "pause": 0.3
+    },
+    {
+     "at": 14.7,
+     "text": "Настройки снова заводские, а дамп не стал прежним: сброс тоже сохранён как новая запись. Поэтому дампы одной платы почти всегда различаются в NVRAM.",
+     "say": "Настройки снова заводские, а дамп не стал прежним: сброс тоже сохранён как новая запись. Поэтому дампы одной платы почти всегда различаются в эн-ви-рам.",
+     "hold": 25,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Теперь чистый BIOS с сайта производителя. Бросаем его на полосу новой вкладки вверху, и он открывается в новой вкладке.",
+     "say": "Теперь чистый биос с сайта производителя. Бросаем его на полосу новой вкладки вверху, и он открывается в новой вкладке.",
+     "hold": 7.5,
+     "pause": 0.4
+    },
+    {
+     "at": 8.6,
+     "text": "Оба дампа платы остались в первой. У каждой вкладки своя пара панелей.",
+     "say": "Оба дампа платы остались в первой. У каждой вкладки своя пара панелей.",
+     "hold": 14.5,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "А теперь сравним дамп платы с чистым BIOS. Они в разных вкладках, и это не мешает.",
+     "say": "А теперь сравним дамп платы с чистым биосом. Они в разных вкладках, и это не мешает.",
+     "hold": 4.9,
+     "pause": 0.4
+    },
+    {
+     "at": 5.2,
+     "text": "Берём панель за заголовок и задерживаем над соседней вкладкой. Вкладка открывается сама.",
+     "say": "Берём панель за заголовок и задерживаем над соседней вкладкой. Вкладка открывается сама.",
+     "hold": 11,
+     "pause": 0.3
+    },
+    {
+     "at": 11.2,
+     "text": "Отпускаем на свободной половине. Оба дампа рядом, различия уже отмечены.",
+     "say": "Отпускаем на свободной половине. Оба дампа рядом, различия уже отмечены.",
+     "hold": 18,
+     "pause": 0.4
+    },
+    {
+     "at": 18.9,
+     "text": "Панель переходит вместе с правками и историей. Если порядок неудобен, поменяйте панели местами тем же движением.",
+     "say": "Панель переходит вместе с правками и историей. Если порядок неудобен, поменяйте панели местами тем же движением.",
+     "hold": 29.5,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Вкладку можно вытащить в отдельное окно, например на второй монитор. Пара дампов остаётся в ней открытой.",
+     "say": "Вкладку можно вытащить в отдельное окно, например на второй монитор. Пара дампов остаётся в ней открытой.",
+     "hold": 8.5,
+     "pause": 0.5
+    },
+    {
+     "at": 9,
+     "text": "Три дампа сравнили. Чистый BIOS открыли рядом. И ни одного открытого меню.",
+     "say": "Три дампа сравнили. Чистый биос открыли рядом. И ни одного открытого меню.",
+     "hold": 12.5,
+     "pause": 0.3
+    }
+   ]
+  ],
+  "end": [
+   {
+    "at": 0,
+    "text": "ByteRipper.",
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "at": 0,
+    "text": "Открывает, сравнивает и раскладывает дампы по вкладкам одним движением мыши. Для Windows, macOS и браузера.",
+    "say": "Открывает, сравнивает и раскладывает дампы по вкладкам одним движением мыши. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "text": "This dump was read before the laptop was put back together. Then the board was powered on and its BIOS settings were changed. What changed in the firmware?",
+     "say": "This dump was read before the laptop was put back together. Then the board was powered on and its BIOS settings were changed. What changed in the firmware?",
+     "hold": 7.4,
+     "pause": 0.4
+    },
+    {
+     "at": 7.8,
+     "text": "Let's compare the dumps from before and after, using only the mouse and without opening a single menu.",
+     "say": "Let's compare the dumps from before and after, using only the mouse and without opening a single menu.",
+     "hold": 13.6,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Take both files at once and drop them into the window. They open side by side and are already being compared.",
+     "say": "Take both files at once and drop them into the window. They open side by side and are already being compared.",
+     "hold": 6,
+     "pause": 0.4
+    },
+    {
+     "at": 6.3,
+     "text": "Only a couple of kilobytes out of sixteen megabytes differ, too little to find by eye. Press Next Difference.",
+     "say": "Only a couple of kilobytes out of sixteen megabytes differ, too little to find by eye. Press Next Difference.",
+     "hold": 12.6,
+     "pause": 0.3
+    },
+    {
+     "at": 12.9,
+     "text": "The BIOS did not overwrite the old Setup record. It marked that record as deleted and added a new one in the same NVRAM area.",
+     "say": "The BIOS did not overwrite the old setup record. It marked that record as deleted and added a new one in the same N V RAM area.",
+     "hold": 23,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Now we restore the factory settings and read the dump again. Drag the third file in, and the program shows what can be done with it.",
+     "say": "Now we restore the factory settings and read the dump again. Drag the third file in, and the program shows what can be done with it.",
+     "hold": 7.5,
+     "pause": 0.4
+    },
+    {
+     "at": 8.6,
+     "text": "Insert at Start, Append at End, or Replace Current File. Here we need the replacement.",
+     "say": "Insert at Start, Append at End, or Replace Current File. Here we need the replacement.",
+     "hold": 14,
+     "pause": 0.3
+    },
+    {
+     "at": 14.7,
+     "text": "The settings are back to factory, but the dump is not what it was: the reset was written as a new record too. That is why dumps of one board almost always differ in NVRAM.",
+     "say": "The settings are back to factory, but the dump is not what it was. The reset was written as a new record too. That is why dumps of one board almost always differ in N V RAM.",
+     "hold": 25,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Now the clean BIOS from the manufacturer's site. Drop it on the New Tab strip at the top, and it opens in a new tab.",
+     "say": "Now the clean BIOS from the manufacturer's site. Drop it on the New Tab strip at the top, and it opens in a new tab.",
+     "hold": 7.5,
+     "pause": 0.4
+    },
+    {
+     "at": 8.6,
+     "text": "Both of the board's dumps stay in the first one. Every tab has its own pair of panes.",
+     "say": "Both of the board's dumps stay in the first one. Every tab has its own pair of panes.",
+     "hold": 14.5,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "Now let's compare the board's dump with the clean BIOS. They are in different tabs, and that is no obstacle.",
+     "say": "Now let's compare the board's dump with the clean BIOS. They are in different tabs, and that is no obstacle.",
+     "hold": 4.9,
+     "pause": 0.4
+    },
+    {
+     "at": 5.2,
+     "text": "Take the pane by its header and hold it over the other tab. The tab opens by itself.",
+     "say": "Take the pane by its header and hold it over the other tab. The tab opens by itself.",
+     "hold": 11,
+     "pause": 0.3
+    },
+    {
+     "at": 11.2,
+     "text": "Let go over the free half. Both dumps are side by side, with the differences already marked.",
+     "say": "Let go over the free half. Both dumps are side by side, with the differences already marked.",
+     "hold": 18,
+     "pause": 0.4
+    },
+    {
+     "at": 18.9,
+     "text": "The pane moves with its edits and its history. If you prefer the other order, swap the panes with the same movement.",
+     "say": "The pane moves with its edits and its history. If you prefer the other order, swap the panes with the same movement.",
+     "hold": 29.5,
+     "pause": 0.3
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "text": "A tab can be pulled out into a window of its own, for example on a second monitor. The pair of dumps stays open in it.",
+     "say": "A tab can be pulled out into a window of its own, for example on a second monitor. The pair of dumps stays open in it.",
+     "hold": 8.5,
+     "pause": 0.5
+    },
+    {
+     "at": 9,
+     "text": "Three dumps compared, the clean BIOS opened beside them, and not a single menu.",
+     "say": "Three dumps compared, the clean BIOS opened beside them, and not a single menu.",
+     "hold": 12.5,
+     "pause": 0.3
+    }
+   ]
+  ],
+  "end": [
+   {
+    "at": 0,
+    "text": "ByteRipper.",
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "at": 0,
+    "text": "Opens and compares dumps and arranges them across tabs with one movement of the mouse. For Windows, macOS and the browser.",
+    "say": "Opens and compares dumps and arranges them across tabs with one movement of the mouse. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}

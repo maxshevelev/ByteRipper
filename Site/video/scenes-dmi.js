@@ -1,44 +1,25 @@
-// The film on the board's data of seven manufacturers: each one's own place in the dump, the serial number, the Windows key.
-async function scenes(){const C={};for(const m of ['lenovo','asus','acer','hp','huawei','panasonic','apple'])C[m]=await J(`dmi/${m}/${L}/`);
-const all=[1,640,360],left=[1.35,474,430],top=[1.35,474,200],out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],mid=b=>[b[0]+b[2]/2,b[1]+b[3]/2],val=b=>[14,b[1]-3,504,b[3]+6],map=y=>[1160,93+632*y-14,118,28];
-// One manufacturer: the button, the place on the minimap, then the values. A value: {f frames, c the clicked row, z camera, h outline, s caption, d seconds}.
-const maker=(m,y,title,button,place,values)=>{const p=`dmi/${m}/${L}/`,c=C[m],z={t:title,f:[[0,p+'tree'],[3.1,p+'dmi']],k:[[0,...top],[3.2,...top],[4.4,...all]],p:[[0,620,330],[2.9,...mid(c.badge)],[4.6,1110,93+632*y+46]],c:[3],h:[[.9,3,...out(c.badge)],[4.7,7.4,...map(y)]],s:[[0,button],[3.6,place]]};
-let t=7.6;for(const v of values){const at=v.c?t+1.5:t;if(v.c){if(v.list)z.f.push([t,p+'list']);z.k.push([t+1,...left]);z.p.push([at-.1,v.c[0]+250,v.c[1]+13]);z.c.push(at)}
-v.f.forEach((f,i)=>z.f.push([at+.05+i*.6,p+f]));const look=at+(v.c?1.7:1.1);z.k.push([look,...v.z]);if(v.h)z.p.push([look,v.h[0]+Math.min(v.h[2],470)+14,v.h[1]+v.h[3]+14]);if(v.h)z.h.push([look,look+v.d,...v.h]);z.s.push([at+.1,v.s]);t=look+v.d+.2}
-return{...z,d:t}};
-const detail=b=>[2.1,300,b[1]-60],value=(n,m,s,o={})=>{const b=C[m][n+'V'];return{f:[n,n+'V'],c:C[m][n],z:detail(b),h:val(b),s,d:2.9,...o}},hex=[1.9,870,450];
-const lenovo=`dmi/lenovo/${L}/`,acer=`dmi/acer/${L}/`,A=C.acer,ln=C.lenovo,hp=C.hp,ap=C.apple,hu=C.huawei,two=b=>[14,b[1]-36,504,b[3]+39];
+// The film on the board's data: one button finds it in any maker's dump, and an area is copied into the same place of another dump.
+async function scenes(){const M=['asus','acer','hp','huawei','panasonic','apple'],C={};for(const m of ['lenovo',...M])C[m]=await J(`dmi/${m}/${L}/`);const t=`dmi/transfer/${L}/`,T=await J(t),ln=`dmi/lenovo/${L}/`,E=C.lenovo;
+const all=[1,640,360],top=[1.35,474,200],out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],mid=b=>[b[0]+b[2]/2,b[1]+b[3]/2],on=b=>[b[0]+b[2]*.7,b[1]+b[3]*.6],val=b=>[14,b[1]-3,504,b[3]+6],detail=b=>[2,320,b[1]-50];
+const LH=[3,46,640,22],RH=[643,46,634,22],left=[523,T.row??372,338,322],right=[946,T.row??372,331,322];
 const Z=[
-{d:10.5,t:R?['Серийный номер и ключ Windows','Каждый производитель хранит их по-своему']:['Serial number and Windows key','Every manufacturer stores them its own way'],
-f:[[0,lenovo+'open'],[2.3,lenovo+'menu'],[4.9,lenovo+'tree']],k:[[0,...all],[1.6,...top],[10.5,...top]],p:[[0,640,400],[2.1,...ln.tools],[4.7,ln.uefi[0]+190,ln.uefi[1]+16],[7,620,330]],c:[2.2,4.8],h:[[2.9,4.9,...out(ln.uefi)],[7.2,10.3,...out(ln.badge)]],
-s:[[0,R?'Открываем дамп':'Opening a dump'],[2.2,R?'Инструменты ▸ Структура UEFI':'Tools ▸ UEFI Structure'],[6.6,R?'Если данные платы найдены, здесь есть кнопка DMI':'When the board’s data is found, the DMI button is here']]},
-maker('lenovo',.3203,R?['Lenovo','Тип 81TD']:['Lenovo','Type 81TD'],R?'Кнопка Lenovo DMI ведёт к данным платы':'The Lenovo DMI button leads to the board’s data',R?'Данные хранятся в BIOS-регионе, между EC и NVRAM':'The data is in the BIOS region, between the EC and NVRAM',[
-{f:['snV'],z:detail(ln.snV),h:val(ln.snV),d:2.9,s:R?'Серийный номер платы. В дампе он закодирован':'The board’s serial number. In the dump it is encoded'},{f:['keyV'],z:detail(ln.keyV),h:val(ln.keyV),d:3,s:R?'Ключ Windows':'The Windows key'}]),
-maker('asus',.5273,['ASUS','ROG Strix G16 G614J'],R?'Кнопка ASUS DMI':'The ASUS DMI button',R?'Хранилище GPNV: действующие записи и старые копии':'The GPNV store: current entries and old copies',[
-value('sn','asus',R?'MFG0: серийные номера':'MFG0: the serial numbers',{list:1}),value('key','asus',R?'OA30: ключ Windows':'OA30: the Windows key')]),
-maker('acer',.4004,['Acer','Nitro 5 AN517-54'],R?'Кнопка Acer DMI':'The Acer DMI button',R?'Область размером 8 КБ среди незанятых байтов':'An 8 KB area among unused bytes',[
-value('sn','acer',R?'Серийный номер системы':'The system serial number',{list:1}),value('mb','acer',R?'Серийный номер платы. Ключа Windows здесь нет':'The board’s serial number. There is no Windows key here')]),
-{d:21.5,t:R?['Acer: ключ Windows','Хранится отдельно от данных платы']:['Acer: the Windows key','Stored apart from the board’s data'],
-f:[[0,acer+'mbV'],[2,acer+'typed'],[8.9,acer+'found'],[14.8,acer+'node']],
-k:[[0,...all],[2.2,...all],[3.4,1.9,760,200],[8.8,1.9,760,200],[10,...hex],[13.6,...hex],[14.8,...left],[21.5,...left]],
-p:[[0,640,520],[1.8,...A.find],[3.6,A.field[0]+250,A.field[1]+62],[10.2,1080,490],[14.5,...mid(A.reveal)],[16.2,560,350]],c:[1.9,14.7],
-h:[[3.8,8.7,...out(A.field)],[10.4,13.5,...KEY],[16.2,21.3,...out(A.node)]],
-s:[[0,R?'Поиск по шаблону: ?? означает любой байт':'Searching by a pattern, where ?? stands for any byte'],[5,R?'1D – длина ключа, 29 знаков. 2D – дефис после пяти знаков':'1D: the key’s length, 29. 2D: the dash after five characters'],[9,R?'Одно совпадение: ключ Windows этой машины':'One match: the Windows key of this machine'],[14.3,R?'Показать в дереве узел под курсором':'Show the node under the caret in the tree'],[16.6,R?'Ключ хранится в области MSDM Table, рядом с NVRAM':'The key is in the MSDM Table area, near the NVRAM']]},
-{d:24.5,t:R?['Acer: ещё один ключ','Хранится в сжатой секции']:['Acer: one more key','Stored in a compressed section'],
-f:[[0,acer+'sec'],[4.1,acer+'ctx'],[6.9,acer+'part'],[10.1,acer+'typed2'],[13.6,acer+'found2']],
-k:[[0,...left],[6.8,...left],[8,...all],[9.2,...all],[10.6,1.9,760,200],[13.5,1.9,760,200],[14.9,1.9,800,430],[24.5,1.9,800,430]],
-p:[[0,640,520],[3.9,A.sec[0]+130,A.sec[1]+11],[6.6,A.unpack[0]+200,A.unpack[1]+18],[9.8,...A.find2],[11.2,A.field2[0]+250,A.field2[1]+62],[15,1080,500]],c:[4,6.8,9.9],
-h:[[1,3.9,...out(A.sec)],[4.6,6.8,...out(A.unpack)],[15.2,24.3,...BLANK]],
-s:[[0,R?'Сжатая секция LZMA: в ней модули BIOS':'The compressed LZMA section holds the BIOS modules'],[4,R?'Открыть распакованное тело':'Open Decompressed Body'],[7,R?'Содержимое секции открыто в панели фрагмента':'The contents of the section in a fragment panel'],[10,R?'Тот же поиск, теперь в распакованной секции':'The same search, now in the decompressed section'],[13.8,R?'Это ключ-заготовка Acer, а не ключ этой машины':'This is Acer’s placeholder, not this machine’s key'],[18.8,R?'Он одинаков во всех проверенных дампах Acer и в чистом BIOS':'It is the same in every Acer dump checked and in a clean BIOS']]},
-maker('hp',.8,['HP','ZBook Fury 16 G9'],R?'Кнопка HP DMI':'The HP DMI button',R?'Данные хранятся в NVRAM, в переменной HP_MUD':'The data is kept in NVRAM, in the HP_MUD variable',[
-value('sn','hp',R?'Серийный номер':'The serial number',{list:1}),{f:['uuid'],z:[1.9,337,390],h:[12,hp.sn[1]-2,505,hp.uuid[1]+hp.uuid[3]-hp.sn[1]+4],d:4,s:R?'Рядом: SKU, CT-номер, модель и UUID':'Beside it: SKU, CT number, model and UUID'}]),
-maker('huawei',.5562,R?['Huawei','Модель CREF-XX']:['Huawei','Model CREF-XX'],R?'Кнопка Insyde DMI: в основе этого BIOS – код Insyde':'The Insyde DMI button: this BIOS is based on Insyde',R?'Записи идут журналом: новые добавляются после старых':'A log of records: new ones are added after the old',[
-{...value('old','huawei',R?'Старая запись серийного номера: «Заменена»':'An old record of the serial number: “Replaced”',{list:1}),h:two(hu.oldV)},{...value('sn','huawei',R?'Действующая запись серийного номера':'The serial number record in force'),h:two(hu.snV)},{f:['key'],c:hu.key,z:hex,h:[1017,400,138,51],d:3.4,s:R?'Ключ Windows хранится рядом, в области MSDM Table':'The Windows key is next to it, in the MSDM Table area'}]),
-maker('panasonic',.625,['Panasonic','Toughbook FZ-55'],R?'Кнопка Panasonic DMI':'The Panasonic DMI button',R?'Отдельная область с каталогом записей':'An area of its own with a directory of records',[
-{f:['sn'],list:1,c:C.panasonic.sn,z:hex,h:[1017,384,138,35],d:3.4,s:R?'Запись 0x03: серийный номер':'Record 0x03: the serial number'},{f:['key'],c:C.panasonic.key,z:hex,h:[1017,400,138,51],d:3.4,s:R?'Запись 0x16: ключ Windows':'Record 0x16: the Windows key'}]),
-maker('apple',.1685,['Apple',R?'iMac 27", 2015 год':'iMac 27-inch, 2015'],R?'Кнопка Apple DMI':'The Apple DMI button',R?'Хранилище SysF внутри NVRAM':'The SysF store inside NVRAM',[
-{f:['note'],z:[2.1,300,ap.note[1]-20],h:[14,ap.note[1]-4,504,ap.note[3]+8],d:6.4,s:R?'Примечание: серийный номер не соответствует номеру платы':'The note: the serial number does not match the board’s'},
-{f:['list','sn'],c:ap.sn,z:[2.1,300,330],h:out(ap.sn,1),d:2.9,s:R?'Серийный номер начинается с DGK':'The serial number begins with DGK'},{f:['sn'],z:[2.1,300,330],h:out(ap.mlb,1),d:3.4,s:R?'Номер платы – с C02: серийный изменён или с другой машины':'The board’s begins with C02: changed, or from another machine'}])].map(z=>({...z,d:z.d+2.2})); // 2.2 s of rest before the next title
-Z.end={d:8,t:R?['ByteRipper','Данные платы в дампах Lenovo, ASUS, Acer,\nHP, Huawei, Panasonic и Apple.\nСерийные номера, UUID и ключи в ролике вымышленные.\n\nWindows, macOS и браузер\nmaxshevelev.github.io/ByteRipper']:['ByteRipper','The board’s data in dumps of Lenovo, ASUS, Acer,\nHP, Huawei, Panasonic and Apple.\nThe serial numbers, UUIDs and keys shown are fictional.\n\nWindows, macOS and browser\nmaxshevelev.github.io/ByteRipper']};return Z}
-// Measured in the frames: the text of the keys that the searches found.
-const KEY=[1017,409,138,50],BLANK=[913,424,138,33];
+{d:17,t:R?['Найти DMI-области','и перенести в другой дамп']:['Find DMI areas','and copy them to another dump'],
+f:[[0,ln+'open'],[5.5,ln+'menu'],[7.2,ln+'tree'],[10.6,ln+'dmi'],[11.9,ln+'snV'],[14.4,ln+'keyV']],k:[[0,...all],[4.6,...all],[5.4,...top],[11,...top],[12.3,...detail(E.snV)],[17,...detail(E.keyV)]],
+p:[[0,640,400],[5.3,...E.tools],[7,...on(E.uefi)],[8.6,470,160],[10.4,...mid(E.badge)],[12.2,505,E.snV[1]+40]],c:[5.4,7.1,10.5],
+h:[[5.8,7.2,...out(E.uefi)],[8,10.5,...out(E.badge)],[12.4,14.3,...val(E.snV)],[14.7,17,...val(E.keyV)]],s:[[0,'']]},
+{d:10.8,t:R?['Шесть других производителей','Одна и та же кнопка']:['Six more manufacturers','The same button'],
+f:M.map((m,i)=>[i*1.8,`dmi/${m}/${L}/sn`]),k:[[0,1.9,337,250]],p:[[0,620,330]],c:[],
+h:M.flatMap((m,i)=>[[i*1.8+.15,i*1.8+1.75,...out(C[m].badge)],[i*1.8+.15,i*1.8+1.75,...out(C[m].sn,1)]]),s:[[0,'']]},
+{d:26.5,t:R?['Данные платы в чистый BIOS','Копирование в соседнюю панель']:['The board’s data into a clean BIOS','Copy to Other Pane'],
+f:[[0,t+'pair'],[6.4,t+'menu'],[8,t+'tree'],[10,t+'dmi'],[12,t+'ctx'],[13.6,t+'zone'],[14,t+'selected'],[16.6,t+'app'],[17.8,t+'edit'],[19.4,t+'copy'],[20,t+'copied']],
+k:[[0,...all],[5.4,...all],[6.3,...top],[9.9,...top],[11.2,...all],[11.6,...all],[12.6,1.5,700,470],[15.4,1.5,700,470],[16.5,1.5,400,240],[19.8,1.5,400,240],[21.2,1.5,870,480],[26.5,1.5,870,480]],
+p:[[0,640,420],[6.2,...T.tools],[7.8,...on(T.uefi)],[9.8,...mid(T.badge)],[11.9,...T.bytes],[13.5,...on(T.zone)],[16.4,...mid(T.main)],[17.7,...on(T.edit)],[19.3,...on(T.copy)],[21.4,900,330]],c:[6.3,7.9,9.9,12,13.9,16.5,19.9],
+h:[[.8,3,...LH],[3.2,5.4,...RH],[8.3,9.9,...out(T.badge)],[13.1,14,...out(T.zone)],[14.3,16.2,...left],[18.5,19.9,...out(T.copy)],[21.4,25.8,...right]],s:[[0,'']]},
+{d:26.5,t:R?['Любая другая область','И отмена одним шагом']:['Any other area','Undone in one step'],
+f:[[0,t+'copied'],[1,t+'app'],[1.9,t+'blockitem'],[3,t+'block0'],[4.2,t+'block1'],[5.4,t+'block2'],[7,t+'blocksel'],[9.4,t+'copy2'],[10.6,t+'blockcopied'],[13.4,t+'other'],[14.8,t+'undo'],[16.4,t+'undone']],
+k:[[0,...all],[.9,1.5,400,240],[2.8,1.5,400,240],[3.8,1.6,640,360],[6.8,1.6,640,360],[7.8,...all],[8.4,...all],[9.3,1.5,400,240],[10.4,1.5,400,240],[11.6,1.5,870,480],[13.6,1.5,870,480],[14.6,1.5,400,240],[16.2,1.5,400,240],[17.4,1.5,870,480],[20.4,1.5,870,480],[21.4,...all],[26.5,...all]],
+p:[[0,500,330],[.8,...mid(T.main)],[1.8,...on(T.edit3)],[2.8,...on(T.block)],[4.1,...mid(T.fields[0])],[5.2,...mid(T.fields[2])],[6.8,...mid(T.ok)],[8.6,...mid(T.main)],[9.3,...on(T.copy2)],[11.4,900,330],[13.3,...T.other],[14.2,...mid(T.main)],[15.4,...on(T.undo)],[17.4,900,330]],c:[.9,2.9,4.15,5.3,6.9,8.7,10.5,13.35,14.3,16.3],
+h:[[2,2.9,...out(T.block)],[3.3,4.2,...out(T.fields[0])],[5.4,6.7,...out(T.fields[2])],[7.9,9,...left],[9.5,10.5,...out(T.copy2)],[11.8,13.1,...right],[15,16.3,...out(T.undo)],[21.6,26,448,372,68,322],[21.6,26,868,372,70,322]],s:[[0,'']]},
+];
+Z.end={d:6,t:['ByteRipper',R?'Lenovo, ASUS, Acer, HP, Huawei, Panasonic, Apple\nWindows, macOS и браузер · maxshevelev.github.io/ByteRipper\nВсе номера и ключи в ролике вымышлены':'Lenovo, ASUS, Acer, HP, Huawei, Panasonic, Apple\nWindows, macOS and the browser · maxshevelev.github.io/ByteRipper\nAll numbers and keys in the film are fictional']};
+return Z}

@@ -17,8 +17,8 @@ const L = {
 // The tasks and the questions: Russian, then English; a task with a film has its name and its length in both.
 const T=[
 ['Что внутри дампа','Регионы, тома и модули в виде дерева, сжатые и закодированные данные, панели фрагментов.','What is inside a dump','Regions, volumes and modules as a tree, compressed and encoded data, fragment panels.',['inside','3 мин 42 с','3 min 42 s']],
-['Серийный номер и ключ Windows','Где хранятся данные платы в дампах Lenovo, ASUS, Acer, HP, Huawei, Panasonic и Apple.','Serial number and Windows key','Where the board’s data is stored in dumps of Lenovo, ASUS, Acer, HP, Huawei, Panasonic and Apple.',['dmi','4 мин 21 с','4 min 21 s']],
-['Сравнить два дампа и перенести блок','Переход по различиям и копирование по тем же адресам.','Compare two dumps and copy a block','Step through the differences, copy to the same addresses.'],
+['Найти DMI-области и перенести в другой дамп','Серийный номер и ключ Windows в дампах семи производителей. Копирование любой области в соседнюю панель.','Find DMI areas and copy them to another dump','The serial number and the Windows key in dumps from seven manufacturers. Any area can be copied to the other pane.',['dmi','1 мин 42 с','1 min 55 s']],
+['Файлы, панели и вкладки одной мышью','Открыть два дампа рядом, заменить файл, перенести панель в другую вкладку или вкладку в отдельное окно.','Files, panes and tabs with just the mouse','Open two dumps side by side, replace a file, move a pane to another tab or a tab to its own window.',['drag','2 мин 12 с','2 min 32 s']],
 ['Что проверить в ME-регионе','Версия, состояние файловой системы, EOM, Boot Guard, RPMC и конфигурация.','What to check in the ME region','The version, file system state, EOM, Boot Guard, RPMC and the configuration.',['me','2 мин 12 с','2 min 12 s']],
 ['Очистить ME-регион и открыть дескриптор','Подготовить дамп к замене чипсета: Clear ME и Unlock FD.','Clean the ME region and unlock the descriptor','Prepare a dump for a chipset replacement: Clear ME and Unlock FD.',['meclean','3 мин 20 с','3 min 45 s']],
 ['BIOS на двух чипах','Объединить два дампа, исправить образ и сохранить файл для каждого чипа.','BIOS on two chips','Join two dumps, edit the image and save a file for each chip.',['segments','2 мин 35 с','2 min 35 s']],
@@ -52,7 +52,7 @@ const length = (f, l) => { const s = Math.round(seconds(path.join(root, "page", 
 const share = (t) => `<button class="cp" data-link title="${t.copy}" aria-label="${t.copy}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.7l7.4-4.4M8.3 13.3l7.4 4.4"/></svg><span role="status"></span></button>`;
 const watch = (x, l, e, t, more = "") => { const v = voiced(x[4][0], l); return `<div class="go"><button data-film="${x[4][0]}"${v ? " data-voice" : ""}>${t.watch}, ${v ? length(x[4][0], l) : x[4][e ? 2 : 1]}</button><span class="snd">${SPEAKER(v)}${v ? t.voiced : t.mute}</span>${more}</div>`; };
 // A card's name is also its address: the page with #NAME opens with that card's popup.
-const slug = (x) => x[4]?.[0] ?? "compare";
+const slug = (x) => x[4][0];
 const popup = (x, l, e, t, up) => { const k = slug(x), [text, pics, note] = CARDS[k][l];
   return `<template><h2 id="ct">${x[e]}</h2>${x[4] ? watch(x, l, e, t, share(t)) : `<div class="go"><span class="snd">${t.soon}</span>${share(t)}</div>`}<div class="stage"><div></div></div>${text.map((p) => `<p>${p}</p>`).join("")}${pics.map((c, i) => `<figure><img src="${up}pic-${k}-${i + 1}-${l}.jpg" width="1280" height="704" alt="${esc(c)}"><figcaption>${c}</figcaption></figure>`).join("")}${note ? `<small>${note}</small>` : ""}</template>`; };
 for (const l of langs) {
