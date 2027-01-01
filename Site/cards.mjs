@@ -18,11 +18,11 @@ export const CARDS = {
       "The area it finds, like any other, can be copied into the dump open beside it, such as a clean BIOS. The bytes are written at the same addresses, and the rest of the data stays where it is. The copy can be undone in one step."],
       ["A Lenovo board’s data", "The Acer DMI area copied into a clean BIOS"], "The numbers and keys in the pictures are fictional."] },
   drag: {
-    ru: [["Перетащите в окно сразу два файла, и они откроются рядом. Пока файл находится над окном, программа показывает, что с ним можно сделать: вставить в начало, дописать в конец, открыть вместо текущего или в новой вкладке.",
+    ru: [["Перетащите в окно сразу два файла, и они откроются рядом для сравнения. Пока перетаскиваемый файл находится над окном, программа показывает, что с ним можно сделать: вставить в начало, дописать в конец, открыть вместо текущего или в новой вкладке.",
       "Панель с дампом переносится в другую вкладку вместе с правками и историей, две панели меняются местами, а вкладку можно вытащить в отдельное окно.",
       "Вкладки есть в версиях для Windows и macOS."],
       ["Панель переносится в другую вкладку: программа показывает, куда её можно отпустить"]],
-    en: [["Drop two files into the window at once, and they open side by side. While you hold a file over the window, the program shows what can be done with it: insert it at the start, append it at the end, open it in place of the current one or in a new tab.",
+    en: [["Drop two files into the window at once, and they open side by side for comparison. While you hold a file over the window, the program shows what can be done with it: insert it at the start, append it at the end, open it in place of the current one or in a new tab.",
       "A pane moves to another tab with its edits and its history, two panes can swap places, and a tab can be pulled out into a window of its own.",
       "Tabs are available in the Windows and macOS versions."],
       ["A pane on its way to another tab: the program shows where it can be dropped"]] },
