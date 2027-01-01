@@ -5,7 +5,7 @@ Made from `narration-segments.json`, which holds it with its timing in the scene
 
 ## Scene 0
 
-Sometimes the BIOS is stored on two chips. The dump then comes as two files, of eight and sixteen megabytes.
+Sometimes the BIOS is stored on two chips. The dump may then consist of two files, for example of eight and sixteen megabytes.
 We open the first chip's file and look at its structure: the Tools menu, UEFI Structure.
 This file holds only the descriptor and the M-E region. The BIOS region is on the second chip.
 
@@ -26,21 +26,18 @@ Segments S zero and S one: each has its address, its size and its source file.
 
 ## Scene 3
 
-Now the image can be edited as a whole. We open the UEFI Structure again.
-The tree now has the BIOS region as well.
-Next we open FIT Table from the same menu.
-Here is microcode eight zero six D one, revision forty-four, from twenty twenty-two.
-A right-click on the row, then Replace Microcode.
-The catalogue has revision fifty-eight, from twenty twenty-five.
-The microcode is replaced, and so is its backup copy in the Top Swap area.
-The FIT table now shows revision fifty-eight.
-The changes are marked in red, and all of them are on the second chip.
+The joined image now works like any other dump. Every tool sees it as a whole.
+The UEFI Structure now has the BIOS region as well. It can be checked and explored.
+In the FIT table you can replace a microcode or add one.
+Search works across the whole image too, both chips at once.
+Say we have made a change. It is marked in red, and it is on the second chip.
 
 ## Scene 4
 
 What is left is a file for each chip. We open the list of segments again.
 Only segment S one has changed, so only the second chip needs flashing.
-The Save All as Separate Files button writes each segment to a file of its own.
+Any segment can be saved on its own: right-click it and choose Save Segment.
+Or you can save all the segments at once, each to its own file, with the button at the bottom.
 The result is two files, of eight and sixteen megabytes.
 The files are saved, one for each chip.
 

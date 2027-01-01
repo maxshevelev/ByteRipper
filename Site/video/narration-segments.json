@@ -7,7 +7,7 @@
      "hold": 1.0,
      "pause": 0.5,
      "text": "Файл с первого чипа, 8 МБ",
-     "say": "Бывает, что биос записан на два чипа. Тогда дамп состоит из двух файлов: на восемь и на шестнадцать мегабайт."
+     "say": "Бывает, что биос записан на два чипа. Тогда дамп может состоять из двух файлов. Например, на восемь и на шестнадцать мегабайт."
     },
     {
      "at": 4.9,
@@ -56,8 +56,8 @@
      "at": 14.8,
      "hold": 14.8,
      "pause": 0.5,
-     "text": "В дампе у каждого сегмента свой цвет",
-     "say": "В дампе у каждого сегмента свой цвет."
+     "text": "В дампе каждый сегмент выделен своим цветом",
+     "say": "В дампе каждый сегмент выделен своим цветом."
     },
     {
      "at": 18.7,
@@ -102,64 +102,36 @@
      "at": 0,
      "hold": 3.0,
      "pause": 0.5,
-     "text": "Инструменты ▸ Структура UEFI",
-     "say": "Теперь образ можно править целиком. Снова откроем структуру уйефи."
+     "text": "Все инструменты работают с целым образом",
+     "say": "Теперь с образом можно работать как с обычным дампом. Все инструменты видят его целиком."
     },
     {
      "at": 5.1,
      "hold": 6.5,
      "pause": 0.5,
-     "text": "Теперь в дереве есть и BIOS-регион",
-     "say": "В дереве появился и биос-регион."
+     "text": "Структура UEFI: теперь виден и BIOS-регион",
+     "say": "В структуре уйефи появился и биос-регион. Его можно проверить и изучить."
     },
     {
      "at": 10.6,
-     "hold": 11.5,
-     "pause": 0.5,
-     "text": "Инструменты ▸ Таблица FIT",
-     "say": "Откроем таблицу фит в том же меню."
-    },
-    {
-     "at": 13.6,
      "hold": 14.9,
-     "pause": 0.5,
-     "text": "Микрокод 806D1: ревизия 44, 2022 год",
-     "say": "Здесь микрокод восемь-ноль-шесть-дээ-одиин, ревизия сорок четыре, две тысячи двадцать второго года."
+     "pause": 3.2,
+     "text": "Таблица FIT: работа с микрокодами",
+     "say": "В таблице фит можно заменить или добавить микрокод."
     },
     {
-     "at": 19.8,
-     "hold": 20.5,
-     "pause": 0.5,
-     "text": "Правый клик ▸ Заменить микрокод",
-     "say": "Правый клик по строке, пункт «Заменить микрокод»."
+     "at": 19,
+     "hold": 23.6,
+     "pause": 2.6,
+     "text": "Поиск сразу в обоих чипах",
+     "say": "Поиск тоже работает по всему образу, сразу в обоих чипах."
     },
     {
-     "at": 22.8,
-     "hold": 24.1,
+     "at": 27.5,
+     "hold": 29.0,
      "pause": 0.5,
-     "text": "В каталоге есть ревизия 58, 2025 год",
-     "say": "В каталоге есть ревизия пятьдесят восемь, две тысячи двадцать пятого года."
-    },
-    {
-     "at": 28.3,
-     "hold": 29.7,
-     "pause": 0.5,
-     "text": "Микрокод заменён, и в резервной копии Top Swap тоже",
-     "say": "Микрокод заменён, а вместе с ним и его резервная копия в области топ своп."
-    },
-    {
-     "at": 34.8,
-     "hold": 36.0,
-     "pause": 0.5,
-     "text": "В таблице FIT – ревизия 58",
-     "say": "В таблице фит теперь ревизия пятьдесят восемь."
-    },
-    {
-     "at": 39.6,
-     "hold": 40.6,
-     "pause": 0.8,
-     "text": "Изменения отмечены красным, все они на втором чипе",
-     "say": "Изменения отмечены красным, и все они на втором чипе."
+     "text": "Изменение отмечено красным, оно на втором чипе",
+     "say": "Допустим, мы внесли изменение. Оно отмечено красным и находится на втором чипе."
     }
    ],
    [
@@ -179,21 +151,28 @@
     },
     {
      "at": 10.9,
-     "hold": 11.2,
+     "hold": 14.5,
      "pause": 0.5,
-     "text": "Сохранить всё отдельными файлами…",
-     "say": "Кнопка «Сохранить всё отдельными файлами» записывает каждый сегмент в отдельный файл."
+     "text": "Правый клик ▸ Сохранить сегмент S1…",
+     "say": "Любой сегмент можно сохранить отдельно: правый клик по нему, пункт «Сохранить сегмент»."
     },
     {
-     "at": 13.1,
-     "hold": 14.2,
+     "at": 17.4,
+     "hold": 18.2,
+     "pause": 0.5,
+     "text": "Сохранить всё отдельными файлами…",
+     "say": "А можно сохранить сразу все сегменты, каждый в свой файл. Для этого есть кнопка внизу."
+    },
+    {
+     "at": 20.1,
+     "hold": 21.2,
      "pause": 0.5,
      "text": "Два файла: 8 и 16 МБ",
      "say": "Получаются два файла: на восемь и на шестнадцать мегабайт."
     },
     {
-     "at": 19.1,
-     "hold": 19.1,
+     "at": 26.1,
+     "hold": 26.1,
      "pause": 0.8,
      "text": "Файлы сохранены, по одному на каждый чип",
      "say": "Для каждого чипа сохранён свой файл."
@@ -219,7 +198,7 @@
      "hold": 1.0,
      "pause": 0.5,
      "text": "The file from the first chip, 8 MB",
-     "say": "Sometimes the BIOS is stored on two chips. The dump then comes as two files, of eight and sixteen megabytes."
+     "say": "Sometimes the BIOS is stored on two chips. The dump may then consist of two files, for example of eight and sixteen megabytes."
     },
     {
      "at": 4.9,
@@ -308,64 +287,36 @@
      "at": 0,
      "hold": 3.0,
      "pause": 0.5,
-     "text": "Tools ▸ UEFI Structure",
-     "say": "Now the image can be edited as a whole. We open the UEFI Structure again."
+     "text": "Every tool works on the whole image",
+     "say": "The joined image now works like any other dump. Every tool sees it as a whole."
     },
     {
      "at": 5.1,
      "hold": 6.5,
      "pause": 0.5,
-     "text": "Now the tree has the BIOS region too",
-     "say": "The tree now has the BIOS region as well."
+     "text": "UEFI Structure: the BIOS region is here too",
+     "say": "The UEFI Structure now has the BIOS region as well. It can be checked and explored."
     },
     {
      "at": 10.6,
-     "hold": 11.5,
-     "pause": 0.5,
-     "text": "Tools ▸ FIT Table",
-     "say": "Next we open FIT Table from the same menu."
-    },
-    {
-     "at": 13.6,
      "hold": 14.9,
-     "pause": 0.5,
-     "text": "Microcode 806D1: revision 44, from 2022",
-     "say": "Here is microcode eight zero six D one, revision forty-four, from twenty twenty-two."
+     "pause": 2.3,
+     "text": "FIT Table: working with microcode",
+     "say": "In the FIT table you can replace a microcode or add one."
     },
     {
-     "at": 19.8,
-     "hold": 20.5,
-     "pause": 0.5,
-     "text": "Right-click ▸ Replace Microcode",
-     "say": "A right-click on the row, then Replace Microcode."
+     "at": 19,
+     "hold": 23.6,
+     "pause": 2.0,
+     "text": "Search covers both chips at once",
+     "say": "Search works across the whole image too, both chips at once."
     },
     {
-     "at": 22.8,
-     "hold": 24.1,
+     "at": 27.5,
+     "hold": 29.0,
      "pause": 0.5,
-     "text": "The catalogue has revision 58, from 2025",
-     "say": "The catalogue has revision fifty-eight, from twenty twenty-five."
-    },
-    {
-     "at": 28.3,
-     "hold": 29.7,
-     "pause": 0.5,
-     "text": "The microcode is replaced, in the Top Swap backup too",
-     "say": "The microcode is replaced, and so is its backup copy in the Top Swap area."
-    },
-    {
-     "at": 34.8,
-     "hold": 36.0,
-     "pause": 0.5,
-     "text": "Revision 58 is in the FIT table",
-     "say": "The FIT table now shows revision fifty-eight."
-    },
-    {
-     "at": 39.6,
-     "hold": 40.6,
-     "pause": 0.8,
-     "text": "The changes are red, all on the second chip",
-     "say": "The changes are marked in red, and all of them are on the second chip."
+     "text": "The change, in red, is on the second chip",
+     "say": "Say we have made a change. It is marked in red, and it is on the second chip."
     }
    ],
    [
@@ -385,21 +336,28 @@
     },
     {
      "at": 10.9,
-     "hold": 11.2,
+     "hold": 14.5,
      "pause": 0.5,
-     "text": "Save All as Separate Files…",
-     "say": "The Save All as Separate Files button writes each segment to a file of its own."
+     "text": "Right-click ▸ Save Segment S1…",
+     "say": "Any segment can be saved on its own: right-click it and choose Save Segment."
     },
     {
-     "at": 13.1,
-     "hold": 14.2,
+     "at": 17.4,
+     "hold": 18.2,
+     "pause": 0.5,
+     "text": "Save All as Separate Files…",
+     "say": "Or you can save all the segments at once, each to its own file, with the button at the bottom."
+    },
+    {
+     "at": 20.1,
+     "hold": 21.2,
      "pause": 0.5,
      "text": "Two files, 8 and 16 MB",
      "say": "The result is two files, of eight and sixteen megabytes."
     },
     {
-     "at": 19.1,
-     "hold": 19.1,
+     "at": 26.1,
+     "hold": 26.1,
      "pause": 0.8,
      "text": "The files are saved, one for each chip",
      "say": "The files are saved, one for each chip."

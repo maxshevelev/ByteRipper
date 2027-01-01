@@ -48,10 +48,13 @@ else {
   await run(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", video]);
   for (const [, , f] of parts) fs.rmSync(f); fs.rmSync(list);
   // The sound track: every line at its second of the film, mixed, brought to -16 LUFS, laid under the picture.
+  // One gain for the whole film and a limiter for the peaks: loudnorm in one pass moves the gain while it runs, and the noise under the voice with it.
   if (voice) { const dir = path.join(root, "shots", film, "voice", lang), args = ["-i", video];
     for (const [, id] of cues) args.push("-i", path.join(dir, `${id}.wav`));
-    const mix = cues.map(([t], i) => `[${i + 1}]adelay=${Math.round(t * 1000)}:all=1[a${i}]`).join(";") + ";" + cues.map((_, i) => `[a${i}]`).join("") + `amix=inputs=${cues.length}:normalize=0,loudnorm=I=-16:TP=-1.5[a]`;
-    await run([...args, "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-ac", "1", "-b:a", "64k", // a voice needs no stereo: mono 64 kbit/s AAC plays in every browser and is a third of 160k stereo
+    const mix = cues.map(([t], i) => `[${i + 1}]adelay=${Math.round(t * 1000)}:all=1[a${i}]`).join(";") + ";" + cues.map((_, i) => `[a${i}]`).join("") + `amix=inputs=${cues.length}:normalize=0`;
+    const heard = spawn("ffmpeg", ["-v", "info", ...args, "-filter_complex", mix + ",ebur128[a]", "-map", "[a]", "-f", "null", "-"], { stdio: ["ignore", "ignore", "pipe"] }); let log = ""; heard.stderr.on("data", (x) => (log += x)); await once(heard, "close");
+    const lufs = +log.match(/Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/)[1], level = `,volume=${(-16 - lufs).toFixed(2)}dB,alimiter=limit=0.84:level=0:attack=3:release=60[a]`;
+    await run([...args, "-filter_complex", mix + level, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-ac", "1", "-b:a", "64k", // a voice needs no stereo: mono 64 kbit/s AAC plays in every browser and is a third of 160k stereo
        "-shortest", "-movflags", "+faststart", out]); fs.rmSync(video); }
 }
 for (const c of closers) await c(); srv.close(); process.exit(0);

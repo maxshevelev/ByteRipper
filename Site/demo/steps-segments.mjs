@@ -29,6 +29,14 @@ export default async ({ cdp, shot, press, sleep, js, click, drop, clicks }) => {
   if (process.env.STALE) { await sleep(20000); await shot("stale"); console.log("STALE", (await js("document.body.innerText")).replace(/\s+/g, " ").slice(0, 400)); return; }
   await tool("tools2", "toolmenu0", UEFI); await sleep(8000); await box("biosrow", "[role=treeitem],[role=row]", /BIOS region/); await shot("tree"); console.log("TREE", (await js("document.body.innerText")).replace(/\s+/g, " ").slice(0, 500)); clicks.bios = await leaf(/^BIOS region$/); clicks.me = await leaf(/^ME region$/);
   await tool("tools3", "toolmenu", FIT); await sleep(8000); await shot("fit"); console.log("FIT", (await js("document.body.innerText")).replace(/\s+/g, " ").slice(0, 1500));
+  // SEARCH=1 with FILM=segments/search: the joined image searched for a text, the FIT table still open; nothing after it is filmed.
+  if (process.env.SEARCH) {
+    const field = `[...document.querySelectorAll('input[role=combobox]')].filter(e=>e.getBoundingClientRect().width).sort((a,b)=>b.getBoundingClientRect().x-a.getBoundingClientRect().x)[0]`;
+    await press(/^(Найти|Find)\|/, 1, "find"); await sleep(800); clicks.field = await js(`(()=>{const e=${field};e.focus();e.select();${B}})()`);
+    await cdp("Input.insertText", { text: "Lenovo" }); await sleep(600); await shot("typed");
+    for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+    await sleep(3000); await shot("found"); clicks.count = await leaf(/^\d+ (из|of) \d+$/); console.log("SEARCH", JSON.stringify(clicks)); return;
+  }
   const r = await js(`(()=>{const c=[...document.querySelectorAll('*')].find(e=>e.children.length<2&&e.textContent.trim().startsWith('CPUID 806D1')&&e.getBoundingClientRect().width).getBoundingClientRect();return [c.x,c.y,c.width,c.height]})()`); clicks.row = r;
   await on("rowc", [150, r[1] - 23, 60, r[3]], true); await item("replace", /^(Заменить микрокод|Replace Microcode)/, "context"); await sleep(3000);
   await js(`(()=>{const e=[...document.querySelectorAll('input')].filter(e=>/search|text/.test(e.type)&&e.getBoundingClientRect().width>100).pop();e.focus();return 1})()`); await cdp("Input.insertText", { text: "806D1" });
@@ -36,6 +44,8 @@ export default async ({ cdp, shot, press, sleep, js, click, drop, clicks }) => {
   const f = await js(`(()=>{const b=[...document.querySelectorAll('tbody tr')].find(e=>e.getBoundingClientRect().width&&e.innerText.trim().startsWith('806D1')&&/20\\d\\d-/.test(e.innerText)).getBoundingClientRect();return [b.x,b.y,b.width,b.height]})()`); clicks.found = f; await on("pick", [f[0] + 330, f[1], 60, f[3]]); await shot("picked");
   await button("ok", /^(Обновить|Update|Заменить|Replace)$/); await sleep(8000); await said("updated"); await button("okd", /^OK$/); await sleep(1500); await shot("after");
   await menu("seg2", /^(Сегменты|Segments)$/, /^(Сегменты…|Segments…)/); await sleep(1500); await said("form2"); await box("row2S1", "dialog tr,[role=dialog] tr,dialog li,dialog [role=row],dialog [role=option]", /S1/); clicks.changed = await leaf(/(изменён|modified|changed|edited)/i, true);
+  // ROWMENU=1 with FILM=segments/row: the menu of one segment, by the right button, over the list; nothing after it is filmed.
+  if (process.env.ROWMENU) { const r = clicks.row2S1; await on("rowmenu", [r[0] + 150, r[1], 60, r[3]], true); await item("saveone", /^(Сохранить|Save)/, "menu"); console.log("ROWMENU", await js("[...document.querySelectorAll('[role^=menuitem]')].filter(e=>e.getBoundingClientRect().width).map(e=>e.innerText.trim()).join(' / ')"), JSON.stringify(clicks)); return; }
   await button("save", /^(Сохранить всё отдельными|Save All)/); await sleep(6000); await said("saving"); await button("saveOk", /^(Сохранить|Save)$/); await sleep(6000); await said("saved"); console.log("TEXT", (await js("document.body.innerText")).replace(/\s+/g, " ").slice(-700));
   console.log("FILES", await js(`(async()=>{const l=[];for await(const [n,h] of window.out.entries()){const f=await h.getFile(),a=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());l.push(n+' '+f.size+' '+[...new Uint8Array(a)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,16))}return l.join(' | ')})()`));
   console.log(JSON.stringify(clicks));

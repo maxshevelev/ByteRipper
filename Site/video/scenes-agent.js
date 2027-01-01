@@ -1,12 +1,17 @@
 // The film on the AI agent: a board that does not start, its dump beside a clean BIOS. The agent compares, reports, advises, asks, repairs the old dump with five areas of the clean one and shows them. The user writes two short lines, as people do. One real session for each language; the waiting is shortened.
-async function scenes(){const m=`agent/${L}/`,C=await J(m),all=[.98,640,360],rep=[1.22,640,350],term=[1.75,330,345],log=[1.95,956,255],run=(p,N,t,d)=>Array.from({length:N},(_,i)=>[t+i*d,m+p+(i+1),1]),by=(b,x=30)=>[Math.min(1180,b[0]+b[2]+x),b[1]+b[3]+18];
+async function scenes(){const m=`agent/${L}/`,C=await J(m),g=`agent/settings/${L}/`,G=await J(g),CMD=G.text[1]-7,set=[1.08,640,360],all=[.98,640,360],rep=[1.22,640,350],term=[1.75,330,345],log=[1.95,956,255],run=(p,N,t,d)=>Array.from({length:N},(_,i)=>[t+i*d,m+p+(i+1),1]),by=(b,x=30)=>[Math.min(1180,b[0]+b[2]+x),b[1]+b[3]+18];
 const LEFT=[88,386,536,308],LEFT1=[526,386,336,308],DMI=[526,386,336,256],COPY=R?[651,229,610,63]:[651,204,610,63],ROW=[651,253,610,14];
 const Z=[
-{d:17.5,t:R?['Ремонт вместе с ИИ-агентом','Плата Acer Nitro 5 не стартует']:['Repair with an AI agent','An Acer Nitro 5 board does not start'],
-f:[[0,m+'both'],[11,m+'desk0']],k:[[0,...all],[1.2,1.5,420,240],[3.6,1.5,420,240],[4.7,1.5,860,240],[7,1.5,860,240],[8.1,1.6,900,220],[11,1.6,900,220],[11.1,...all],[17.5,...all]],
-p:[[0,620,330],[1.4,190,92],[4.8,880,92],[8.4,1190,70],[10.6,1161,24],[12,630,520]],c:[10.8],
-h:[[1.4,4,6,46,142,22],[4.9,7.3,646,46,178,22],[8.5,10.8,1146,7,30,30],[12,14.4,12,108,622,474],[14.7,17.2,644,108,624,366]],
-s:[[0,R?'Дамп с платы, BIOS 1.17':'The dump from the board, BIOS 1.17'],[4.4,R?'Чистый BIOS производителя 1.20, без данных платы':'The manufacturer’s clean BIOS 1.20, without board data'],[7.9,R?'Кнопка «Агент» открывает журнал запросов':'The Agent button opens the request log'],[11.2,R?'Слева программа агента':'On the left, the agent’s program'],[14.5,R?'Справа его запросы к ByteRipper':'On the right, its requests to ByteRipper']]},
+{d:7.8,t:R?['Ремонт вместе с ИИ-агентом','Плата Acer Nitro 5 не стартует']:['Repair with an AI agent','An Acer Nitro 5 board does not start'],
+f:[[0,m+'both']],k:[[0,...all],[1.2,1.5,420,240],[3.6,1.5,420,240],[4.7,1.5,860,240],[7.8,1.5,860,240]],
+p:[[0,620,330],[1.4,190,92],[4.8,880,92]],c:[],h:[[1.4,4,6,46,142,22],[4.9,7.5,646,46,178,22]],
+s:[[0,R?'Дамп с платы, BIOS 1.17':'The dump from the board, BIOS 1.17'],[4.4,R?'Чистый BIOS производителя 1.20, без данных платы':'The manufacturer’s clean BIOS 1.20, without board data']]},
+{d:29,t:R?['Подключение агента','Настройки ▸ Агент']:['Connecting an agent','Settings ▸ Agent'],
+f:[[0,g+'general'],[6.2,g+'agent'],[12.4,g+'config'],[19.2,m+'both'],[22.5,m+'desk0']],
+k:[[0,...set],[2.6,...set],[3.7,1.6,700,240],[11.2,1.6,700,240],[12.3,...set],[12.7,...set],[13.8,1.65,640,500],[18.2,1.65,640,500],[19.2,...all],[19.6,1.6,900,220],[22.5,1.6,900,220],[22.6,...all],[29,...all]],
+p:[[0,620,330],[5.6,G.tab[0]+62,G.tab[1]+44],[7.6,G.allow[0]+G.allow[2]+46,G.allow[1]+34],[13.8,G.client[0]+G.client[2]+30,G.client[1]+12],[16.2,G.text[0]+12,G.text[1]+14],[19.9,1190,70],[22.1,1161,24],[23.5,630,520]],c:[5.9,22.3],
+h:[[4.4,6,...G.tab],[7.8,11.1,G.allow[0]-5,G.allow[1]-4,G.allow[2]+10,G.allow[3]+8],[14,18.1,G.client[0]-4,G.client[1]-4,G.client[2]+8,G.client[3]+8],[15,18.1,306,CMD,668,69],[20,22.3,1146,7,30,30],[23.5,25.9,12,108,622,474],[26.2,28.7,644,108,624,366]],
+s:[[0,R?'К программе можно подключить ИИ-агента через MCP':'An AI agent can be connected to the program through MCP'],[4.2,R?'Настройки ▸ Агент: разрешить подключение':'Settings ▸ Agent: allow the connection'],[12,R?'Готовая команда для Claude Code и других программ':'A ready-made command for Claude Code and other programs'],[19.4,R?'Кнопка «Агент» открывает журнал запросов':'The Agent button opens the request log'],[22.7,R?'Слева программа агента':'On the left, the agent’s program'],[26,R?'Справа его запросы к ByteRipper':'On the right, its requests to ByteRipper']]},
 {d:12.5,t:R?['Задача для агента','Обычный вопрос своими словами']:['The task','A plain question in your own words'],
 f:[[0,m+'ta1'],...run('ta',40,.4,.15)],k:[[0,1.2,640,560],[12.5,1.2,640,560]],p:[[0,1160,420]],c:[],h:[],
 s:[[0,R?'Плата не стартует, что не так с дампом?':'The board won’t start: what is wrong with the dump?'],[6.2,R?'Рядом чистый BIOS. Что можно исправить?':'A clean BIOS is next to it. What can be fixed?']]},

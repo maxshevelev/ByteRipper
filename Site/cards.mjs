@@ -82,11 +82,11 @@ export const CARDS = {
       "The log is kept only in the EC’s own memory, so a dump of that memory is needed. For now, several Lenovo Legion boards are supported; others will be added over time."],
       ["The GPU stopped answering, and the board switched off", "The platform stayed in reset at power-on"]] },
   agent: {
-    ru: [["К программе можно подключить ИИ-агента, например Claude Code, и описать задачу обычными словами. Агент сам читает открытые дампы и объясняет, что с ними не так.",
+    ru: [["К программе можно подключить ИИ-агента через MCP. Опишите задачу обычными словами: агент, например Claude Code, сам читает открытые дампы и объясняет, что с ними не так.",
       "С вашего согласия он вносит исправления в открытый дамп. Каждый его запрос виден в журнале, правки можно отменить, а файл сохраняете вы сами.",
       "Агент работает с программами для Windows и macOS."],
       ["Слева стёртый блок в дампе платы, справа чистый BIOS", "Ответ агента"]],
-    en: [["An AI agent, Claude Code for example, can be connected to the program and given a task in plain words. The agent reads the open dumps itself and explains what is wrong with them.",
+    en: [["An AI agent can be connected to the program through MCP. Describe the task in plain words: the agent, Claude Code for example, reads the open dumps itself and explains what is wrong with them.",
       "With your consent it makes the corrections in the open dump. Every request it makes is shown in the log, the edits can be undone, and you save the file yourself.",
       "The agent works with the Windows and macOS apps."],
       ["On the left, the erased block in the board’s dump; on the right, a clean BIOS", "The agent’s answer"]] },

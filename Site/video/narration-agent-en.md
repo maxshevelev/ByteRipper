@@ -8,34 +8,40 @@ Made from `narration-agent.json`, which holds it with its timing in the scenes; 
 An Acer Nitro five board does not start. We will work through its dump together with an A-I agent.
 On the left is the dump from this board. The BIOS version is one seventeen.
 On the right is the manufacturer's clean BIOS, version one twenty, without any board data.
+
+## Scene 1
+
+An A-I agent can be connected to the program through M-C-P.
+The settings have a section of their own for this, called Agent. Here you allow agents to connect.
+Below, you choose the agent's program and copy the ready-made command that connects it.
 The Agent button opens the request log.
 On the left is the agent's program. In this film it is Claude Code.
 On the right are its requests to Byte Ripper.
 
-## Scene 1
+## Scene 2
 
 We write the task in plain words: the board won't start, what is wrong with the dump?
 A clean BIOS is open next to it. What can be fixed?
 
-## Scene 2
+## Scene 3
 
 The agent reads both dumps through Byte Ripper. This is a recording of a real session, only the waiting is shortened.
 The log shows each request: the tool, the arguments and the answer.
 The agent checks the UEFI structure, the M-E region, the variables, the board data and the FIT table.
 As it works, the agent writes what it has found.
 
-## Scene 3
+## Scene 4
 
 Here is its answer. A block of sixty-four kilobytes is erased in the main part of the BIOS.
 Let us look at this address in the dumps. On the left the block is filled with F-F bytes, and on the right, in the clean file, there is data.
 The erased block is inside the compressed D-X-E volume. The volume can no longer be decompressed, so the board stops early in the boot.
 
-## Scene 4
+## Scene 5
 
 The rest is fine. The M-E version is the same, and only its data area differs.
 The serial numbers, the board's identifier and the variables are in place.
 
-## Scene 5
+## Scene 6
 
 The BIOS versions differ, so together with the erased block, every area that depends on the version has to be copied.
 The agent found five such areas.
@@ -43,20 +49,20 @@ The board's own data stays as it was.
 Before flashing, it advises reading the chip again: it may have been just a read error.
 And it asks whether to copy these five areas.
 
-## Scene 6
+## Scene 7
 
 We agree.
 The agent copies the areas and checks the result itself.
 The log shows five copy requests, one for each area.
 Among them is the D-X-E volume, which held the erased block.
 
-## Scene 7
+## Scene 8
 
 Let us compare the board's dump before the repair and after it. Before, the block is filled with F-F bytes.
 After the repair the data is in place. The new bytes are marked in red.
 The board's serial numbers and identifier are unchanged.
 
-## Scene 8
+## Scene 9
 
 The agent sums up. The D-X-E volume can be decompressed again.
 The BIOS version is now one twenty.

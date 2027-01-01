@@ -22,24 +22,57 @@
      "pause": 0.5,
      "text": "Чистый BIOS производителя 1.20, без данных платы",
      "say": "Справа чистый биос производителя, версия один двадцать. Данных платы в нём нет: их место пустое."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "К программе можно подключить ИИ-агента через MCP",
+     "say": "К программе можно подключить ии-агента через эм-си-пи.",
+     "fix": [
+      [
+       "\\+?и\\+?и-аг\\+?ента",
+       "и-+и аг+ента"
+      ],
+      [
+       "\\+?э\\+?м-.*$",
+       "эм-си-п+и."
+      ]
+     ]
     },
     {
-     "at": 7.9,
-     "hold": 10.7,
+     "at": 4.2,
+     "hold": 7.9,
+     "pause": 0.5,
+     "text": "Настройки ▸ Агент: разрешить подключение",
+     "say": "Для этого в настройках есть отдельный раздел «Агент». Здесь включается доступ к программе."
+    },
+    {
+     "at": 12,
+     "hold": 15.2,
+     "pause": 1.8,
+     "text": "Готовая команда для Claude Code и других программ",
+     "say": "Ниже выбираем программу агента и копируем готовую команду для подключения."
+    },
+    {
+     "at": 19.4,
+     "hold": 22.2,
      "pause": 0.5,
      "text": "Кнопка «Агент» открывает журнал запросов",
      "say": "Кнопка «Агент» открывает журнал запросов."
     },
     {
-     "at": 11.2,
-     "hold": 14.4,
+     "at": 22.7,
+     "hold": 25.9,
      "pause": 0.5,
      "text": "Слева программа агента",
      "say": "Слева работает программа агента. В этом ролике это клод код."
     },
     {
-     "at": 14.5,
-     "hold": 17.4,
+     "at": 26.0,
+     "hold": 28.9,
      "pause": 0.8,
      "text": "Справа его запросы к ByteRipper",
      "say": "Справа видны его запросы к байт-рипперу."
@@ -328,24 +361,47 @@
      "pause": 0.5,
      "text": "The manufacturer’s clean BIOS 1.20, without board data",
      "say": "On the right is the manufacturer's clean BIOS, version one twenty, without any board data."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "An AI agent can be connected to the program through MCP",
+     "say": "An A-I agent can be connected to the program through M-C-P."
     },
     {
-     "at": 7.9,
-     "hold": 10.7,
+     "at": 4.2,
+     "hold": 7.9,
+     "pause": 0.5,
+     "text": "Settings ▸ Agent: allow the connection",
+     "say": "The settings have a section of their own for this, called Agent. Here you allow agents to connect."
+    },
+    {
+     "at": 12,
+     "hold": 15.2,
+     "pause": 1.8,
+     "text": "A ready-made command for Claude Code and other programs",
+     "say": "Below, you choose the agent's program and copy the ready-made command that connects it."
+    },
+    {
+     "at": 19.4,
+     "hold": 22.2,
      "pause": 0.5,
      "text": "The Agent button opens the request log",
      "say": "The Agent button opens the request log."
     },
     {
-     "at": 11.2,
-     "hold": 14.4,
+     "at": 22.7,
+     "hold": 25.9,
      "pause": 0.5,
      "text": "On the left, the agent’s program",
      "say": "On the left is the agent's program. In this film it is Claude Code."
     },
     {
-     "at": 14.5,
-     "hold": 17.4,
+     "at": 26.0,
+     "hold": 28.9,
      "pause": 0.8,
      "text": "On the right, its requests to ByteRipper",
      "say": "On the right are its requests to Byte Ripper."

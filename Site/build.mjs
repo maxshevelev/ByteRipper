@@ -7,12 +7,12 @@ const url = (l, slug) => SITE + (l === MAIN ? "" : l + "/") + (slug ? slug + "/"
 const L = {
   en: { name: "English version", locale: "en_US", author: "Maxim Shevelev", takes: ["en"], title: "ByteRipper – BIOS and EC dump editor", description: "Free BIOS and EC dump editor for repair shops and anyone learning how firmware works: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.",
    
-    over: "Start over", play: "Play", pause: "Pause", close: "Close", watch: "Watch", voiced: "with voice-over", mute: "no sound", soon: "Video coming soon", own: ["Don’t see your task?", "Tell us what you do with dumps, and it may become the next feature.", "Tell us on GitHub"],
-    film: "ME region check, Lenovo board data, comparison with the minimap, search inside compressed sections, microcode update" },
+    over: "Start over", play: "Play", pause: "Pause", close: "Close", watch: "Watch", voiced: "with voice-over", mute: "no sound", soon: "Video coming soon", copy: "Copy link", copied: "Link copied", own: ["Don’t see your task?", "Tell us what you do with dumps, and it may become the next feature.", "Tell us on GitHub"],
+    film: "Comparing two dumps, board data, adding a microcode, ME region check, search inside compressed sections" },
   ru: { name: "Русская версия", locale: "ru_RU", author: "Максим Шевелев", takes: ["ru", "uk", "be", "kk"], title: "ByteRipper – редактор дампов BIOS и EC", description: "Бесплатный редактор дампов BIOS и EC для ремонтных мастерских и для тех, кто изучает устройство прошивки: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение дампов. Windows, macOS и браузер.",
    
-    over: "Начать сначала", play: "Воспроизвести", pause: "Пауза", close: "Закрыть", watch: "Смотреть", voiced: "с озвучкой", mute: "без звука", soon: "Ролик готовится", own: ["Нет вашей задачи?", "Расскажите, что вы делаете с дампами: это может стать следующей фичей.", "Написать на GitHub"],
-    film: "Проверка ME-региона, данные платы Lenovo, сравнение с миникартой, поиск внутри сжатых секций, обновление микрокода" },
+    over: "Начать сначала", play: "Воспроизвести", pause: "Пауза", close: "Закрыть", watch: "Смотреть", voiced: "с озвучкой", mute: "без звука", soon: "Ролик готовится", copy: "Скопировать ссылку", copied: "Ссылка скопирована", own: ["Нет вашей задачи?", "Расскажите, что вы делаете с дампами: это может стать следующей фичей.", "Написать на GitHub"],
+    film: "Сравнение двух дампов, данные платы, добавление микрокода, проверка ME-региона, поиск в сжатых секциях" },
 };
 // The tasks and the questions: Russian, then English; a task with a film has its name and its length in both.
 const T=[
@@ -26,7 +26,7 @@ const T=[
 ['Умный поиск','Текст в любой кодировке, hex и GUID: в дампе и внутри сжатых модулей. История и общая библиотека шаблонов.','Smart search','Text in any encoding, hex and GUIDs, in the dump and inside compressed modules. History and a shared pattern library.',['search','3 мин 59 с','3 min 59 s']],
 ['Изменить запись в сжатой секции','Заменить драйвер или логотип внутри секции и записать результат в дамп.','Change an entry in a compressed section','Replace a driver or a logo inside it and write the result back to the dump.',['section','2 мин 12 с','2 min 12 s']],
 ['Журнал событий EC','Почему плата выключалась: записи контроллера в дампе, снятом с самого EC.','The EC event log','Why the board switched off: the controller’s own records, in a dump read from the EC itself.',['eclog','2 мин 18 с','2 min 18 s']],
-['Разобрать дамп вместе с ИИ','Claude находит повреждение в дампе платы и восстанавливает BIOS, сохраняя её данные.','Work through a dump with AI','Claude finds the damage in a board’s dump and repairs the BIOS, keeping the board’s own data.',['agent','4 мин 17 с','4 min 17 s']]];
+['Разобрать дамп вместе с ИИ','К программе можно подключить ИИ-агента через MCP. Он находит повреждения в дампе и предлагает ремонт.','Work through a dump with AI','An AI agent can be connected to the program through MCP. It finds damage in a dump and proposes a repair.',['agent','4 мин 17 с','4 min 17 s']]];
 const Q=[
 ['Чем программа отличается от версии в браузере?','Структуру прошивки, ME-регион и таблицу FIT показывают все версии. В программах для Windows и macOS есть ещё вкладки, проекты и подключение ИИ-агента. В браузере изменения записывают прямо в файл Chrome и Edge, а в Firefox и Safari скачивается изменённая копия.','How does the app differ from the browser version?','All versions show the firmware structure, the ME region and the FIT table. The Windows and macOS apps add tabs, projects and a connection for an AI agent. In the browser, Chrome and Edge save changes straight to the file, while Firefox and Safari download an edited copy.'],
 ['Дампы куда-нибудь отправляются?','Нет. Программа разбирает файл на вашем компьютере. Если вы сами подключите ИИ-агента, прочитанные им данные получит модель, на которой он работает.','Are dumps sent anywhere?','No. The program reads the file on your computer. If you connect an AI agent yourself, what it reads from the dump goes to the model behind it.'],
@@ -49,9 +49,12 @@ const SPEAKER = (on) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4
 const voiced = (f, l) => fs.existsSync(path.join(root, "page", `${f}-voice-${l}.mp4`)), seconds = (file) => +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString();
 const length = (f, l) => { const s = Math.round(seconds(path.join(root, "page", `${f}-voice-${l}.mp4`))); return l === "ru" ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 // A task's button with its film's length and sound, in the card and in the popup the card's title opens, and that popup's contents.
-const watch = (x, l, e, t) => { const v = voiced(x[4][0], l); return `<div class="go"><button data-film="${x[4][0]}"${v ? " data-voice" : ""}>${t.watch}, ${v ? length(x[4][0], l) : x[4][e ? 2 : 1]}</button><span class="snd">${SPEAKER(v)}${v ? t.voiced : t.mute}</span></div>`; };
-const popup = (x, l, e, t, up) => { const k = x[4]?.[0] ?? "compare", [text, pics, note] = CARDS[k][l];
-  return `<template><h2 id="ct">${x[e]}</h2>${x[4] ? watch(x, l, e, t) : `<small>${t.soon}</small>`}<div class="stage"></div>${text.map((p) => `<p>${p}</p>`).join("")}${pics.map((c, i) => `<figure><img src="${up}pic-${k}-${i + 1}-${l}.jpg" width="1280" height="704" alt="${esc(c)}"><figcaption>${c}</figcaption></figure>`).join("")}${note ? `<small>${note}</small>` : ""}</template>`; };
+const share = (t) => `<button class="cp" data-link title="${t.copy}" aria-label="${t.copy}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.7l7.4-4.4M8.3 13.3l7.4 4.4"/></svg><span role="status"></span></button>`;
+const watch = (x, l, e, t, more = "") => { const v = voiced(x[4][0], l); return `<div class="go"><button data-film="${x[4][0]}"${v ? " data-voice" : ""}>${t.watch}, ${v ? length(x[4][0], l) : x[4][e ? 2 : 1]}</button><span class="snd">${SPEAKER(v)}${v ? t.voiced : t.mute}</span>${more}</div>`; };
+// A card's name is also its address: the page with #NAME opens with that card's popup.
+const slug = (x) => x[4]?.[0] ?? "compare";
+const popup = (x, l, e, t, up) => { const k = slug(x), [text, pics, note] = CARDS[k][l];
+  return `<template><h2 id="ct">${x[e]}</h2>${x[4] ? watch(x, l, e, t, share(t)) : `<div class="go"><span class="snd">${t.soon}</span>${share(t)}</div>`}<div class="stage"><div></div></div>${text.map((p) => `<p>${p}</p>`).join("")}${pics.map((c, i) => `<figure><img src="${up}pic-${k}-${i + 1}-${l}.jpg" width="1280" height="704" alt="${esc(c)}"><figcaption>${c}</figcaption></figure>`).join("")}${note ? `<small>${note}</small>` : ""}</template>`; };
 for (const l of langs) {
   const t = L[l], e = l === "en" ? 2 : 0, up = l === MAIN ? "" : "../", to = langs.find((x) => x !== l);
   const fill = {
@@ -62,7 +65,7 @@ for (const l of langs) {
     choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
 if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}'){let h='';try{h=document.referrer?new URL(document.referrer).host:'direct'}catch{}const q=new URLSearchParams(location.search);if(h&&h!==location.host)q.set('from',h);location.replace(k+'/'+(q.size?'?'+q:'')+location.hash)}}</script>\n`,
     switch: `<a id="lang" lang="${to}" hreflang="${to}" href="${to === MAIN ? "../" : up + to + "/"}" aria-label="${L[to].name}">${to.toUpperCase()}</a>`,
-    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3><button data-card>${x[e]}</button></h3><p>${x[e + 1]}</p>${x[4] ? watch(x, l, e, t) : `<small>${t.soon}</small>`}${popup(x, l, e, t, up)}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
+    tasks: T.map((x) => `<li id="${slug(x)}"${x[4] ? ' class="on"' : ""}><h3><button data-card>${x[e]}</button></h3><p>${x[e + 1]}</p>${x[4] ? watch(x, l, e, t) : `<small>${t.soon}</small>`}${popup(x, l, e, t, up)}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
     questions: Q.map((q) => `<div><dt>${q[e]}</dt><dd>${q[e + 1]}</dd></div>`).join("\n"),
   };
   const make = (text, f, w) => { const html = text.replace(/<(span|p) data-(\w\w)>([\s\S]*?)<\/\1>/g, (_, tag, x, inner) => (x !== l ? "" : tag === "p" ? `<p>${inner}</p>` : inner))
