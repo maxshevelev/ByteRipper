@@ -29,6 +29,5 @@ g:[[6.7,14.1,held(0)],[20.2,24.1,held(3)]],h:[[.8,4.8,...box(B,10,77,216,33)],[2
 f:[[0,m+'swapped'],[3.6,m+'out1']],k:[[0,...all]],p:[[0,420,300],[1,...on([20,24,800],330,93)],[3.4,760,330,1.9],[6,1000,560]],c:[1.2,3.5],
 g:[[1.5,3.5,`<div class="pl">${C.tabs2[1][0].split(' ↔ ').reverse().join(' ↔ ')}</div>`],[3.5,13,`<img src="../shots/${m}out2.png">`,470,240,790]],h:[[.9,1.5,...box([20,24,800],230,77,216,33)],[4.4,8,...box([470,240,790],2,77,1156,24)]],s:[[0,'']]},
 ];
-Z.counter=R?'Открыто меню: 0':'Menus opened: 0';
 Z.end={d:6,t:['ByteRipper',R?'Windows, macOS и браузер\nВкладки есть в версиях для Windows и macOS\nmaxshevelev.github.io/ByteRipper':'Windows, macOS and the browser\nTabs are available in the Windows and macOS versions\nmaxshevelev.github.io/ByteRipper']};
 return Z}

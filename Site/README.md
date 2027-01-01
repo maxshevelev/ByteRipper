@@ -57,7 +57,7 @@ The system disk is small, so everything the films are made of and made into live
 
 A card opens a popup with a short description, two pictures and its film.
 `cards.mjs` holds the descriptions and the captions, in English and Russian.
-`node pictures.mjs [FILM …]` cuts the pictures out of the finished films; after A still taken with `CLEAN=1` has no counter in its corner (`Z.counter`, the film on dragging): its picture and its poster are made that way.
+`node pictures.mjs [FILM …]` cuts the pictures out of the finished films; after
 a film is rendered again, check the moments it names.
 
 On a phone or a tablet `film.js` plays a film in full screen from its start, and a

@@ -7,7 +7,7 @@ const [lang, only] = process.argv.slice(2), root = path.join(import.meta.dirname
 // The films, stills and Chrome profiles go to media/, a link to the HDD (Site/README.md, "Where the video files live"); page/ holds a link to each film.
 const media = fs.existsSync(path.join(root, "media")) ? fs.realpathSync(path.join(root, "media")) : null, out = path.join(media ?? path.join(root, "page"), `${name}.mp4`);
 // lstat, not exists: a link left by a stopped render points at no film yet, and is the right link all the same.
-if (media) { try { fs.lstatSync(path.join(root, "page", `${name}.mp4`)); } catch { fs.symlinkSync(out, path.join(root, "page", `${name}.mp4`)); } }
+if (media && !only) { try { fs.lstatSync(path.join(root, "page", `${name}.mp4`)); } catch { fs.symlinkSync(out, path.join(root, "page", `${name}.mp4`)); } }
 const JOBS = Math.max(1, +process.env.JOBS || Math.floor(os.cpus().length / 2));
 const srv = http.createServer((q, r) => fs.readFile(path.join(root, path.normalize(q.url.split("?")[0])), (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": q.url.includes(".html") ? "text/html" : q.url.endsWith(".js") ? "text/javascript" : q.url.endsWith(".png") ? "image/png" : "application/json", "cache-control": "max-age=999" }); r.end(d); })).listen(0, "127.0.0.1"); await once(srv, "listening");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), closers = [];
@@ -25,7 +25,7 @@ async function stageAt() {
   const cdp = (method, params = {}) => new Promise((r, j) => { w.set(++id, (d) => (d.error ? j(Error(d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
   const js = async (e) => { const r = await cdp("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails)); return r.result.value; };
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1.5, mobile: false });
-  await cdp("Page.navigate", { url: `http://127.0.0.1:${srv.address().port}/video/${stage}.html?l=${lang}&f=${film}&v=${voice}${only && process.env.CLEAN ? "&clean=1" : ""}` }); // Eight Chromes start at once on a busy machine: wait for the stage's script, not a fixed time.
+  await cdp("Page.navigate", { url: `http://127.0.0.1:${srv.address().port}/video/${stage}.html?l=${lang}&f=${film}&v=${voice}` }); // Eight Chromes start at once on a busy machine: wait for the stage's script, not a fixed time.
   for (let i = 0; !(await js("typeof init==='function'").catch(() => false)); i++) { if (i > 200) throw Error("the stage did not load"); await sleep(150); } await js("init()");
   const grab = async (t) => { await js(`render(${t});Promise.all([...document.images].map(i=>i.decode()))`); return Buffer.from((await cdp("Page.captureScreenshot", { format: only ? "jpeg" : "png", ...(only ? { quality: 93 } : {}) })).data, "base64"); };
   return { js, grab };
