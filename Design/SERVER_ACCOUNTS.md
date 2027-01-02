@@ -410,6 +410,16 @@ reaches the part of the site that is about them.
   least one), so one account can never fill the pool while another waits. These
   limits are the account's alone: the user's own sessions have none (the person,
   2027-01-01).
+- A Ghidra process is handed from one module to the next without ending
+  (`TOOL_CONTRACTS.md` M10), so its surviving Ghidra state — languages, caches —
+  outlives the module. A process that has opened an outside account's module is
+  therefore never handed to a module of another account: it ends and a fresh one
+  starts, so a crafted module can reach no other account's answers. The user's
+  own sessions are one trusted account and hand processes between themselves
+  freely. This holds nothing up today, when no outside account may start a
+  process (they read the published store only); it is a precondition of stage 2,
+  beside the per-account caps above, before any outside account is given
+  `analyse` (Guard, 2027-01-02).
 - So the site at the public entrance is there when the service opens, not after
   it: sign-in and the first change of the password, the account's tokens, its
   usage, its profile, its issues and tickets.
