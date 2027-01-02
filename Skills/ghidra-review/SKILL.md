@@ -187,9 +187,10 @@ module follows a function from its C alone. Every review applies eight rules.
    a tool goes to `ghidra_report_issue` once (read `ghidra_issues` first): the
    call, its arguments, what came back, what was expected. A `busy` (503)
    answer is not a defect: the server runs only a few modules' Ghidra at
-   once, and all of them are held, or too little memory is free for another
-   (the text says which); wait a few minutes and repeat the same
-   call, do not report it and do not retry in a tight loop.
+   once, and all of them are at work, or too little memory is free for another
+   (the text says which). The call has already waited in line; nothing was
+   written. Repeat the same call after a minute, do not report it and do not
+   retry in a tight loop.
 7. **The module is described.** The description is an article for a service
    technician who does not program, in the fixed structure of
    `reference/description.md`: `# Name`, a summary, `What it is`, `What it
