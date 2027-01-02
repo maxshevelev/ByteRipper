@@ -278,6 +278,9 @@ processors and the memory do, now and over time.
   is not free of it, which is the figure the reserve goes by, the processes from 0 to the places there are, higher only when more ran or waited.
 - **Over** the last hour, a point each 10 s, or the last day, a point each 2 minutes: of the
   processors the average of the two minutes, of the rest the most, so that a short shortage is seen.
+- A point of the processes is the most that worked at one moment of its 10 s, and the most modules that
+  waited because there was no room; idle are the others there were at its end. A call lasts tens of
+  milliseconds: one look at the end of the 10 s would miss most of them.
 - The server looks every 10 s by itself, whether the page is open or not. It keeps the day in memory;
   a restart begins it anew. To look starts no process and keeps none running.
 - Seeing needs `console.read`. Who works on a module is not said here. macOS does not tell the figures

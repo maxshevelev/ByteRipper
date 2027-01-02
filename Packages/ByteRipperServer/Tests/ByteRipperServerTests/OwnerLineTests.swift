@@ -175,6 +175,28 @@ final class OwnerLineTests: XCTestCase {
         XCTAssertEqual(started.all, [0, 2, 1, 3].map { owners[$0].module })
     }
 
+    /// What the Status page draws: calls that came and went between two looks
+    /// are in the next one, and a place had at once is no wait.
+    func testALookAtThePoolTellsTheMostSinceTheLastOne() async throws {
+        try await modules(3, places: 2)
+        _ = await host.lookAtPool()
+        try await read(0).value
+        let short = await host.lookAtPool()
+        XCTAssertEqual(short.processes.map(\.doing), [.idle])
+        XCTAssertEqual([short.mostWorking, short.mostWaiting], [1, 0])
+        let quiet = await host.lookAtPool()
+        XCTAssertEqual([quiet.mostWorking, quiet.mostWaiting], [0, 0])
+
+        let working = [try await work(0), try await work(1)]
+        let third = read(2)
+        try await until { await self.host.pool().mostWaiting == 1 }
+        owners[0].holds = nil
+        owners[1].holds = nil
+        for call in working + [third] { try await call.value }
+        let full = await host.lookAtPool()
+        XCTAssertEqual([full.waiting, full.mostWorking, full.mostWaiting], [0, 2, 1])
+    }
+
     func testAWriteCancelledInTheLineWritesNothing() async throws {
         try await modules(2, places: 1)
         let host = self.host!, module = owners[1].module

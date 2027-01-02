@@ -29,11 +29,16 @@ public actor ConsoleLoad {
         public var most: Int
         public var processes: [Process]
         public var waiting: Int
+        /// The most at one moment since the look before.
+        public var mostWorking: Int
+        public var mostWaiting: Int
 
-        public init(most: Int, processes: [Process], waiting: Int) {
+        public init(most: Int, processes: [Process], waiting: Int, mostWorking: Int = 0, mostWaiting: Int = 0) {
             self.most = most
             self.processes = processes
             self.waiting = waiting
+            self.mostWorking = mostWorking
+            self.mostWaiting = mostWaiting
         }
     }
 
@@ -126,7 +131,19 @@ public actor ConsoleLoad {
         lastUse = uses
         sample.waiting = pool?.waiting ?? 0
         now = (pool, rows)
-        keep(sample)
+        latest = sample
+        keep(Self.most(sample, pool))
+    }
+
+    /// The look as a point of the graph: what worked and waited at most since
+    /// the look before. What does not work of the processes there are is idle.
+    private static func most(_ sample: Sample, _ pool: Pool?) -> Sample {
+        guard let pool else { return sample }
+        var most = sample
+        most.working = max(sample.working, pool.mostWorking)
+        most.idle = max(0, sample.working + sample.idle - most.working)
+        most.waiting = max(sample.waiting, pool.mostWaiting)
+        return most
     }
 
     /// Processors in use between two looks; nil for the first one.
@@ -136,7 +153,6 @@ public actor ConsoleLoad {
     }
 
     private func keep(_ sample: Sample) {
-        latest = sample
         fine = (fine + [sample]).suffix(Self.hour)
         joining.append(sample)
         guard joining.count >= Self.joined else { return }

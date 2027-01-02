@@ -278,13 +278,13 @@ public actor GhidraHost {
     /// for the republish job's line, refused or not.
     var lastTakenRefresh: [SHA256Digest: (adopted: [String], migration: String?)] = [:]
     /// When each owner this host started was last asked for (M10).
-    var ownerUsed: [SHA256Digest: Date] = [:]
+    var ownerUsed: [SHA256Digest: Date] = [:] { didSet { noteWork() } }
     /// The boards each running owner was last told its module is of.
     var boardsTold: [SHA256Digest: (owner: OwnerRecord, boards: Set<String>)] = [:]
     /// Calls going through each module's owner now (M10).
-    var inFlight: [SHA256Digest: Int] = [:]
+    var inFlight: [SHA256Digest: Int] = [:] { didSet { noteWork() } }
     /// Owners being ended: a call for one waits, then starts it anew.
-    var ends: [SHA256Digest: Task<OwnerEnd, Never>] = [:]
+    var ends: [SHA256Digest: Task<OwnerEnd, Never>] = [:] { didSet { noteWork() } }
     var endsSince: [SHA256Digest: Date] = [:]
     /// Owners asked to end that went on running: until when each keeps its
     /// place unasked, and why it stays.
@@ -305,7 +305,11 @@ public actor GhidraHost {
     private(set) var placePatience: TimeInterval = 40
     func setPlacePatience(_ seconds: TimeInterval) { placePatience = seconds }
     /// Owners given room that are still starting: the next decision counts them.
-    var roomTaken: Set<SHA256Digest> = []
+    var roomTaken: Set<SHA256Digest> = [] { didSet { noteWork() } }
+    /// The most processes that worked at one moment, and the most modules that
+    /// found no room, since the pool was last looked at (`lookAtPool`).
+    var mostWorking = 0
+    var mostWaiting = 0
     /// When each owner was started, for the minute it takes its memory in.
     var ownerStarted: [SHA256Digest: Date] = [:]
     /// What the Ghidra processes may take; the configuration's until the
@@ -348,7 +352,7 @@ public actor GhidraHost {
     var held: Set<SHA256Digest> = []
     /// The owner each running publish reads from: it is not stopped or
     /// replaced under the publish, whatever is thought of it meanwhile.
-    var publishingOwners: [SHA256Digest: pid_t] = [:]
+    var publishingOwners: [SHA256Digest: pid_t] = [:] { didSet { noteWork() } }
     var holdPatience: TimeInterval = 30
     /// How long a step that failed is left alone, so the module's reads do not
     /// each wait for it to fail again: `state` and before, and the packed copy.

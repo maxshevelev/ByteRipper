@@ -58,7 +58,29 @@ extension GhidraHost {
         public var processes: [Process]
         /// The modules that wait for a place.
         public var waiting: Int
+        /// The most processes at work at one moment, and the most modules that
+        /// waited, since the look before: a call is over long before the next one.
+        public var mostWorking: Int
+        public var mostWaiting: Int
     }
+
+    /// The pool now and the most since the last look, which this one begins anew.
+    public func lookAtPool() -> Pool {
+        let pool = pool()
+        mostWorking = workingNow
+        mostWaiting = pool.waiting
+        return pool
+    }
+
+    /// The processes at work, and those being started.
+    private var workingNow: Int { ownerUsed.keys.reduce(into: roomTaken) { if atWork($1) { $0.insert($1) } }.count }
+
+    /// Called whenever a process may have begun to work.
+    func noteWork() { mostWorking = max(mostWorking, workingNow) }
+
+    /// Called when the first in the line finds no room: one that is given its
+    /// place at once has not waited.
+    func noteWaiting() { mostWaiting = max(mostWaiting, line.count) }
 
     /// Looked at, nobody asked: it changes nothing and keeps no owner running.
     public func pool() -> Pool {
@@ -76,7 +98,9 @@ extension GhidraHost {
                                    pid: nil, used: nil))
         }
         processes.sort { ($0.name, $0.module.hex) < ($1.name, $1.module.hex) }
-        return Pool(most: resources.maxOwners, processes: processes, waiting: line.count)
+        let working = processes.filter { $0.doing != .idle }.count
+        return Pool(most: resources.maxOwners, processes: processes, waiting: line.count,
+                    mostWorking: max(mostWorking, working), mostWaiting: max(mostWaiting, line.count))
     }
 
     /// Whether the module's owner keeps its place (M10): it starts or ends, serves

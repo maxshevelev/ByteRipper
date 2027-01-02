@@ -3342,8 +3342,10 @@
       if (!drawn) return;
       const box = area.getBoundingClientRect();
       const at = drawn.start + (event.clientX - box.left) / box.width * drawn.span;
-      const point = drawn.points.reduce((best, p) => Math.abs(p.time - at) < Math.abs(best.time - at) ? p : best);
-      const x = (point.time - drawn.start) / drawn.span * box.width;
+      // A count is drawn from the look before it: its middle is the point's place.
+      const place = (p) => p.time - (steps ? drawn.step / 2 : 0);
+      const point = drawn.points.reduce((best, p) => Math.abs(place(p) - at) < Math.abs(place(best) - at) ? p : best);
+      const x = (place(point) - drawn.start) / drawn.span * box.width;
       cursor.style.left = `${x}px`;
       fill(tip, h("div", { class: "at", text: new Date(point.time * 1000).toLocaleTimeString(undefined, { timeStyle: "short" }) }),
         series.map((s) => h("div", {}, series.length > 1 ? [key(s), " "] : null, s.value(point) === null ? "not measured" : show(s.value(point)) + unit)));
@@ -3367,7 +3369,7 @@
         return;
       }
       const start = points[points.length - 1].time - span;
-      drawn = { points: known, start, span };
+      drawn = { points: known, start, span, step };
       const x = (p) => ((p.time - start) / span * 1000).toFixed(1), y = (v) => (100 - Math.min(1, v / most) * 100).toFixed(2);
       const below = new Map();
       for (const s of series) {
@@ -3409,9 +3411,9 @@
       { show: (v) => `${Math.round(v * 100)}`, unit: " %" });
     const memory = plot("Memory not free", [{ color: "var(--plot)", fill: 0.14, value: (p) => p.memory }], { show: bytes });
     const pool = plot("Ghidra processes", [
-      { label: "at work", color: "var(--plot)", fill: 0.3, stack: true, value: (p) => p.working },
+      { label: "at work, at most", color: "var(--plot)", fill: 0.3, stack: true, value: (p) => p.working },
       { label: "idle", color: "var(--muted)", fill: 0.18, stack: true, value: (p) => p.idle },
-      { label: "waiting for a place", color: "var(--plot-wait)", quiet: true, value: (p) => p.waiting },
+      { label: "waiting for a place, at most", color: "var(--plot-wait)", quiet: true, value: (p) => p.waiting },
     ], { show: String, steps: true });
     const spans = h("div", { class: "seg" }, [[false, "Hour"], [true, "Day"]].map(([value, label]) =>
       h("button", { type: "button", class: value === day ? "on" : "", "aria-pressed": String(value === day), onclick: (event) => {

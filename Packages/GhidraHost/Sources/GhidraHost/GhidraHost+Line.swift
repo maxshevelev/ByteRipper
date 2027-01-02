@@ -203,7 +203,10 @@ extension GhidraHost {
                 first.given = true
                 continue
             }
-            guard makeRoom(for: first.module) else { return true }
+            guard makeRoom(for: first.module) else {
+                noteWaiting()
+                return true
+            }
             line.removeFirst()
             first.given = true
             if first.analysis { roomTaken.insert(first.module) } else { begin(first) }

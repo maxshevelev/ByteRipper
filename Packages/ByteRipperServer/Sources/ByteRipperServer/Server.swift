@@ -245,10 +245,10 @@ public final class Server {
 
         // The load of the machine and of the Ghidra processes, for the Status page.
         let load = ConsoleLoad { [ghidra] in
-            guard let pool = await ghidra?.pool() else { return nil }
+            guard let pool = await ghidra?.lookAtPool() else { return nil }
             return .init(most: pool.most, processes: pool.processes.map {
                 .init(name: $0.name, doing: $0.doing.rawValue, pid: $0.pid, used: $0.used)
-            }, waiting: pool.waiting)
+            }, waiting: pool.waiting, mostWorking: pool.mostWorking, mostWaiting: pool.mostWaiting)
         }
         looks = Task.detached(priority: .utility) { await load.run() }
         // The console, on every address behind the admin token, and only

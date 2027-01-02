@@ -68,6 +68,16 @@ final class ConsoleLoadTests: XCTestCase {
         XCTAssertEqual(day["now"], [110, 0.0, 600, 0, 4, 0], "the figures are of the last look")
     }
 
+    func testAPointIsTheMostSinceTheLookBefore() async {
+        let machine = Machine(), load = load(machine)
+        let idle = (0..<4).map { ConsoleLoad.Process(name: "\($0)", doing: "idle", pid: nil, used: nil) }
+        machine.pool = .init(most: 4, processes: idle, waiting: 0, mostWorking: 3, mostWaiting: 2)
+        await load.look(at: Date(timeIntervalSince1970: 10))
+        let hour = await load.json(day: false)
+        XCTAssertEqual(hour["points"], [[10, .null, 600, 3, 1, 2]], "three worked at once, and no more than four ran")
+        XCTAssertEqual(hour["now"], [10, .null, 600, 0, 4, 0], "the figures are of the look itself")
+    }
+
     func testAServerWithoutGhidraAndASystemThatTellsNothing() async {
         let load = ConsoleLoad(system: .init(processor: { nil }, memory: { nil }, usage: { _ in nil })) { nil }
         await load.look(at: Date(timeIntervalSince1970: 5))
