@@ -950,8 +950,10 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertNil(again)
     }
 
-    /// The same with the owner gone as well: it starts to publish, and only for that.
-    func testADoneWithNoOwnerPublishesAnEarlierWriteAndStartsNoneForNothing() async throws {
+    /// The same with the owner gone as well. With nothing written since, the next done
+    /// starts it too, to compare the grades: what is answered does not hang on
+    /// whether an owner ran (TOOL_CONTRACTS §2.1, M10), and nothing is published.
+    func testADoneWithNoOwnerPublishesAnEarlierWriteAndNothingTwice() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
         let before = try storedRevision()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
@@ -967,7 +969,9 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: owner.path))
         let nothing = try await release()
         XCTAssertNil(nothing)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: owner.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: owner.path), "the grades are compared by an owner started for it")
+        XCTAssertEqual(try published()?.rev, before + 1)
+        XCTAssertEqual(try storedRevision(), before + 1)
     }
 
     // MARK: - The patched language
