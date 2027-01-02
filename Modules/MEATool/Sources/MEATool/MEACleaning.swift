@@ -246,7 +246,7 @@ public enum MEACleaning {
         case .unknownBounds:
             return L("The bounds of the ME region are not known: the file has a BIOS and no readable flash descriptor.")
         case .unsupported(let major?):
-            return L("Cleaning is not supported for this firmware (version %1$@). It is available for CSME 11 to 16, 18 and 19.",
+            return L("Cleaning is not supported for this firmware (version %1$@). It is available for CSME 11 to 16 and 18 to 20.",
                      String(major))
         case .unsupported(nil):
             return L("The version of the ME firmware could not be read.")

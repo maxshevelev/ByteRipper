@@ -18,6 +18,7 @@ final class MERegionCleanerTests: XCTestCase {
         13: ([(0x7C, 3), (0x15C, 3), (0x238, 3)], 0x308),
         14: ([(0xC8, 3), (0x158, 3), (0x1E8, 3)], 0x208),
         18: ([(0x56, 0x20), (0x58, 1), (0x9C, 1)], 0x208),
+        20: ([(0x28, 0x40), (0x2C, 1), (0xAA, 1)], 0x108),
     ]
 
     /// CSME 14.5 has a shorter table, whose bits are not known.
@@ -504,8 +505,8 @@ final class MERegionCleanerTests: XCTestCase {
 
     func testWhatIsNotWorkedOutIsRefused() throws {
         XCTAssertEqual(refusal(Data(repeating: 0xFF, count: 0x4000)), .noFileSystem)
-        let later = try factory(major: 20, platform: 0x12)
-        XCTAssertEqual(refusal(try used(later, major: 20, platform: 0x12)), .unsupported(major: 20))
+        let later = try factory(major: 21, platform: 0x12)
+        XCTAssertEqual(refusal(try used(later, major: 21, platform: 0x12)), .unsupported(major: 21))
         let variant = try factory(major: 14, platform: 6)
         XCTAssertEqual(refusal(try used(variant, major: 14, platform: 6)), .unknownVariant(major: 14))
         // UEP laid out otherwise: its checksum does not end where the rule says.
@@ -640,11 +641,11 @@ final class MERegionCleanerTests: XCTestCase {
 
     // MARK: - CSME 15 and later
 
-    /// A region of 18 whose EFS volume has `efs` in it, or a platform's `UEP`
-    /// bits, `FLOG` and the rest as well.
-    private func region18(efs: Data, used isUsed: Bool) throws -> Data {
-        var out = try factory(major: 18, platform: 0x12, files: [])
-        if isUsed { out = try used(out, major: 18, platform: 0x12, files: [(9, [1, 2, 3])]) }
+    /// A region of 18 or later whose EFS volume has `efs` in it, or a platform's
+    /// `UEP` bits, `FLOG` and the rest as well.
+    private func region18(efs: Data, used isUsed: Bool, major: Int = 18) throws -> Data {
+        var out = try factory(major: major, platform: 0x12, files: [])
+        if isUsed { out = try used(out, major: major, platform: 0x12, files: [(9, [1, 2, 3])]) }
         out.replaceSubrange(Self.efs..., with: efs + Data(repeating: 0xFF, count: Self.efsSize - efs.count))
         return out
     }
@@ -663,6 +664,39 @@ final class MERegionCleanerTests: XCTestCase {
                                                    absoluteOffset: 0, mfsDictionary: 0x0B))
         XCTAssertEqual(volume.revision, 1)
         XCTAssertTrue(volume.systemHeaderCRCValid && volume.indexesCRCValid)
+    }
+
+    /// 20 has bits of its own in `UEP`, and every place a factory volume marks:
+    /// Intel's table with the ones it does not list.
+    func testAUsed20ReturnsToTheFactoryState() throws {
+        let region = try region18(efs: EFSTests.csme18Volume(written: [(0x3878, 60)], revision: 9), used: true, major: 20)
+        let outcome = try MERegionCleaner.clean(region, fileTable: nil)
+        XCTAssertEqual(outcome.major, 20)
+        XCTAssertEqual(outcome.areas, ["MFS", "FLOG", "IVBP", "PSVN", "UEP", "EFS"])
+        let clean = applied(outcome, to: region)
+        XCTAssertTrue(MERegionCleaner.isClean(clean))
+        XCTAssertEqual(clean[..<Self.efs], try factory(major: 20, platform: 0x12, files: [])[..<Self.efs])
+        let area = [UInt8](EFSParser.dataArea(in: clean, offset: Self.efs, size: Self.efsSize,
+                                              order: (0..<18).map { UInt8($0) }))
+        for place in [0x3878, 0x3EF8, 0x3F7C, 0x3F84, 0x6FCA, 0x73F6, 0x7796, 0x780A, 0x78E2, 0x7B99, 0x7BD5] {
+            XCTAssertEqual(Array(area[place..<(place + 2)]), [0xFF, 0xFF])
+            XCTAssertNotEqual(Array(area[(place + 2)..<(place + 4)]), [0xFF, 0xFF], String(place, radix: 16))
+        }
+    }
+
+    /// The places were read from factory images of dictionaries 0A and 0B. In
+    /// another one they can lie inside a file, so its volume is left alone.
+    func testAnEFSOfADictionaryNoFactoryImageHasIsRefused() throws {
+        for major in [18, 19, 20] {
+            for dictionary: UInt16 in [0x0A, 0x0B] {
+                let region = try region18(efs: EFSTests.csme18Volume(revision: 9, dictionary: dictionary), used: false, major: major)
+                XCTAssertNil(refusal(region), "CSME \(major), \(dictionary)")
+            }
+            for dictionary: UInt16 in [0x0C, 0x0F, 0x1E] {
+                let region = try region18(efs: EFSTests.csme18Volume(revision: 9, dictionary: dictionary), used: false, major: major)
+                XCTAssertEqual(refusal(region), .unknownVariant(major: major), "CSME \(major), \(dictionary)")
+            }
+        }
     }
 
     /// An EFS volume that was written again since the factory, beside an empty MFS.

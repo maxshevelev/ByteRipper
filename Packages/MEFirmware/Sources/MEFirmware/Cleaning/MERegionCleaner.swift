@@ -1,6 +1,6 @@
 import Foundation
 
-/// Returns an initialized CSME 11–16, 18 or 19 region to the state the
+/// Returns an initialized CSME 11–16 or 18–20 region to the state the
 /// factory flashed, from nothing but the region's own bytes.
 ///
 /// The rules, the dumps they were read from and the reasons to refuse are
@@ -388,6 +388,7 @@ public enum MERegionCleaner {
     /// The versions worked out, and the platforms their volumes name.
     private static let platforms: [Int: Set<Int>] = [
         11: [0x00], 12: [0x00], 13: [0x01, 0x11], 14: [0x02, 0x05], 15: [0x04], 16: [0x10], 18: [0x12], 19: [0x12],
+        20: [0x12],
     ]
 
     /// The partitions, the MFS volume among them, the table's own bytes, and the
@@ -515,6 +516,7 @@ public enum MERegionCleaner {
         case 16: return UEPRule(bits: shared + at([0x72, 0x236, 0x2F2], 0x10), end: 0x308)
         case 18: return UEPRule(bits: at([0x56], 0x20) + at([0x58, 0x9C], 0x01), end: 0x208)
         case 19: return UEPRule(bits: at([0x38], 0x40) + at([0x3C, 0xAA], 0x01), end: 0x188)
+        case 20: return UEPRule(bits: at([0x28], 0x40) + at([0x2C, 0xAA], 0x01), end: 0x108)
         default: return nil
         }
     }

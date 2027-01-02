@@ -11,13 +11,17 @@ enum EFSBuilder {
     /// list; seen in factory images of 16.1.32.
     private static let laterSlots16 = [0x6B5B, 0x6B9D, 0x6BDA, 0x6C17, 0x6C44]
 
-    /// The slots every factory image of 18 and 19 has and Intel's tables do not
+    /// The slots every factory image of 18 to 20 has and Intel's tables do not
     /// list, or a platform that rewrote its pages leaves out (§4). Always
     /// written.
     private static let factorySlots: [Int: [Int]] = [
         18: [0x3878, 0x3CA4, 0x3F88, 0x3F90, 0x7092, 0x7116, 0x718A, 0x7262, 0x74C9, 0x7542, 0x7573, 0x75A0],
         19: [0x3EF8, 0x3F7C, 0x3F84, 0x6FCA, 0x73F6, 0x7796, 0x780A, 0x78E2, 0x7B99],
+        20: [0x3878, 0x3EF8, 0x3F7C, 0x3F84, 0x6FCA, 0x73F6, 0x7796, 0x780A, 0x78E2, 0x7B99, 0x7BD5],
     ]
+    /// The dictionaries those factory images have. In another one the same place
+    /// can lie inside a file, as all of them do in 1E.
+    private static let factoryDictionaries = [0x0A, 0x0B]
     /// Slots of volumes made by a later 18.1 build (2544, 2644; not 2383):
     /// written where the volume has them.
     private static let laterSlots18 = [0x79DC, 0x7A19]
@@ -94,6 +98,8 @@ enum EFSBuilder {
     private static func places(of volume: EFSVolume, area: [UInt8], major: Int, platform: Int,
                                dictionary: Int, fileTable: FileTable?) throws -> Set<Int> {
         guard major < 18 else {
+            guard factoryDictionaries.contains(Int(volume.dictionary))
+            else { throw MERegionCleaner.Refusal.unknownVariant(major: major) }
             // Of the tools' tables, those that read the volume and find the
             // most of its files.
             let fitting = MFITFileTables.candidates(

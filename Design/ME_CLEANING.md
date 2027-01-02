@@ -31,7 +31,8 @@ OEM configuration. "Used dumps" is how many of those at hand can be cleaned.
 | CSME 16 | the same | 117 of 122 | 14 of 16 | 52 of 60 |
 | CSME 18 | the same | 12 of 13 | 1 of 1 | 19 of 20 |
 | CSME 19 | the same; the one pair is **of another build** | 4 of 4 | 1 of 1 | 2 of 2 |
-| CSME 20 | not supported | | none | §8 |
+| CSME 20 | the same; **no pair** (§5) | 5 of 5 | none | 2 of 2 |
+| CSME 21 | not supported | | none | §8 |
 
 The last column was counted before files 6 and 7 could be replaced (§6). Of the
 local dumps the cleaning now takes 40 of 40 of CSME 11 (5 before), 19 of 19 of
@@ -94,6 +95,7 @@ without it are what a factory tool leaves in a board's dump (§7).
 | 16 | as 15, and 0x72, 0x236, 0x2F2: 10 | 0x308 |
 | 18 | 0x56: 20; 0x58, 0x9C: 01 | 0x208 |
 | 19 | 0x38: 40; 0x3C, 0xAA: 01 | 0x188 |
+| 20 | 0x28: 40; 0x2C, 0xAA: 01 | 0x108 |
 
 From the end of the checksummed part to 0x2000 everything becomes FF, and the
 CRC-16 at +4 is computed again over 0x06 to that end. A `UEP` whose stored CRC
@@ -109,6 +111,12 @@ clean ones, set in the used. For 13 there is no pair, so its rule rests on 8
 clean images against 3 used; one more used dump (ThinkPad NM-C501, 13.30) keeps
 something else at these offsets and is refused. The rule rests on the images,
 not on names: what the bits mean is not certain.
+
+MFIT 18–20 places every OEM setting of `UEP` and leaves these bits without a name.
+The first one lies between `MRP_EN` and `GSC_FW_SVN_EN` on 18, 19 and 20, the second
+opens the next dword. That is how the first two bits of 20 are known to be those of
+18 and 19 without a pair. The third is taken from 19, at the same offset: it is set in
+one of the two used dumps of 20 and clear in all five factory images.
 
 **The CSME 11 marks** are present in 27 of 27 used dumps and in 0 of 23 clean
 ones. Erasing partitions does not reach them.
@@ -172,8 +180,13 @@ come from the table for the volume's platform, dictionary and revision
 (`FileTable.dat`, `EFST`); only places the dump itself has are kept, because the
 set depends on the ME version that first created the volume. For 18 and later the
 places come from Intel's own tables in MFIT 18–21, which lack nine that every
-factory image has; those, and three a used 18 volume may have lost, are always
-written (`EFSBuilder.factorySlots`). Checksums are CRC-32
+factory image of 18 and 19 has and eleven of 20; those, and three a used 18 volume may have lost, are always
+written (`EFSBuilder.factorySlots`). They were read from volumes of dictionaries 0A and
+0B, the only ones in the images of 18–20 at hand (19: 0A, whose table is that of 0B).
+Another dictionary is refused: in 1E, which has more pages, the same places lie inside
+files. Two places of 20 (0x7C05, 0x7C42) are in the table but not in a volume made by
+20.0.0.1322, and are kept where the volume has them; a volume whose last page the
+engine rewrote without its empty slots would come out without them. Not seen. Checksums are CRC-32
 with initial value 0 and no final inversion.
 
 ## 5. The evidence
@@ -223,6 +236,15 @@ vendor's region (14.5.45.1763, in the BIOS update `m36jt32usa`) comes back byte 
 byte from the round trip. The used dump (14.5.12.1111), cleaned, has the same
 `PSVN`, `IVBP`, `FLOG`, `UTOK` and `UEP` as that region, and its own files 6 and 7
 unchanged; the two builds differ in those files, so `MFS` cannot be compared whole.
+
+**CSME 20** has no pair. Five factory images (20.0.0.1322 to 20.0.5.1628) come back byte
+for byte, also after the bits of §3 and the second half of `UEP` were written into
+them. The two used dumps (Quanta X3F, 20.0.0.1482; `GD25LR256EYIG`, 20.0.5.1628),
+cleaned, have the `MFS`, `EFS`, `FLOG`, `UTOK` and, where present, `FDCR` of a factory
+image of the same volume size, byte for byte. Their `UEP` differs from every factory
+image only in bits MFIT 20 names as OEM settings: `RPMC_EN`, `RPMC_RB`, `AMT_HW_EN`.
+Unlock FD opens both copies of the descriptor in the two; End of Manufacturing was off
+in them already, so turning it off on 20 has not been seen on a dump.
 
 Every cleaned dump reads as clean when it is cleaned again.
 
@@ -395,9 +417,10 @@ An inference from the dumps, not a documented reason:
 
 ## 8. Versions not supported, and what is missing
 
-**CSME 20.** Four clean images and two used dumps, no pair. The empty volume is the
-one of 18 and 19. In `UEP` the checksummed part ends at 0x108, and 0x28 (40) and
-0x2C (01) are seen set. Needed: a used and a factory dump of one board.
+**CSME 21.** No image at hand. By MFIT 21 the first bit of `UEP` would be 0x28 (10),
+between the same two settings; the third cannot be placed, and the places of `EFS`
+Intel's table lacks are read from factory images only. Needed: a factory image, and a
+used dump.
 
 **CSME 13.30.** The `UEP` of the ThinkPad X1 Fold (NM-C501): one used image.
 Needed: a clean region of 13.30.

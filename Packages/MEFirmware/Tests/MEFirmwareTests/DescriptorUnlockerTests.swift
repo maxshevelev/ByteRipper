@@ -130,12 +130,14 @@ final class DescriptorUnlockerTests: XCTestCase {
     /// CSME 18 keeps a second copy a page further; what lies past the descriptor
     /// region is not one.
     func testEveryCopyInsideTheDescriptorRegionIsOpened() throws {
-        let region = try region(major: 18, platform: 0x12, files: [], fitc: partition(stream(eom: 0, config: 0)))
-        let image = descriptor(copies: 3, pages: 2)
-        let opened = applied(try DescriptorUnlocker.unlock(descriptor: image, region: region).descriptorWrites, to: image)
-        XCTAssertEqual(masters(opened, copy: 0)[0], 0xFFFF_FFFF)
-        XCTAssertEqual(masters(opened, copy: 1), masters(opened, copy: 0))
-        XCTAssertEqual(masters(opened, copy: 2), Self.locked)
+        for major in [18, 20] {
+            let region = try region(major: major, platform: 0x12, files: [], fitc: partition(stream(eom: 0, config: 0)))
+            let image = descriptor(copies: 3, pages: 2)
+            let opened = applied(try DescriptorUnlocker.unlock(descriptor: image, region: region).descriptorWrites, to: image)
+            XCTAssertEqual(masters(opened, copy: 0)[0], 0xFFFF_FFFF)
+            XCTAssertEqual(masters(opened, copy: 1), masters(opened, copy: 0))
+            XCTAssertEqual(masters(opened, copy: 2), Self.locked)
+        }
     }
 
     /// The order alone, over rights that are open already.
@@ -204,8 +206,8 @@ final class DescriptorUnlockerTests: XCTestCase {
     }
 
     func testWhatIsRefused() throws {
-        let region = try region(major: 20, platform: 0x14, files: [], fitc: partition(stream(eom: 1, config: 1)))
-        XCTAssertEqual(refusal(descriptor(), region), .unsupported(major: 20))
+        let region = try region(major: 21, platform: 0x12, files: [], fitc: partition(stream(eom: 1, config: 1)))
+        XCTAssertEqual(refusal(descriptor(), region), .unsupported(major: 21))
         XCTAssertEqual(refusal(Data(count: 0x4000), region), .noDescriptor)
         XCTAssertEqual(refusal(Data(), region), .noDescriptor)
         XCTAssertEqual(refusal(descriptor(), Data(count: 0x1000)), .unsupported(major: nil))

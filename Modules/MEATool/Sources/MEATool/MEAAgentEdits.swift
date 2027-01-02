@@ -18,7 +18,7 @@ public enum MEAAgentEdits {
             Returns an initialized ME region to its factory state from the dump alone, as the ME Analyzer's \
             Clear ME does, as one undo step: the data the engine wrote for one PCH is removed, the firmware \
             and the OEM settings are kept, and the engine creates its data again on the first boot. For \
-            CSME 11 to 16, 18 and 19. Use it only when the person asked for a clean ME region, for a board whose \
+            CSME 11 to 16 and 18 to 20. Use it only when the person asked for a clean ME region, for a board whose \
             PCH was replaced for example. The answer names the `areas` that changed and `warnings`: tell the \
             person every one of them before the chip is programmed, and that the original dump has to be kept. \
             On CSME 11 to 14 files 6 and 7 of the MFS stay, as in a factory image: `intel_cfg` says whether \
@@ -35,7 +35,7 @@ public enum MEAAgentEdits {
     ) { host, _ in
         let analysis = try await MEAAgentQueries.analysis(host)
         guard analysis.family == .csme else {
-            throw AgentToolError("The firmware here is not a CSME; Clear ME is for CSME 11 to 16, 18 and 19.")
+            throw AgentToolError("The firmware here is not a CSME; Clear ME is for CSME 11 to 16 and 18 to 20.")
         }
         let region = await MEAAgentQueries.region(host)
         let plan: MEACleaning.Plan
@@ -71,7 +71,7 @@ public enum MEAAgentEdits {
         description: """
             Opens the region access rights in the flash descriptor for every master it has, as Flash Image \
             Tool's unlocked images have them, and turns EOM on first boot off in the ME configuration, as one \
-            undo step: the ME Analyzer's Unlock FD. For a whole image of CSME 11 to 16, 18 and 19. Use it only \
+            undo step: the ME Analyzer's Unlock FD. For a whole image of CSME 11 to 16 and 18 to 20. Use it only \
             when the person asked for it: before the first boot on a new PCH, for example, so that End of \
             Manufacturing stays open. The answer says whether the `rights` changed, what became of the setting \
             (`eom`: `cleared`, `already_off`, `not_found`) and `warnings`: tell the person every one of them \
