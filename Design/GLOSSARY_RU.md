@@ -133,6 +133,7 @@ The user chose «Известные проблемы» on 2026-12-30.
 | points of the design (that look like a fault) | особенности реализации | not «особенности устройства», read as a device |
 | smart battery | интеллектуальная батарея | |
 | input latch | входная защёлка | |
+| debug output | отладочные сообщения; «в отладочных сообщениях выводится …» | not «отладочный вывод»: «вывод» is a pin |
 | settings record | запись настроек | the stored block; saving it is «сохранение настроек во флеш-память» |
 | packet command | пакетная команда | |
 | eSPI virtual wire | виртуальный сигнал eSPI | |
