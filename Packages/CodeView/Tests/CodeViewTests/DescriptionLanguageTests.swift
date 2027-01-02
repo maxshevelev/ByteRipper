@@ -39,6 +39,20 @@ final class DescriptionLanguageTests: XCTestCase {
         XCTAssertTrue(view.shownText.contains("Управляет вентилятором."))
     }
 
+    /// A PDF names the newest revision: a translation older than it says so.
+    func testThePDFSaysThatATranslationIsOlder() throws {
+        let card = ModuleDescriptionPDF.Card(name: "Fan", fields: [], edition: "r7"), note = "The English description is newer than this translation"
+        func page(_ texts: DescriptionTexts, _ language: String) -> String {
+            ModuleDescriptionPDF.document(card, texts: texts, language: language).string
+        }
+        let stale = try texts(["ru": russian()], stale: true)
+        XCTAssertTrue(page(stale, "ru").contains(note))
+        XCTAssertFalse(page(stale, "en").contains(note))
+        let current = page(try texts(["ru": russian()]), "ru")
+        XCTAssertFalse(current.contains(note))
+        XCTAssertTrue(current.contains("Управляет вентилятором."))
+    }
+
     /// A served record as the server sends one.
     private func texts(_ languages: [String: [String: String]], stale: Bool = false) throws -> DescriptionTexts {
         let sources = Dictionary(uniqueKeysWithValues: try DescriptionSections(english).sections.map { ($0.name, $0.digest.hex) })

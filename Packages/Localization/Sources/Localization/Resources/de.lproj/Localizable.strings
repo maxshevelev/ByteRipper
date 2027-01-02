@@ -2699,3 +2699,10 @@
 "Help" = "Hilfe";
 "Help for the analysis server" = "Hilfe zum Analyseserver";
 "Settings" = "Einstellungen";
+"Share" = "Teilen";
+"Share the description as a PDF" = "Beschreibung als PDF teilen";
+"Save PDF…" = "PDF sichern…";
+"Page %1$@ of %2$@" = "Seite %1$@ von %2$@";
+"The PDF could not be made" = "Das PDF konnte nicht erstellt werden";
+"The store holds no description of this module." = "Der Analysespeicher enthält keine Beschreibung dieses Moduls.";
+"The translation could not be read from the analysis server." = "Die Übersetzung konnte nicht vom Analyseserver gelesen werden.";

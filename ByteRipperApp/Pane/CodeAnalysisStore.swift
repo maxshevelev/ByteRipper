@@ -251,6 +251,9 @@ extension CodePaneView {
             opensOnDescription = true
         }
         let manifest = self.manifest
+        onShareDescription = { button, language in
+            ModuleDescriptionSharing.shared.share(manifest.module.sha256, language: language, from: button)
+        }
         let generation = readingGeneration
         Task { @MainActor [weak self] in
             let texts = await CodeAnalysisStore.moduleDescription(for: manifest, asking: false)

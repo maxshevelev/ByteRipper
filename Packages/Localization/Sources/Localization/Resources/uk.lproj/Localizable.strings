@@ -2699,3 +2699,10 @@
 "Help" = "Довідка";
 "Help for the analysis server" = "Довідка щодо сервера розборів";
 "Settings" = "Налаштування";
+"Share" = "Поділитися";
+"Share the description as a PDF" = "Зберегти або надіслати опис у PDF";
+"Save PDF…" = "Зберегти PDF…";
+"Page %1$@ of %2$@" = "Сторінка %1$@ з %2$@";
+"The PDF could not be made" = "Не вдалося створити PDF";
+"The store holds no description of this module." = "У сховищі розборів немає опису цього модуля.";
+"The translation could not be read from the analysis server." = "Не вдалося прочитати переклад із сервера розборів.";

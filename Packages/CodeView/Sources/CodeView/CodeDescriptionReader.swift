@@ -36,9 +36,19 @@ public final class CodeDescriptionReader: NSView {
     /// where its words do.
     public func refresh(_ texts: DescriptionTexts) { view.refresh(texts) }
 
-    /// The choice of its language, for the owner's own title row: the
-    /// description there has no title line to stand in.
-    public func takeLanguageButton() -> NSView { view.takeLanguageButton() }
+    /// The choice of its language and the share button, for the owner's own
+    /// title row: the description there has no title line to stand in.
+    public func takeChrome() -> NSView { view.takeChrome() }
+
+    /// The share button was pressed: the button, and the language on screen.
+    public var onShare: ((NSButton, String) -> Void)? {
+        get { view.onShare }
+        set { view.onShare = newValue }
+    }
+
+    /// For a test.
+    public var offersShare: Bool { view.offersShare }
+    public func clickShare() { view.clickShare() }
 
     /// A choice of the language as a click makes it, for a test.
     public func chooseLanguage(_ title: String) { view.chooseLanguage(title) }

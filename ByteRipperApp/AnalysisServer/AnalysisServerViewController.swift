@@ -193,6 +193,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
+        card.onShareDescription = { [weak self] button, language in self?.shareDescription(from: button, language: language) }
         card.onOpenCode = { [weak self] in
             guard let self, let module = self.module(at: self.outline.selectedRow) else { return }
             self.open(module.module)
@@ -437,10 +438,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     private var client: CatalogClient? {
         if let clientForTesting { return clientForTesting }
-        guard isConnected, let server = location.server else { return nil }
-        let remote = GhidraRemote(base: server.url, token: server.token)
-        return CatalogClient(call: { arguments in try await remote.catalog(arguments) },
-                             isStalePage: { ($0 as? GhidraHostError)?.code == "stale_page" })
+        return isConnected ? CatalogClient(of: location) : nil
+    }
+
+    /// The chosen module's description as a PDF. Where it is listed is on the
+    /// card already, once it has been read.
+    private func shareDescription(from button: NSButton, language: String) {
+        guard let module = module(at: outline.selectedRow) else { return }
+        let listed = card.shownFields.first { $0.label == L("Listed under") }?.value
+        ModuleDescriptionSharing.shared.share(module.module, language: language, listed: listed, from: button,
+                                              stillShown: { [weak self] in
+            self.flatMap { $0.module(at: $0.outline.selectedRow) }?.module == module.module
+        })
     }
 
     func loadCatalogue() {
@@ -997,17 +1006,24 @@ final class CatalogTreeNode {
                          fields: [(L("Modules"), Self.countLines(counts))],
                          sentence: L("Published modules the catalogue does not yet tie to a board. The analysis server's administrator ties a module to its board on the console's Catalogue page."))
         case .module(let module):
-            let readiness = ToolRowMarks.CodeReadiness(module.readiness)
-            var fields: [(String, String)] = [(L("Review"), readiness.words)]
-            fields.append((L("Kind"), module.isEC ? L("EC image") : L("UEFI module")))
-            if let revision = module.revision { fields.append((L("Revision"), String(revision))) }
-            fields.append(("SHA-256", module.module.hex))
             return .init(title: module.name.isEmpty ? module.module.hex : module.name,
-                         mark: .readiness(readiness),
-                         fields: fields, isModule: true)
+                         mark: .readiness(ToolRowMarks.CodeReadiness(module.readiness)),
+                         fields: Self.moduleFields(readiness: module.readiness, isEC: module.isEC,
+                                                   revision: module.revision, module: module.module),
+                         isModule: true)
         case .placeholder:
             return nil
         }
+    }
+
+    /// A module's own fields, on its card and in its description's PDF.
+    static func moduleFields(readiness: ReviewProgress, isEC: Bool, revision: Int?,
+                             module: SHA256Digest) -> [(label: String, value: String)] {
+        var fields: [(label: String, value: String)] = [(L("Review"), ToolRowMarks.CodeReadiness(readiness).words)]
+        fields.append((L("Kind"), isEC ? L("EC image") : L("UEFI module")))
+        if let revision { fields.append((L("Revision"), String(revision))) }
+        fields.append(("SHA-256", module.hex))
+        return fields
     }
 
     /// Where a module stands, a line per firmware: the board, then the

@@ -2699,3 +2699,10 @@
 "Help" = "Справка";
 "Help for the analysis server" = "Справка по серверу разборов";
 "Settings" = "Настройки";
+"Share" = "Поделиться";
+"Share the description as a PDF" = "Сохранить или отправить описание в PDF";
+"Save PDF…" = "Сохранить PDF…";
+"Page %1$@ of %2$@" = "Страница %1$@ из %2$@";
+"The PDF could not be made" = "Не удалось создать PDF";
+"The store holds no description of this module." = "В хранилище разборов нет описания этого модуля.";
+"The translation could not be read from the analysis server." = "Не удалось прочитать перевод с сервера разборов.";

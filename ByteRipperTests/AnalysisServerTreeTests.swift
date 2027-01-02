@@ -87,11 +87,58 @@ final class AnalysisServerTreeTests: XCTestCase {
             let button = try XCTUnwrap(popUp(in: card))
             button.addItem(withTitle: "English")
             button.isHidden = false
+            button.superview?.isHidden = false
             card.layoutSubtreeIfNeeded()
             let frame = button.convert(button.bounds, to: card)
             XCTAssertEqual(frame.maxX, 600 - 16, accuracy: 4, title)
             XCTAssertGreaterThan(frame.width, 40, title)
         }
+    }
+
+    /// What a module's share button sends: the card and the text of the newest
+    /// revision in the store, in a file named after both.
+    func testTheSharedPDFIsOfTheNewestRevision() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("SharedPDF-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let store = try ContentStore(root: root.appendingPathComponent("store"))
+        let bytes = Data("module".utf8)
+        let module = ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Fan/Dxe", kind: "PE",
+                                    language: "x86:LE:64:default", imageBase: "0x0")
+        let recipe = AnalysisRecipe(id: "code-v4-ghidra-12.1.2", exporter: 4, ghidra: "12.1.2", script: "ExportCode.java")
+        let artifact = Data(#"{"script_version": 4, "ghidra": "12.1.2", "functions": [], "strings": [], "post_codes": [], "status_code_calls": []}"#.utf8)
+        for (rev, words) in [(1, "The old words."), (2, "The new words.")] {
+            let object = try store.putObject(Data("# Fan\n\n\(words)\n".utf8))
+            try store.putAnalysis(module: module, recipe: recipe, artifact: artifact,
+                                  reading: AnalysisReading(rev: rev, description: object), replace: true)
+        }
+        let document = try await ModuleDescriptionSharing.document(of: module.sha256, language: "en", listed: "Board A",
+                                                                   root: root.appendingPathComponent("store"))
+        do {
+            _ = try await ModuleDescriptionSharing.document(of: module.sha256, language: "ru", listed: nil,
+                                                            root: root.appendingPathComponent("store"))
+            XCTFail("an English file in place of a Russian one")
+        } catch ModuleDescriptionSharing.Failure.noTranslation {}
+        XCTAssertEqual(document.card.fields.map(\.value).suffix(3), ["2", module.sha256.hex, "Board A"])
+        XCTAssertEqual(document.texts.english, "# Fan\n\nThe new words.\n")
+        XCTAssertEqual(document.fileName, "Fan_Dxe r2.pdf")
+        let file = try ModuleDescriptionSharing.write(document, under: root.appendingPathComponent("shared"))
+        XCTAssertEqual(file.lastPathComponent, "Fan_Dxe r2.pdf")
+        XCTAssertTrue(try Data(contentsOf: file).starts(with: Data("%PDF".utf8)))
+    }
+
+    /// The card offers it once there is a description to send.
+    func testTheCardSharesADescription() {
+        let card = CatalogNodeCard(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        var asked = 0
+        card.onShareDescription = { _, _ in asked += 1 }
+        card.show(.init(title: "Fan", mark: nil, fields: [], sentence: nil, isModule: true))
+        XCTAssertFalse(card.offersShare)
+        card.setDescription(DescriptionTexts(english: "# Fan\n"))
+        XCTAssertTrue(card.offersShare)
+        card.clickShare()
+        XCTAssertEqual(asked, 1)
+        card.setDescription(DescriptionTexts(english: nil))
+        XCTAssertFalse(card.offersShare)
     }
 
     /// The line with the server's state is the tab's header, drawn as a dump

@@ -32,6 +32,13 @@ final class CatalogNodeCard: NSView {
         var isModule = false
     }
 
+    /// The description's share button was pressed: the button, and the
+    /// language on screen.
+    var onShareDescription: ((NSButton, String) -> Void)? {
+        get { descriptionReader.onShare }
+        set { descriptionReader.onShare = newValue }
+    }
+
     /// The button to the module's code was pressed.
     var onOpenCode: (() -> Void)?
 
@@ -73,12 +80,12 @@ final class CatalogNodeCard: NSView {
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleIcon.imageScaling = .scaleNone
         titleIcon.setContentHuggingPriority(.required, for: .horizontal)
-        let languageButton = descriptionReader.takeLanguageButton()
-        languageButton.setContentHuggingPriority(.required, for: .horizontal)
+        let chrome = descriptionReader.takeChrome()
+        chrome.setContentHuggingPriority(.required, for: .horizontal)
         titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let header = NSStackView(views: [titleIcon, titleField])
         // At the card's right edge, as over a description in the code panel.
-        header.addView(languageButton, in: .trailing)
+        header.addView(chrome, in: .trailing)
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 6
@@ -280,4 +287,6 @@ final class CatalogNodeCard: NSView {
     var showsOpeningBar: Bool { !openingBar.isHidden }
     var shownCodeNote: String { codeNote.stringValue }
     var shownDescription: String { descriptionReader.shownText }
+    var offersShare: Bool { descriptionReader.offersShare }
+    func clickShare() { descriptionReader.clickShare() }
 }

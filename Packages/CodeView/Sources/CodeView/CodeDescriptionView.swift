@@ -55,6 +55,16 @@ import ToolModuleKit
     private let placeholder = NSTextField(wrappingLabelWithString: "")
     /// The choice of the language, in the first line; hidden without one.
     private let languageButton = NSPopUpButton(frame: .zero, pullsDown: false)
+    /// Sends the description on as a PDF; beside the language, hidden while
+    /// there is nothing to send.
+    private let shareButton = NSButton()
+    /// The two of them, in the text's first line or in an owner's title row.
+    private let chrome = NSStackView()
+    /// The share button was pressed: the button, for what opens from it, and
+    /// the language on screen. Nil leaves the button out.
+    var onShare: ((NSButton, String) -> Void)? {
+        didSet { drawChrome() }
+    }
     private var languageWatch: NSObjectProtocol?
     /// Other words are on screen now.
     var onTextChanged: (() -> Void)?
@@ -79,7 +89,11 @@ import ToolModuleKit
 
     static let linkScheme = "code-address"
 
-    init() {
+    /// The size of the type when it is not the screen's zoom: a page's.
+    private let fixedSize: CGFloat?
+
+    init(fixedSize: CGFloat? = nil) {
+        self.fixedSize = fixedSize
         super.init(frame: .zero)
         text.isEditable = false
         text.isSelectable = true
@@ -96,13 +110,28 @@ import ToolModuleKit
         text.textContainer?.widthTracksTextView = true
         text.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
         text.onLink = { [weak self] link, at in self?.clicked(link, at: at) ?? false }
-        text.overlays = [closeButton, languageButton]
+        text.overlays = [closeButton, chrome]
         languageButton.controlSize = .small
         languageButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         languageButton.target = self
         languageButton.action = #selector(languageChosen)
         languageButton.isHidden = true
-        text.accessory = languageButton
+        shareButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular))
+        shareButton.isBordered = false
+        shareButton.contentTintColor = .linkColor
+        shareButton.target = self
+        shareButton.action = #selector(shareClicked)
+        // help: panel.code.description-share
+        ControlHelp.describe(shareButton, name: L("Share"), tooltip: L("Share the description as a PDF"))
+        chrome.orientation = .horizontal
+        chrome.alignment = .centerY
+        chrome.spacing = 8
+        // No wider than its buttons: in an owner's row they stay at the edge.
+        chrome.setHuggingPriority(.required, for: .horizontal)
+        chrome.setViews([languageButton, shareButton], in: .leading)
+        text.accessory = chrome
+        drawChrome()
         languageWatch = NotificationCenter.default.addObserver(
             forName: DescriptionLanguage.didChange, object: nil, queue: .main
         ) { [weak self] _ in
@@ -184,16 +213,30 @@ import ToolModuleKit
 
     deinit { if let languageWatch { NotificationCenter.default.removeObserver(languageWatch) } }
 
-    /// The choice of the language, to stand somewhere else than in the text.
-    func takeLanguageButton() -> NSPopUpButton {
+    /// The choice of the language and the share button, to stand somewhere else
+    /// than in the text.
+    func takeChrome() -> NSView {
         text.accessory = nil
-        return languageButton
+        return chrome
     }
+
+    private func drawChrome() {
+        shareButton.isHidden = onShare == nil || !hasDescription
+        chrome.isHidden = languageButton.isHidden && shareButton.isHidden
+        text.placeAccessory()
+    }
+
+    @objc private func shareClicked() { onShare?(shareButton, shownLanguage) }
+
+    /// For a test: the share button as it stands, and a click on it.
+    var offersShare: Bool { !shareButton.isHidden && !chrome.isHidden }
+    var shareFrame: NSRect { shareButton.convert(shareButton.bounds, to: text) }
+    func clickShare() { shareButton.performClick(nil) }
 
     /// For a test: the languages offered, and a choice as a click makes it.
     var offeredLanguages: [String] { languageButton.isHidden ? [] : languageButton.itemTitles }
     var languageHelp: String? { languageButton.toolTip }
-    var languageFrame: NSRect { languageButton.frame }
+    var languageFrame: NSRect { languageButton.convert(languageButton.bounds, to: text) }
     func chooseLanguage(_ title: String) {
         languageButton.selectItem(withTitle: title)
         languageChosen()
@@ -229,15 +272,7 @@ import ToolModuleKit
     private func updateLanguage() {
         let shown = language
         shownLanguage = shown
-        var isTranslated = false
-        if shown != DescriptionTexts.original, let translated = texts.markdown(in: shown, heading: { Self.heading($0, in: shown) }) {
-            markdown = translated
-            linkTargets = TranslationCheck.linkTargets(of: translated)
-            isTranslated = true
-        } else {
-            markdown = texts.english
-            linkTargets = nil
-        }
+        let isTranslated = take(texts, in: shown)
         let languages = texts.languages
         languageButton.removeAllItems()
         languageButton.addItems(withTitles: languages.map(DescriptionLanguage.name))
@@ -249,7 +284,32 @@ import ToolModuleKit
                              tooltip: isTranslated && texts.translations[shown]?.isStale == true
                                 ? L("The English description is newer than this translation")
                                 : L("Language of the description"))
-        text.placeAccessory()
+        drawChrome()
+    }
+
+    /// The text of a language, and which of its links may be followed;
+    /// whether it is a translation.
+    private func take(_ texts: DescriptionTexts, in language: String) -> Bool {
+        guard language != DescriptionTexts.original,
+              let translated = texts.markdown(in: language, heading: { Self.heading($0, in: language) }) else {
+            markdown = texts.english
+            linkTargets = nil
+            return false
+        }
+        markdown = translated
+        linkTargets = TranslationCheck.linkTargets(of: translated)
+        return true
+    }
+
+    /// The whole text in a language as it is set on a page: the words alone,
+    /// no comparison, and no link into code that is not there.
+    func page(of texts: DescriptionTexts, in language: String) -> NSAttributedString {
+        _ = take(texts, in: language)
+        let drawn = NSMutableAttributedString(attributedString: render(markdown ?? ""))
+        drawn.enumerateAttribute(.link, in: NSRange(location: 0, length: drawn.length)) { link, range, _ in
+            if (link as? URL)?.scheme == Self.linkScheme { drawn.removeAttribute(.link, range: range) }
+        }
+        return drawn
     }
 
     /// The same description with the texts there are now. One not read yet is
@@ -489,7 +549,10 @@ import ToolModuleKit
 
     // MARK: - Drawing the Markdown
 
-    private var size: CGFloat { ToolPanelFont.size }
+    private var size: CGFloat { fixedSize ?? ToolPanelFont.size }
+    private var codeFont: NSFont {
+        fixedSize.map { .monospacedSystemFont(ofSize: $0 * 0.92, weight: .regular) } ?? CodePaneView.codeFont()
+    }
 
     /// The Markdown as Foundation parses it — CommonMark with GitHub's
     /// tables — set in the view's own type: each block a paragraph whose
@@ -639,7 +702,7 @@ import ToolModuleKit
                     style.paragraphSpacing = level <= 1 ? size * 0.5 : size * 0.3
                 case .codeBlock?:
                     code = true
-                    font = CodePaneView.codeFont()
+                    font = codeFont
                     let box = codeBlocks[identity ?? 0] ?? {
                         let box = NSTextBlock()
                         box.backgroundColor = CodeColors.descriptionCodeBackground

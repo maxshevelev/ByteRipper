@@ -1305,6 +1305,13 @@ import ToolModuleKit
     @discardableResult
     func followDescriptionLink(at index: Int) -> Bool { descriptionView.followLink(at: index) }
 
+    /// The description's share button was pressed: the button, and the
+    /// language on screen.
+    public var onShareDescription: ((NSButton, String) -> Void)? {
+        get { descriptionView.onShare }
+        set { descriptionView.onShare = newValue }
+    }
+
     /// The module's description, Markdown, as the reading names it; nil
     /// when it has none. The app reads it from the store after the pane is
     /// made, so the code is never kept waiting for it.

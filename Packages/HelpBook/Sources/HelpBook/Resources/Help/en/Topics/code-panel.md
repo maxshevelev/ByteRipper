@@ -18,6 +18,7 @@
 @covers panel.code.description
 @covers panel.code.description-sections
 @covers panel.code.description-language
+@covers panel.code.description-share
 @covers panel.code.diff
 @covers panel.code.work
 @covers toolbar.server
@@ -84,6 +85,8 @@ The names and comments are a reading of the code, not the manufacturer's source 
 ## Module description
 
 **Description**, the book beside the module's name, opens the description of the whole module: its purpose, how it works, the hardware it uses, the codes it reports and what is still unknown. A module that has a description opens on it. A click on the name of a function in the text opens the function, and the column on the left leads to the sections. The same button, or a click in the navigator, returns to the code. If the description has translations, the list in its first line chooses the language; the choice applies to all modules.
+
+The share button beside the choice of language saves the description as a PDF or sends it on. The PDF holds the module's card with its revision and the whole text of the newest revision in the language shown; a comparison with an earlier revision is not in it. The same button is on the module's card in the **Analysis Server** tab.
 
 ## Searching
 
