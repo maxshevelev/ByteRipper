@@ -24,6 +24,35 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         XCTAssertTrue(text.contains("not a defect to report"), text)
     }
 
+    /// M10, the order of giving up a place: nobody's module, one in work and not
+    /// used for five minutes, one in work and used since; the idlest in each.
+    func testAModuleInWorkGivesUpItsPlaceAfterThoseOfReaders() {
+        let now = Date()
+        func owner(_ byte: UInt8, idle: TimeInterval, inWork: Bool, atWork: Bool = false) -> GhidraHost.RunningOwner {
+            GhidraHost.RunningOwner(module: digest(byte), lastUsed: now.addingTimeInterval(-idle), atWork: atWork, inWork: inWork)
+        }
+        let review = owner(1, idle: 120, inWork: true), longer = owner(2, idle: 299, inWork: true)
+        let left = owner(3, idle: 300, inWork: true), leftLonger = owner(4, idle: 900, inWork: true)
+        let reader = owner(5, idle: 1, inWork: false), readerLonger = owner(6, idle: 30, inWork: false)
+        let busy = owner(7, idle: 5_000, inWork: false, atWork: true)
+        var running = [review, longer, left, leftLonger, reader, readerLonger, busy]
+        for next in [6, 5, 4, 3, 2, 1] as [UInt8] {
+            XCTAssertEqual(GhidraHost.ownerRoom(running, max: running.count, now: now), .close(digest(next)))
+            XCTAssertEqual(GhidraHost.ownerRoom(running, max: 99, memoryShort: true, now: now), .close(digest(next)))
+            running.removeAll { $0.module == digest(next) }
+        }
+        XCTAssertEqual(GhidraHost.ownerRoom(running, max: 1, now: now), .busy, "one at work never goes")
+
+        // Started, and its call has given up: it waits for the repeat, five minutes long.
+        var begun = owner(8, idle: 60, inWork: false)
+        begun.unserved = true
+        XCTAssertEqual(GhidraHost.ownerRoom([begun, left, reader], max: 3, now: now), .close(digest(5)))
+        XCTAssertEqual(GhidraHost.ownerRoom([begun, left], max: 2, now: now), .close(digest(3)))
+        XCTAssertEqual(GhidraHost.ownerRoom([begun, review], max: 2, now: now), .close(digest(1)), "the idle longest of the two")
+        begun.lastUsed = now.addingTimeInterval(-300)
+        XCTAssertEqual(GhidraHost.ownerRoom([begun, reader, left], max: 3, now: now), .close(digest(8)))
+    }
+
     /// The reserve: short of memory the idlest unheld owner goes and all held
     /// is busy, though fewer run than may; with none running one is started.
     func testShortOfMemoryNoOwnerIsStartedBesideOthers() {
@@ -67,6 +96,15 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         XCTAssertFalse(held)
     }
 
+    /// As a client does it: a Ghidra that takes longer to start than a call
+    /// waits answers busy, and the same call is sent again.
+    private func asked(_ call: @Sendable () async throws -> Data) async throws -> Data {
+        for _ in 0..<8 {
+            do { return try await call() } catch let error as GhidraHostError where error.message.lowercased().contains("send the same call again") {}
+        }
+        return try await call()
+    }
+
     func testAReadOfASecondModuleStopsTheFirstsOwnerWhenOneMayRun() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count >= 2 else {
@@ -87,10 +125,10 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         defer { Task { await host.stop(one); await host.stop(two) } }
         // Two first calls for one module at once start one owner, not two
         // that fight over Ghidra's project lock.
-        async let first1 = host.read(one, "/v1/hello")
-        async let first2 = host.read(one, "/v1/hello")
+        async let first1 = asked { try await host.read(one, "/v1/hello") }
+        async let first2 = asked { try await host.read(one, "/v1/hello") }
         _ = try await (first1, first2)
-        _ = try await host.read(two, "/v1/hello")
+        _ = try await asked { try await host.read(two, "/v1/hello") }
         let oneRuns = await host.runningOwner(host.project(one)) != nil
         let twoRuns = await host.runningOwner(host.project(two)) != nil
         XCTAssertFalse(oneRuns, "the first owner made room")
@@ -98,7 +136,7 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
 
         // In work, and idle: it gives up its place all the same, and stays in work.
         try await host.take(two)
-        _ = try await host.read(one, "/v1/hello")
+        _ = try await asked { try await host.read(one, "/v1/hello") }
         let twoStill = await host.runningOwner(host.project(two)) != nil
         XCTAssertFalse(twoStill)
         let lease = await host.workLease(two)
@@ -127,20 +165,20 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         defer { Task { await host.stop(one); await host.stop(two) } }
 
         _ = try await host.take(one)
-        let functions = try await host.read(one, "/v1/functions")
+        let functions = try await asked { try await host.read(one, "/v1/functions") }
         let listed = try XCTUnwrap(JSONSerialization.jsonObject(with: functions) as? [String: Any])
         let entry = try XCTUnwrap((listed["functions"] as? [[String: Any]])?.first?["entry"] as? String)
-        _ = try await host.write(one, "/v1/rename/function", body: JSONSerialization.data(
-            withJSONObject: ["address": entry, "name": "OwnerRoomKeptName", "by": "agent"]))
+        _ = try await asked { try await host.write(one, "/v1/rename/function", body: JSONSerialization.data(
+            withJSONObject: ["address": entry, "name": "OwnerRoomKeptName", "by": "agent"])) }
         let before = await host.unpublishedWrites(one)
         XCTAssertGreaterThan(before ?? 0, 0)
-        _ = try await host.read(two, "/v1/hello")
+        _ = try await asked { try await host.read(two, "/v1/hello") }
         let oneRuns = await host.runningOwner(host.project(one)) != nil
         XCTAssertFalse(oneRuns)
         let stopped = await host.unpublishedWrites(one)
         XCTAssertEqual(stopped, before)
 
-        let read = try await host.read(one, "/v1/function/\(entry)")
+        let read = try await asked { try await host.read(one, "/v1/function/\(entry)") }
         let after = await host.unpublishedWrites(one)
         XCTAssertEqual(after, before)
         let again = try XCTUnwrap(JSONSerialization.jsonObject(with: read) as? [String: Any])

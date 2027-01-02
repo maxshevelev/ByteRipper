@@ -84,6 +84,59 @@ final class OwnerLineTests: XCTestCase {
         XCTAssertEqual(started.all, [0, 1, 0].map { owners[$0].module })
     }
 
+    /// M10: a walk over other modules takes the places of the walk, not that of
+    /// the module in work, though this one is idle longest.
+    func testAWalkLeavesTheModuleInWorkItsPlace() async throws {
+        try await modules(5, places: 2)
+        try await host.take(owners[0].module, holder: "one")
+        try await read(0).value
+        for index in 1...4 { try await read(index).value }
+        XCTAssertTrue(owners[0].runs)
+        XCTAssertEqual(owners.map(\.runs), [true, false, false, false, true])
+        try await read(0).value
+        XCTAssertEqual(started.all, [0, 1, 2, 3, 4].map { owners[$0].module })
+    }
+
+    /// M10: a start outlives the call that gave up waiting, and the owner is
+    /// there for the repeat though others needed a place meanwhile.
+    func testAStartedOwnerWaitsForTheRepeatOfItsCall() async throws {
+        try await modules(3, places: 2, patience: 0.3)
+        let host = self.host!, slow = owners[1].module, started = self.started
+        let all = Dictionary(uniqueKeysWithValues: owners.map { ($0.module, $0) })
+        await host.setStartsOwner { project in
+            started.add(project.module)
+            if project.module == slow { try await Task.sleep(nanoseconds: 1_000_000_000) }
+            return try all[project.module]!.startAgain()
+        }
+        await host.setPlacePatience(20)
+        try await host.take(owners[0].module, holder: "one")
+        try await read(0).value
+        await host.setPlacePatience(0.3)
+        let told = await refusal(read(1))
+        XCTAssertTrue(told?.message.contains("is starting") == true, "\(told as Any)")
+        await host.setPlacePatience(20)
+        try await until { let places = await host.starting; return places.isEmpty && self.owners[1].runs }
+        try await read(2).value
+        XCTAssertTrue(owners[1].runs)
+        try await read(1).value
+        XCTAssertEqual(started.all, [0, 1, 2].map { owners[$0].module })
+        // Served now, and nobody's: it goes before the others.
+        let waiting = await host.newlyStarted
+        XCTAssertTrue(waiting.isEmpty)
+    }
+
+    /// The server's own look at an owner, `live` of a code_query, is no use.
+    func testALookIsNoUse() async throws {
+        try await modules(1, places: 1)
+        try await read(0).value
+        let module = owners[0].module
+        let before = await host.ownerUsed[module]
+        _ = try await host.ownerHasUnpublishedWrites(module)
+        let after = await host.ownerUsed[module]
+        XCTAssertNotNil(before)
+        XCTAssertEqual(before, after)
+    }
+
     /// One at work keeps its place: the call waits its time and writes nothing.
     func testAPlaceAtWorkIsWaitedForAndThenBusy() async throws {
         try await modules(2, places: 1, patience: 0.5)

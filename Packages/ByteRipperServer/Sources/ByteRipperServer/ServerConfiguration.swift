@@ -68,7 +68,8 @@ public enum ServerCommand: Equatable {
           --idle          seconds an owner waits for a call before it saves and
                           exits, 1800 by default
           --max-owners    the most owners that run at once, 4 by default: a
-                          module that needs one stops the idlest unheld owner
+                          module that needs one stops an idle owner, those of
+                          modules nobody has in work first
           --server-name   a name the console answers under besides the listen
                           addresses — a LAN or tailnet name; repeat it for
                           several. A browser that reached the server under any

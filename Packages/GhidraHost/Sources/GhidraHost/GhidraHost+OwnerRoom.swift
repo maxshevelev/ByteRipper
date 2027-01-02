@@ -120,12 +120,26 @@ extension GhidraHost {
         var module: SHA256Digest
         var lastUsed: Date
         var atWork: Bool
+        /// Somebody has the module in work (a lease).
+        var inWork = false
+        /// Started, and no call has come to it yet.
+        var unserved = false
+
+        /// Idle owners give up their places from the lowest on (M10).
+        func keeping(at now: Date) -> Int {
+            guard inWork || unserved else { return 0 }
+            return now.timeIntervalSince(lastUsed) < GhidraHost.reviewPause ? 2 : (inWork ? 1 : 0)
+        }
     }
+
+    /// How long a pause between two calls of a review, or before the repeat a
+    /// started owner waits for, may be for the owner to be the last to go.
+    static let reviewPause: TimeInterval = 300
 
     enum OwnerRoom: Equatable {
         /// Fewer than the most run, and there is memory: start one.
         case room
-        /// End this one first: idle longest.
+        /// End this one first.
         case close(SHA256Digest)
         /// All are at work: the caller waits.
         case busy
@@ -133,10 +147,13 @@ extension GhidraHost {
 
     /// With none running one is started however little memory there is. `extra`
     /// is how many of them run above the most.
-    static func ownerRoom(_ running: [RunningOwner], max: Int, extra: Int = 0, memoryShort: Bool = false) -> OwnerRoom {
+    static func ownerRoom(_ running: [RunningOwner], max: Int, extra: Int = 0, memoryShort: Bool = false,
+                          now: Date = Date()) -> OwnerRoom {
         guard running.count - extra >= max || (memoryShort && !running.isEmpty) else { return .room }
-        guard let idlest = running.filter({ !$0.atWork }).min(by: { $0.lastUsed < $1.lastUsed }) else { return .busy }
-        return .close(idlest.module)
+        guard let first = running.filter({ !$0.atWork }).min(by: {
+            ($0.keeping(at: now), $0.lastUsed) < ($1.keeping(at: now), $1.lastUsed)
+        }) else { return .busy }
+        return .close(first.module)
     }
 
     /// The modules whose Ghidra runs or is being started, analyses among them. An
@@ -149,6 +166,7 @@ extension GhidraHost {
                   Self.ownerLives(record, of: project) || publishingOwners[each] == record.pid else {
                 ownerUsed[each] = nil
                 notEnded[each] = nil
+                newlyStarted.remove(each)
                 continue
             }
         }
@@ -161,7 +179,8 @@ extension GhidraHost {
         let taken = placesTaken()
         settleExtra(taken)
         let running = taken.subtracting([module]).map {
-            RunningOwner(module: $0, lastUsed: ownerUsed[$0] ?? Date(), atWork: atWork($0))
+            RunningOwner(module: $0, lastUsed: ownerUsed[$0] ?? Date(), atWork: atWork($0),
+                         inWork: leaseBook.leases[$0.hex] != nil, unserved: newlyStarted.contains($0))
         }
         let extra = extraOwner.map { $0 != module && taken.contains($0) } == true ? 1 : 0
         return Self.ownerRoom(running, max: resources.maxOwners, extra: extra, memoryShort: memoryShort(besides: module))

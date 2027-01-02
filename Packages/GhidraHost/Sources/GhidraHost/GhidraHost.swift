@@ -1279,6 +1279,7 @@ public actor GhidraHost {
         await untilEnded(module)
         try? FileManager.default.removeItem(at: project.ownerURL)
         ownerUsed[module] = nil
+        newlyStarted.remove(module)
     }
 
     // MARK: - Owners

@@ -360,7 +360,7 @@ has a code of its own, `store_unreadable` (§7.7, S3), because it names the file
 runs its owner, a Ghidra process, until it has been idle for the idle time, half an hour
 unless set otherwise. The server runs at most `maxOwners` owners at once: on 2026-12-20 a loop
 over 246 modules' type lists started one owner each until the server was killed for memory.
-When a module needs an owner and that many run, the one idle longest gives up its place: it saves
+When a module needs an owner and that many run, an idle one gives up its place: it saves
 its program, and only then ends.
 
 An owner is **at work**, and keeps its place, while
@@ -375,6 +375,17 @@ Nothing else holds a place: not a lease, not unpublished writes, which are in th
 (§2.2, W1), and not how lately it was used. The person's decision of 2027-01-01: the number of
 processes at work is limited, never the number of modules in review. That evening four idle owners
 of one session had kept every other module waiting for eight minutes.
+
+**Which idle owner goes first.** One whose module nobody has in work; then one whose module is in
+work (§2.1, a lease) and was not used for five minutes; last one whose module is in work and was
+used since, and one started less than five minutes ago that has served no call yet: the call it was
+started for may have given up waiting, and its repeat finds the owner. A use is any call the owner
+served, the holder's or a reader's, and the time counts from its end; the server's own look at an
+owner is none. Within each of the three the one idle longest goes first. It is an order only: no
+place is kept, and where all the idle owners are of the last kind, one of them goes. The owner
+above `maxOwners` is not in this order: idle, it ends at once (below). The person's
+decision of 2027-01-02: a walk over some 200 modules by a reader had put out the owner of a module
+in review again and again, between two calls of its reviewer.
 
 **The line.** A call for a module whose owner runs needs no place. Any other waits for one when
 every owner is at work. The places are given in the order the calls came; the calls of one module
@@ -398,7 +409,7 @@ waits in the line, for all the readers it tries within one 40 s, and without one
 and its answer has a warning.
 
 **Saved, or not ended.** An owner that gives up its place ends only when its program is on the disk
-(§2.2, W1). One that does not answer within a few seconds counts as at work and the next idlest is
+(§2.2, W1). One that does not answer within a few seconds counts as at work and the next one is
 asked; it ends when it has saved. One whose save failed goes on running and keeps its place, is
 asked again no sooner than after a minute, and is named in the log and in a `busy`.
 
@@ -416,7 +427,7 @@ must not stop a smaller one behind it): a Ghidra process takes its memory in the
 one being started until that minute is over. An analysis
 is started under the same rule, waits for memory as it waits for an owner's place, and
 counts as one being started for as long as it runs. Short of memory, the server does as when
-`maxOwners` run: the idlest owner not at work gives up its place, and the server looks again; when
+`maxOwners` run: an idle owner gives up its place, in the same order, and the server looks again; when
 there is none the call waits as above, and a `busy` then names the memory and not the number. With no owner running one is started
 whatever the memory: a server that starts none serves nobody. Where the system does not tell
 its memory, there is no reserve.
@@ -1226,7 +1237,7 @@ and refusal codes that no case names, and fails when there is one.
 | Failures | each store and owner call failing once, and always |
 | An agreed proposal's end (§16.1 L2, §9.1) | each line of the list, by a pure decision; an amendment applied; held already, closed by a publish that is refused, and named by it; a dry run foretells and closes nothing; a done without writes and a take name the one that waits; an enum member left out refused by name, a comment left out kept; a registry field the registry took meanwhile, and one that shows no difference; a stored publish that has not finished: its proposal applied, not closed, and in no list of those that wait; a comment of one type with a description of another; a dropped field the next one moved up over |
 | Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish, one that ran before it and two that come after it; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; a close, a forget, a count of writes and a read of `ghidra_unpublished` while the owner is silent; a library call and a `ghidra_ec_reapply` whose module was given back, and taken by another, before the write; an owner's record that names another process; two puttings away at once; a discard whose client hung up, and its repeat; another's dry run ended by a close; an owner that does not end, for a close, a discard and a forget; the making of the module and the publish within one 40 s |
-| Room for an owner (M10, M13) | an idle owner gives up its place though its module is in work or holds unpublished writes, and the writes are there when it runs again, with the same count of unpublished ones; one at work never ends; one ended between two writes of a review leaves a dry run, a publish and the undo of a refused call as they were. **A save that fails**: the owner keeps its place and its writes, at a place asked for, at the idle end and at a replacement; a discard goes through. **The line**: served in the order of the calls, two calls of one module as one, which stays while one of them is left; a write cancelled in the line writes nothing; a call for a running owner does not wait; nor does one behind a second analysis that waits for its turn; after 40 s `busy`, nothing written; the 65th is `busy` at once. **Two programs**: two transfers at once over two places, in opposite directions over one, both end; so does one whose source's owner has the extra place when that module's own call needs a second program; a second call that keeps the extra owner at work; a transfer whose export takes longer than 40 s. **Work that outlives its call**: a publish that waits past 40 s is `publish_running` and its repeat gets the revision; the republish goes through while all are at work. The number raised while an analysis waits; short of memory an idle owner gives up its place, with none running one is started, one started within a minute counts; an analysis waits for memory and starts when it is there; a changed value is kept, one outside its bounds changes nothing |
+| Room for an owner (M10, M13) | the order of giving up: a module in nobody's work before one in work, one in work and not used for five minutes before one used since or one just started that has served no call, the idle longest within each, and the last kind too when there is no other; an idle owner gives up its place though its module is in work or holds unpublished writes, and the writes are there when it runs again, with the same count of unpublished ones; one at work never ends; one ended between two writes of a review leaves a dry run, a publish and the undo of a refused call as they were. **A save that fails**: the owner keeps its place and its writes, at a place asked for, at the idle end and at a replacement; a discard goes through. **The line**: served in the order of the calls, two calls of one module as one, which stays while one of them is left; a write cancelled in the line writes nothing; a call for a running owner does not wait; nor does one behind a second analysis that waits for its turn; after 40 s `busy`, nothing written; the 65th is `busy` at once. **Two programs**: two transfers at once over two places, in opposite directions over one, both end; so does one whose source's owner has the extra place when that module's own call needs a second program; a second call that keeps the extra owner at work; a transfer whose export takes longer than 40 s. **Work that outlives its call**: a publish that waits past 40 s is `publish_running` and its repeat gets the revision; the republish goes through while all are at work. The number raised while an analysis waits; short of memory an idle owner gives up its place, with none running one is started, one started within a minute counts; an analysis waits for memory and starts when it is there; a changed value is kept, one outside its bounds changes nothing |
 | A call given up (M15) | a write cancelled while the owner answers: it is done once, and the next write, a take and a done go through; a transfer cancelled at its first write: all are written; a publish and a done during it read the program after its last write; a discard and a forget cancelled while the owner saves: it ends by itself, the project is put away, the discard's answer is kept; many reads cancelled as their answers come, and the owner still answers |
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |

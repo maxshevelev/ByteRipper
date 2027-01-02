@@ -213,7 +213,7 @@ extension GhidraHost {
         return false
     }
 
-    /// Whether `module` may start now; if not, the idlest owner is asked to end.
+    /// Whether `module` may start now; if not, an idle owner is asked to end.
     private func makeRoom(for module: SHA256Digest) -> Bool {
         switch room(for: module) {
         case .room: return true
@@ -226,7 +226,7 @@ extension GhidraHost {
             // is passed over.
             guard !placeComing else { return false }
             guard let record = livingOwner(project(idle)) else { return false }
-            configuration.log("owners: stopping \(idle.hex.prefix(8)), idle longest, for \(module.hex.prefix(8))")
+            configuration.log("owners: stopping \(idle.hex.prefix(8)), idle\(leaseBook.leases[idle.hex] == nil ? "" : " and in work"), for \(module.hex.prefix(8))")
             _ = beginEnd(idle, record)
             return false
         }
@@ -335,6 +335,7 @@ extension GhidraHost {
         ownerUsed[module] = nil
         notEnded[module] = nil
         endsItself[module] = nil
+        newlyStarted.remove(module)
     }
 
     /// After a job that started it: left to whoever has called it meanwhile.

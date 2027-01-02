@@ -679,7 +679,8 @@ extension GhidraHost {
     public func ownerHasUnpublishedWrites(_ module: SHA256Digest) async throws -> Bool? {
         let project = self.project(module)
         beginCall(module)
-        defer { endCall(module) }
+        // A look of the server's, no use (M10).
+        defer { endCall(module, used: false) }
         guard project.exists, ends[module] == nil, let record = await runningOwner(project) else { return nil }
         let hello = try await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
         return Self.holdsUnpublishedWrites(writes: hello.writes, published: (try? project.state())?.published)
