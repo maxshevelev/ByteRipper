@@ -497,6 +497,21 @@ half a minute and gigabytes, and several at once ended the server on 2026-12-24 
 7. The memory taken goes back to the system after each of 3, 5 and 6, after each long step of a
    publish, a `ghidra_done` that publishes and a dry run, and at their end — after a failure and
    after work ended by a close (P16) too.
+8. **A published description is read from the store.** `code_query` with `what: "description"`
+   answers it and runs no owner: on 2027-01-02 a walk over the descriptions through
+   `ghidra_description` started some 200 Ghidra processes in 14 minutes and kept taking the place
+   of a module in review. It answers the English of the analysis the call names, by default the
+   newest, in `parts`: put together in order, their `text` is the published text to the byte. Each
+   part names its `section`, the `## ` heading it stands under, `summary` before the first, null
+   after a later `# ` line, which ends a section. A text
+   longer than one answer comes in pages; `section` gives one section, `outline` the sections and
+   sizes alone. A module with no published description is an answer with none, not a refusal, also when a
+   section is asked; a description that lacks the section is refused with the names it has; a
+   text that cannot be read is a refusal, never "none". While an owner runs, it says by `live` and
+   `unpublished_writes`, as every `code_query` of the analysis does, whether the project is ahead of it;
+   with none running it does not say. `ghidra_description` stays as it is: it reads the project,
+   unpublished writes among them, and is what shows what a publish is about to carry. Who may use `code_query`
+   may read it; no other route, level or page gives it by this.
 
 **M15. A call its client gave up runs to its end at the owner.** When a client cancels a call
 or hangs up, each request already sent to the module's owner is still waited for: a write is
@@ -1201,6 +1216,7 @@ and refusal codes that no case names, and fails when there is one.
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |
 | Publisher (P17) | a caller naming another in every argument it has; a token of nobody's; a token given away after a publish; the local socket; each job, and the revision before it; the same content published again by another; a history from before the field; a request without a token |
 | Questions about every module (M14) | a publish learns another module's hold of a type and of an entry, and opens no other analysis; a module published while another publish is planned counts with its new holdings; an analysis that cannot be read ends a type write, a library write and a publish with `store_unreadable`, and the writer's way stays closed, while `ghidra_type_definition` and the remarks go on and `ghidra_type_uses` names the module it could not read; an extract cut half way, with a wrong sum or of an older version is made again; one goes with its object; two calls that need the same extract make it once; a type write while extracts are still being made; a relink of many modules, then a publish; one that cannot be written to disk; a type named only in a comment is found; the most used type of the store is answered within a client's time and names every module; six `ghidra_type_uses` at once: one runs, the others are answered or `busy`, and a publish meanwhile is not held up; a question whose client hung up stops, and the next starts only then; the answers with extracts are those without, for every type and entry of a store, on the copy of the real one too; on Linux the memory after a question is that of before it, give or take a stated amount, and after repeated publishes and dry runs of a large module the process stays within one |
+| A published description (M14, 8) | the parts of every page joined, against the stored text: several sections, a heading in a fenced block, no heading, a line longer than a part; one section, a section not there, the outline; no description, with a section asked and without; an object that cannot be read; no owner asked for |
 | A held type under a name of Ghidra's (§16.1 L3) | a publish and a take with the copy alone, with another X beside it, with two copies and no X; a second publish that finds nothing to rename; the same text and an older one; its signature in the same category; data that changes its size |
 | Another board's type (§16.1 L7) | named by a write of a UEFI module (`c`, a signature, a variable, a datum), with and without EDK2's of that name, and by a take; the module's own board's taken. A chip type made of one: by value, in an array, two levels down, through a pointer, as a signature's parameter, in a circle; two of two boards, both named. In the program already: held, own, on neither list. Boards from a description before the first publish, two boards, other case and spaces, a source without a board, no source. The library under the tag alone; a member without one; records unreadable. Of another size and another board at once. A newer version of a held type that gains one, beside others that are brought on and one that waits for its size. An own copy with the same text, another, a new one, and an own type made of it. One refused item in `items`. A transfer between two boards, and between two modules of one. A proposal by a module that holds the board's type and is not of the board. An entry that names one. The host's call without the boards fails |
 | Dry run | for every publish case: the same plan, and nothing changed in program, project, store and `writes` |

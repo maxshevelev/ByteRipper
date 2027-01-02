@@ -1116,7 +1116,9 @@ public enum GhidraTools {
                     there is none), its `sections` (the `## ` headings, in order), its size in \
                     `bytes`, and its `origin` (`category`, `confidence`, `vendor`; null while unset). `section` answers that section's body alone as `text`; `outline: true` leaves \
                     `text` out. Read what `ghidra_describe` is about to change: one section need not cost \
-                    the whole description.
+                    the whole description. This reads the project, writes not yet published among them, and runs the \
+                    module's Ghidra for it; to read published descriptions, `code_query` with \
+                    `what: "description"` needs none.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,

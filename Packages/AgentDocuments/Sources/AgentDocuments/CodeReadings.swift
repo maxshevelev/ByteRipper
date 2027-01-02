@@ -87,7 +87,7 @@ public final class CodeReadings {
     public nonisolated func tools() -> [AgentTool] { [queryTool, modulesTool, libraryTool, guidTool, registerTool] }
 
     nonisolated static let lists = ["functions", "instructions", "c", "uses", "strings", "symbols", "references",
-                                "post_codes", "usages", "definition", "nodes"]
+                                "post_codes", "usages", "definition", "nodes", "description"]
 
     /// The code indexes read lately, by artifact: an agent asks one module
     /// many questions in a row.
@@ -120,6 +120,9 @@ public final class CodeReadings {
         properties["summary"] = AgentSchema.boolean(
             "With `pattern`: per function, how many lines each alternative of the pattern matches, with the first such "
             + "line, in place of every line.")
+        properties["section"] = AgentSchema.string("With `what: \"description\"`: only the section under this `## ` heading; "
+            + "`summary` is the text before the first.")
+        properties["outline"] = AgentSchema.boolean("With `what: \"description\"`: only the sections and their sizes.")
         properties["limit"] = AgentSchema.limit(default: 200, maximum: 500)
         properties["after"] = AgentSchema.string("The `next` of the page before; a list too long for one answer says one.")
         return AgentTool(
@@ -504,6 +507,10 @@ public final class CodeReadings {
 
     func answer(_ arguments: AgentArguments) async throws -> AgentAnswer {
         let what = try arguments.choice("what", from: Self.lists, default: "functions")
+        if what == "description" { return try await descriptionAnswer(arguments) }
+        for unused in ["section", "outline"] where arguments.has(unused) {
+            throw AgentToolError("`\(unused)` is for \"description\".")
+        }
         if Self.indexLists.contains(what) { return try await indexAnswer(arguments, what: what) }
         if arguments.has("name") {
             throw AgentToolError("`name` is for \"usages\", \"definition\" and \"nodes\".")
@@ -823,6 +830,18 @@ public final class CodeReadings {
         if what == "functions" {
             body["library"] = await libraryBlock(for: source)
         }
+        body.merge(await liveFields(source.manifest.module.sha256)) { $1 }
+        if let listed {
+            body["total"] = .int(Int64(listed.total))
+            return .json(try listed.page.answer(body, key: listed.key, items: listed.items,
+                                                total: listed.total, bound: arguments.answerBound))
+        }
+        return .json(.object(body))
+    }
+
+    /// `live` and `unpublished_writes`, for an answer from the store.
+    func liveFields(_ module: SHA256Digest) async -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [:]
         // The stored analysis is not the live program: say when an owner has
         // one open, and whether it holds writes this answer has not got.
         // A host that cannot be asked — an analysis server out of reach, or
@@ -831,27 +850,22 @@ public final class CodeReadings {
         // (`try?` would flatten the thrown and the nil into one nil.)
         let state: Bool??
         if let liveState {
-            do { state = .some(try await liveState(source.manifest.module.sha256)) } catch { state = nil }
+            do { state = .some(try await liveState(module)) } catch { state = nil }
         } else {
             state = nil
         }
         if let state {
             if let unpublished = state {
-                body["live"] = .bool(true)
-                body["unpublished_writes"] = .bool(unpublished)
+                fields["live"] = .bool(true)
+                fields["unpublished_writes"] = .bool(unpublished)
                 if unpublished {
-                    body["unpublished_note"] = .string("This answer is the last publish; the writes since are not in it.")
+                    fields["unpublished_note"] = .string("This answer is the last publish; the writes since are not in it.")
                 }
             } else {
-                body["live"] = .bool(false)
+                fields["live"] = .bool(false)
             }
         }
-        if let listed {
-            body["total"] = .int(Int64(listed.total))
-            return .json(try listed.page.answer(body, key: listed.key, items: listed.items,
-                                                total: listed.total, bound: arguments.answerBound))
-        }
-        return .json(.object(body))
+        return fields
     }
 
     /// What the module links to in the registry: how many links, of whose

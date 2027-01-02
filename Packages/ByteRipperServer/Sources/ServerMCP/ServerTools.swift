@@ -122,7 +122,7 @@ public enum ServerTools {
             read_by, used_by — with `counts`; its "definition"; and "nodes", the module's types, tables, groups \
             of variables and peripherals as C, listed, or one node's C by `name`; a library's type names its \
             `library` (`written` when this module wrote it: its level counts for this review), `library_unnamed` \
-            marks a shared type with no library named yet, `library_type` an own type withdrawn as that library's. A function's `name_source` says where its name came from: DEFAULT is \
+            marks a shared type with no library named yet, `library_type` an own type withdrawn as that library's. And "description", the module's published description (Markdown), no Ghidra started: `parts`, whose `text` put together in order is the whole, each with its `section`; `sections` with their `bytes`, and the `revision` that published it. A function's `name_source` says where its name came from: DEFAULT is \
             Ghidra's FUN_ placeholder, ANALYSIS a name the UEFI pass read from the module (`name_reason` \
             says from what), IMPORTED the image's own. `review_level` is how far the review has got — full, partial, \
             decompiled, library or no_body; null in an analysis made before it was recorded — and \

@@ -644,6 +644,95 @@ final class CodeReadingsTests: XCTestCase {
         XCTAssertNil(unknownBody["unpublished_writes"])
     }
 
+    /// M14, 8: the published description from the store, in parts that are the
+    /// text again when put together, whatever its headings and lengths.
+    func testAPublishedDescriptionIsReadFromTheStore() async throws {
+        let long = String(repeating: "Ж", count: 9_000)
+        let text = "# CpuPei\n\nShort.\n\n## What it does\n\n```\n## not a heading\n```\n" + long + "\n\n## Any heading\n\n"
+            + String(repeating: "A line — with «quotes».\n", count: 1_500)
+        let store = try ContentStore(root: directory)
+        let object = try store.putObject(Data(text.utf8))
+        try store.putAnalysis(module: module, recipe: recipe, artifact: Data(Self.artifact.utf8),
+                              reading: AnalysisReading(rev: 7, description: object))
+        let tool = try query(readings())
+        func ask(_ more: [String: JSONValue]) async throws -> [String: JSONValue] {
+            var arguments = more
+            arguments["module"] = .string(module.sha256.hex)
+            arguments["what"] = "description"
+            let answer = try await tool.run(AgentCall(tool: "code_query", arguments: AgentArguments(arguments)))
+            guard case .json(.object(let members)) = answer else { throw AgentToolError("not an object") }
+            XCTAssertLessThanOrEqual(JSONValue.object(members).encoded().count, AgentServer.Limits().maxAnswerBytes)
+            return members
+        }
+        func all(_ more: [String: JSONValue]) async throws -> (text: String, pages: Int) {
+            var joined = "", pages = 0, after: JSONValue?
+            repeat {
+                var arguments = more
+                if let after { arguments["after"] = after }
+                let page = try await ask(arguments)
+                joined += (page["parts"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+                after = page["next"] == .null ? nil : page["next"]
+                pages += 1
+            } while after != nil && pages < 50
+            return (joined, pages)
+        }
+        let whole = try await all([:])
+        XCTAssertEqual(Data(whole.text.utf8), Data(text.utf8))
+        XCTAssertGreaterThan(whole.pages, 1)
+
+        let outline = try await ask(["outline": true])
+        XCTAssertNil(outline["parts"])
+        XCTAssertEqual(outline["revision"], .int(7))
+        XCTAssertEqual(outline["bytes"], .int(Int64(text.utf8.count)))
+        XCTAssertEqual(outline["sections"]?.arrayValue?.compactMap { $0["section"]?.stringValue },
+                       ["summary", "What it does", "Any heading"])
+        let summary = try await all(["section": "summary"])
+        XCTAssertEqual(summary.text, "# CpuPei\n\nShort.\n\n")
+        let section = try await all(["section": "## Any heading"])
+        XCTAssertTrue(section.text.hasPrefix("## Any heading\n") && text.hasSuffix(section.text))
+
+        for refused: [String: JSONValue] in [["section": "Terms"], ["section": "summary", "outline": true], ["name": "x"]] {
+            do { _ = try await ask(refused); XCTFail("\(refused) is refused") } catch is AgentToolError {}
+        }
+        do {
+            _ = try await tool.run(AgentCall(tool: "code_query", arguments: AgentArguments([
+                "module": .string(module.sha256.hex), "outline": true])))
+            XCTFail("`outline` is for the description")
+        } catch is AgentToolError {}
+    }
+
+    /// None is an answer; one that cannot be read is not "none".
+    func testADescriptionThatIsNotThereIsToldFromOneThatCannotBeRead() async throws {
+        let store = try ContentStore(root: directory)
+        let question = AgentCall(tool: "code_query", arguments: AgentArguments([
+            "module": .string(module.sha256.hex), "what": "description"]))
+        try store.putAnalysis(module: module, recipe: recipe, artifact: Data(Self.artifact.utf8),
+                              reading: AnalysisReading(rev: 1))
+        let section = AgentCall(tool: "code_query", arguments: AgentArguments([
+            "module": .string(module.sha256.hex), "what": "description", "section": "Failures"]))
+        for asked in [question, section] {
+            guard case .json(.object(let none)) = try await query(readings()).run(asked) else { return XCTFail("not an object") }
+            XCTAssertEqual(none["bytes"], .int(0))
+            XCTAssertEqual(none["sections"], .array([]))
+            XCTAssertEqual(none["parts"], .array([]))
+            XCTAssertEqual(none["next"], .null)
+        }
+
+        let object = try store.putObject(Data("# A\n".utf8))
+        try store.putAnalysis(module: module, recipe: recipe, artifact: Data(Self.artifact.utf8),
+                              reading: AnalysisReading(rev: 2, description: object))
+        let held = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.path.replacingOccurrences(of: "/", with: "").contains(object.hex)
+                || $0.lastPathComponent.hasPrefix(object.hex.dropFirst(2)) })
+        try FileManager.default.removeItem(at: held)
+        do {
+            _ = try await query(readings()).run(question)
+            XCTFail("a text that cannot be read is not an empty one")
+        } catch let error as AgentToolError {
+            XCTAssertTrue(error.message.contains("could not be read"), error.message)
+        }
+    }
+
     func testAModuleTheStoreHasNothingForIsRefusedByName() async throws {
         _ = try ContentStore(root: directory)
         let other = SHA256Digest(data: Data("other".utf8)).hex

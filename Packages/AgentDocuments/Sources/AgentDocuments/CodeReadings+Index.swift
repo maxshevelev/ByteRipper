@@ -62,7 +62,7 @@ extension CodeReadings {
     }
 
     /// The analysis a call names, without its code.
-    private func indexManifest(_ arguments: AgentArguments) async throws -> (AnalysisManifest, [String: JSONValue]) {
+    func indexManifest(_ arguments: AgentArguments) async throws -> (AnalysisManifest, [String: JSONValue]) {
         if let text = try arguments.optionalString("module") {
             if arguments.has("node") || arguments.has("document") {
                 throw AgentToolError("Give `module`, or `document` and `node`, not both: they name the module two ways.")
@@ -73,7 +73,8 @@ extension CodeReadings {
             let recipe = try arguments.optionalString("recipe")
             let root = store()
             let manifest = await Task.detached(priority: .userInitiated) { () -> AnalysisManifest? in
-                let index = CodeAnalysisIndex.load(from: root)
+                // This module's folder alone: a walk asks it once a module.
+                let index = CodeAnalysisIndex.load(from: root, module: digest)
                 return recipe.map { id in index.manifests(for: digest).first { $0.recipe.id == id } }
                     ?? index.newest(for: digest)
             }.value
